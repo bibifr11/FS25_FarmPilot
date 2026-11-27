@@ -43,6 +43,14 @@
 -- - (16/11) Tracteur bloqué par un objet fixe avant d'arriver (ou marche arrière bloquée) : la place prévue est
 --   écartée comme un endroit encombré (rejectPlace), REJECT_RADIUS m autour, puis l'endroit suivant (moveOn).
 --
+-- - (26/11) Champ 80 : le côté de la barre donnait sur le champ d'en face, la moissonneuse y est passée pour se
+--   mettre devant le cadre. Côté du cadre : jamais la terre d'un AUTRE champ de la carte que celui à récolter
+--   (« autre champ », AutonomousHeaderEntry.lua : isOtherField), même sans culture. Champ à récolter inconnu
+--   (marqueur sans numéro de champ) : comme avant.
+-- - (26/11) Dernier recours, avant l'endroit plus loin sur le réseau et avant d'attendre au bout de la route : la
+--   remorque est posée DANS le champ à récolter (AutonomousHeaderYard.lua : fieldSpotTry). Pour cette place
+--   seulement (job.inField), la culture du champ à récolter ne compte pas du côté du cadre.
+--
 -- Branché par : Modes/AutonomousHeader.lua (monitor : checkRouteStop ; tractorStage « toField » et « turn » :
 -- onArrival ; tractorStage « wait » : moveOn), Modes/AutonomousHeaderBackIn.lua (backInDone : rejectPlace),
 -- Modes/AutonomousHeaderStuck.lua (rejectPlace, moveOn). Tâche du demi-tour : Tasks/HeaderDropTask.lua (ADHeaderTurnTask).
@@ -240,6 +248,32 @@ function ADHeaderFlow.isSideFree(tractor, combine, header, pose, extra)
     -- la moissonneuse arrive par l'arrière du cadre : vers -dir
     local bx, bz = -pose.dirX, -pose.dirZ
     local h0 = groundY(pose.x, pose.z)
+    -- (26/11) champ à récolter connu : la terre d'un autre champ est refusée ; place dans le champ à récolter
+    -- (job.inField) : sa culture ne compte pas
+    local job = (combine ~= nil and combine.ad ~= nil and combine.ad.fpHeaderJob)
+        or (tractor ~= nil and tractor.ad ~= nil and tractor.ad.fpHeaderJob) or nil
+    -- (amenée seulement : en fin de champ la barre est reposée dans le champ fini, pas dans celui du marqueur)
+    local known = job ~= nil and job.phase == "deliver" and ADHeaderFlow.isTargetField ~= nil and ADHeaderFlow.isOtherField ~= nil
+        and ADHeaderFlow.hasTargetField ~= nil and ADHeaderFlow.hasTargetField(job)
+    -- (26/11 soir) remorque dans le champ à récolter : la moissonneuse se place au plus près devant la barre
+    -- (AutonomousHeaderYard.lua, fieldFrontDistance), il lui faut moins de place derrière le cadre
+    -- place hors de la route (job.yardShort) : même couloir court, l'herbe du bord du chemin est rarement plus large
+    if known and (job.inField or job.yardShort) and ADHeaderFlow.FIELD_FACING and ADHeaderFlow.fieldSideDepth ~= nil then
+        depth = ADHeaderFlow.fieldSideDepth(combine) + extra
+        -- (27/11) hors de la route : la moissonneuse vient par la recherche de chemin, qui vise un point
+        -- PATHFINDER_TARGET_DISTANCE m plus loin que sa place et doit y arriver dans l'axe : couloir assez long pour ça
+        if not job.inField and ADHeaderFlow.yardSideDepth ~= nil then
+            depth = ADHeaderFlow.yardSideDepth(combine) + extra
+            -- (27/11) le couloir s'arrête à la route d'où vient la moissonneuse : elle tourne sur la route,
+            -- ce qu'il y a de l'autre côté (champ, culture) ne la gêne pas
+            if ADHeaderFlow.yardRoadAlong ~= nil then
+                local road = ADHeaderFlow.yardRoadAlong(pose.x, pose.z, -pose.dirX, -pose.dirZ, depth)
+                if road ~= nil then
+                    depth = math.max(road, ADHeaderFlow.fieldFrontDistance(combine) + 2)
+                end
+            end
+        end
+    end
     local step = ADHeaderFlow.SAMPLE_STEP
     local previousRow = nil
     local along = 1
@@ -250,10 +284,15 @@ function ADHeaderFlow.isSideFree(tractor, combine, header, pose, extra)
         while across <= halfW + 0.001 do
             i = i + 1
             local x, z = toWorld(pose.x, pose.z, bx, bz, across, along)
-            if ADFieldPark ~= nil and ADFieldPark.hasGrowingCrop ~= nil and ADFieldPark.hasGrowingCrop(x, z) then
+            local h = groundY(x, z)
+            local crop = ADFieldPark ~= nil and ADFieldPark.hasGrowingCrop ~= nil and ADFieldPark.hasGrowingCrop(x, z)
+            -- job.yardCropOk : aucune place sans toucher la culture, le couloir peut mordre le bord du champ à récolter
+            if crop and not (known and (job.inField or job.yardCropOk) and ADHeaderFlow.isTargetField(job, x, z)) then
                 return false, "culture"
             end
-            local h = groundY(x, z)
+            if known and ADHeaderFlow.isOtherField(job, x, z) and not ADHeaderFlow.isBareFieldOk(x, z) then
+                return false, "autre champ"
+            end
             if ADHeaderFlow.isWater(x, z, h) then
                 return false, "eau"
             end
@@ -278,7 +317,7 @@ function ADHeaderFlow.isSideFree(tractor, combine, header, pose, extra)
         local hit = yield:overlapHit(cx, h0 + 1.8, cz, ry, halfW, 1.5, (depth - 1) / 2)
         yield.overlapIgnoreVehicle = ignored
         if hit then
-            return false, "obstacle"
+            return false, "obstacle", yield.overlapHitName -- 3e valeur : le nom de l'objet, pour le journal
         end
     end
     return true, nil
@@ -388,6 +427,19 @@ function ADHeaderFlow.checkRouteStop(mode, job)
     local current = dpm.getCurrentWayPointIndex ~= nil and dpm:getCurrentWayPointIndex() or 1
     local n = #wayPoints
     local i, fromEnd, endWhy = ADHeaderFlow.findRouteStop(t, job, wayPoints, current)
+    local forwardTried = false
+    if i == nil and ADHeaderFlow.fieldOnRoute ~= nil and ADHeaderFlow.fieldSpotAllowed ~= nil and ADHeaderFlow.fieldSpotAllowed(job) then
+        -- (26/11) rien le long de la route : les places où la remorque arrive en marche avant d'abord (hors de la
+        -- route, puis dans le champ à récolter : AutonomousHeaderYard.lua), les marches arrière ensuite
+        forwardTried = true
+        log("%s : côté de la barre encombré au bout de la route (%s), rien de dégagé sur %.0f m avant", nameOf(t), tostring(endWhy), fromEnd)
+        if ADHeaderFlow.yardOnRoute ~= nil and ADHeaderFlow.yardOnRoute(mode, job, wayPoints, current) then
+            return
+        end
+        if ADHeaderFlow.fieldOnRoute(mode, job, wayPoints, current) then
+            return
+        end
+    end
     -- (12/11) bout encombré et rien de dégagé tout près : la remorque est reculée dans l'entrée du champ
     -- (AutonomousHeaderBackIn.lua), la route continue sur le chemin jusqu'au point d'où le tracteur recule
     if ADHeaderFlow.backInTry ~= nil and i ~= n and (i == nil or fromEnd > ADHeaderFlow.BACKIN_PREFER)
@@ -396,7 +448,7 @@ function ADHeaderFlow.checkRouteStop(mode, job)
     end
     if i == nil then
         -- (15/11) rien le long de la route : place hors de la route près du bout (AutonomousHeaderYard.lua)
-        if ADHeaderFlow.yardOnRoute ~= nil then
+        if ADHeaderFlow.yardOnRoute ~= nil and not forwardTried then
             log("%s : côté de la barre encombré au bout de la route (%s), rien de dégagé sur %.0f m avant", nameOf(t), tostring(endWhy), fromEnd)
             if ADHeaderFlow.yardOnRoute(mode, job, wayPoints, current) then
                 return
@@ -665,11 +717,14 @@ function ADHeaderFlow.onArrival(mode, job)
         job.fieldSpot = { x = x, z = z }
     end
     local pose = ADHeaderFlow.lockPose(job.trailer, job.header)
-    local ok, why = ADHeaderFlow.isSideFree(t, job.combine, job.header, pose)
+    local ok, why, what = ADHeaderFlow.isSideFree(t, job.combine, job.header, pose)
     if ok then
         log("%s : côté de la barre dégagé", nameOf(t))
         job.sideBlocked = nil
         return false
+    end
+    if what ~= nil and pose ~= nil then
+        log("%s : côté de la barre encombré par « %s » (cadre en %.0f, %.0f)", nameOf(t), tostring(what), pose.x, pose.z)
     end
     job.sideBlocked = why
     return ADHeaderFlow.moveOn(mode, job, why)
@@ -681,10 +736,15 @@ end
 function ADHeaderFlow.moveOn(mode, job, why, plain)
     local t = mode.vehicle
     job.backIn = nil -- la remorque n'est plus reculée dans l'entrée du champ (AutonomousHeaderBackIn.lua)
+    job.inField = nil -- (26/11) ni posée dans le champ à récolter (AutonomousHeaderYard.lua)
     ADHeaderFlow.rejectSpot(job, t)
     job.spotMoves = job.spotMoves or 0
     why = plain and tostring(why) or string.format("côté de la barre encombré (%s)", tostring(why))
     if job.spotMoves >= ADHeaderFlow.SPOT_MOVES then
+        -- (26/11) dernier recours avant d'attendre là : dans le champ à récolter
+        if ADHeaderFlow.fieldSpotTry ~= nil and ADHeaderFlow.fieldSpotTry(mode, job, why) then
+            return true
+        end
         log("%s : %s, déjà %d déplacements, attend là", nameOf(t), why, job.spotMoves)
         AutonomousMode.message(t, ADMessagesManager.messageTypes.WARN, 10000, "AD_autonomous_headerSideBlocked")
         return false
@@ -700,6 +760,10 @@ function ADHeaderFlow.moveOn(mode, job, why, plain)
         end
     else
         log("%s : %s ici aussi, cherche un autre endroit", nameOf(t), why)
+    end
+    -- (26/11) pas de demi-tour, ou déjà fait : dans le champ à récolter avant l'endroit plus loin sur le réseau
+    if spot == nil and ADHeaderFlow.fieldSpotTry ~= nil and ADHeaderFlow.fieldSpotTry(mode, job, why) then
+        return true
     end
     if spot == nil then
         spot = ADHeaderFlow.findSpot(t, job, ADHeaderFlow.FAR_RADIUS, false, ADHeaderFlow.FAR_CHECKS)

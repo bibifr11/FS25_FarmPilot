@@ -109,6 +109,7 @@ function ADFieldPark.trackHarvester(harvester)
     if m.area == nil or (not m.area.capped and not PathFinderModule.isInFieldArea(m.area, hx, hz)) then
         m.area = ADFieldPark.getHarvesterArea(hx, hz)
     end
+    ADFieldPark.restoreSense(harvester, m, hx, hz) -- sens gardé dans la sauvegarde, même champ
     -- another field: its first headland gives a new sense
     if m.sense ~= nil and m.senseArea ~= nil and m.area ~= m.senseArea
         and (m.senseArea.capped or not PathFinderModule.isInFieldArea(m.senseArea, hx, hz))
@@ -175,9 +176,95 @@ function ADFieldPark.getCourseSense(harvester, m)
                 return s
             end
         end
-        return nil
+        return ADFieldPark.getPlanSense(harvester, m)
     end)
     return ok and sense or nil
+end
+
+-- (24/11, champ 27, partie rechargée à la ligne 9 : « sens de la 1re fourriere pas encore connu », bennes sur le chemin)
+-- plan FarmPilot de la machine : le sens se lit dans son tour de fourrière extérieur (ring 1, pas un îlot, pas une
+-- manœuvre), comme dans la course Courseplay ; connu dès que le plan est chargé, même sans refaire de fourrière
+function ADFieldPark.getPlanSense(harvester, m)
+    for _, v in ipairs({harvester, harvester.getRootVehicle ~= nil and harvester:getRootVehicle() or nil, harvester.trailingVehicle}) do
+        local ad = v ~= nil and v.ad or nil
+        local mode = ad ~= nil and ad.modes ~= nil and AutoDrive.MODE_AUTONOMOUS ~= nil and ad.modes[AutoDrive.MODE_AUTONOMOUS] or nil
+        local ctx = mode ~= nil and mode.fieldWorkCtx or nil
+        local task = ctx ~= nil and ctx.task or nil
+        local wps = task ~= nil and not task.aborted and task.wps or nil
+        if wps ~= nil then
+            if m.plan == wps then
+                return m.planSense
+            end
+            local first, last, prev = nil, nil, nil
+            local area, n = 0, 0
+            for _, w in ipairs(wps) do
+                if w.kind == "headland" and w.ring == 1 and not w.island and w.maneuver == nil and w.x ~= nil and w.z ~= nil then
+                    if prev ~= nil then
+                        area = area + prev.x * w.z - w.x * prev.z
+                    end
+                    first = first or w
+                    prev, last, n = w, w, n + 1
+                end
+            end
+            local s = nil
+            if n >= 10 then
+                area = area + last.x * first.z - first.x * last.z
+                s = area > 0 and 1 or -1
+            end
+            m.plan, m.planSense = wps, s
+            print(string.format("[AD-File] %s: plan FarmPilot : tour de fourriere exterieur de %d points, sens %s", tostring(harvester:getName()), n, tostring(s)))
+            return s
+        end
+    end
+    return nil
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Sens gardé dans la sauvegarde (par machine, avec l'endroit où il a été lu)
+-- ------------------------------------------------------------------------------------------------------------
+function ADFieldPark.saveSense(vehicle, xmlFile, key)
+    local m = ADFieldPark.harvesterMotion[vehicle]
+    local saved = vehicle.ad ~= nil and vehicle.ad.fpParkSenseSaved or nil
+    local s, x, z = nil, nil, nil
+    if m ~= nil and m.sense ~= nil and m.senseX ~= nil then
+        s, x, z = m.sense, m.senseX, m.senseZ
+    elseif saved ~= nil then
+        s, x, z = saved.sense, saved.x, saved.z -- relu, pas encore repris (machine pas remise au travail)
+    end
+    if s ~= nil then
+        xmlFile:setValue(key .. "#fpParkSense", s)
+        xmlFile:setValue(key .. "#fpParkSenseX", x)
+        xmlFile:setValue(key .. "#fpParkSenseZ", z)
+    end
+end
+
+function ADFieldPark.loadSense(vehicle, xmlFile, key)
+    local s = xmlFile:getValue(key .. "#fpParkSense")
+    local x, z = xmlFile:getValue(key .. "#fpParkSenseX"), xmlFile:getValue(key .. "#fpParkSenseZ")
+    if (s == 1 or s == -1) and x ~= nil and z ~= nil and vehicle.ad ~= nil then
+        vehicle.ad.fpParkSenseSaved = {sense = s, x = x, z = z}
+    end
+end
+
+-- sens relu de la sauvegarde : repris si la machine est toujours sur le même champ (sinon oublié)
+function ADFieldPark.restoreSense(harvester, m, hx, hz)
+    local saved = harvester.ad ~= nil and harvester.ad.fpParkSenseSaved or nil
+    if saved == nil or m.sense ~= nil or m.area == nil then
+        return
+    end
+    harvester.ad.fpParkSenseSaved = nil
+    local same
+    if m.area.capped then
+        same = MathUtil.vector2Length(hx - saved.x, hz - saved.z) <= ADFieldPark.HARVESTER_RANGE
+    else
+        same = PathFinderModule.isInFieldArea(m.area, saved.x, saved.z)
+    end
+    if same then
+        m.sense, m.senseArea, m.senseX, m.senseZ = saved.sense, m.area, saved.x, saved.z
+        print(string.format("[AD-File] %s: sens de la 1re fourriere repris de la sauvegarde (%d)", tostring(harvester:getName()), saved.sense))
+    else
+        print(string.format("[AD-File] %s: sens de la sauvegarde oublie (autre champ)", tostring(harvester:getName())))
+    end
 end
 
 -- ------------------------------------------------------------------------------------------------------------

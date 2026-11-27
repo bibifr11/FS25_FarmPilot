@@ -104,15 +104,15 @@ function WaitForCallTask:updateFieldPark(dt)
         -- let the vehicle come to a stop before looking around
         if self.checkTimer:timer(true, 1000, dt) then
             local module = self.vehicle.ad.trafficYieldModule
-            if self:hasLoad() then
-                -- field parking is only for the arrival at the field (empty trailers). After unloading a harvester the
-                -- unloader already stands on the harvested side: stay here
-                module:log("field park: loaded, back from a harvester, staying here")
-                self.loaded = true
+            -- (21/11, 1.1.8.9) chargée, revenue d'une machine de récolte : elle ne reste plus sur place (au milieu du
+            -- coupé, dans le passage), elle se gare au bord du champ comme les autres
+            self.loaded = self:hasLoad() or nil
+            if self.loaded then
+                module:log("field park: loaded, back from a harvester, parks at the field border")
+            end
+            if self:stayParked(module) then
                 self.state = WaitForCallTask.STATE_WAITING
-            elseif self:stayParked(module) then
-                self.state = WaitForCallTask.STATE_WAITING
-            elseif self:goRoadsideIfFieldFull() then
+            elseif not self.loaded and self:goRoadsideIfFieldFull() then
                 -- the field already holds its unloaders: wait beside the road
             else
                 -- backed off along the road because the field had no place yet: looks again from the entrance
@@ -180,7 +180,15 @@ function WaitForCallTask:updateFieldPark(dt)
                 self.failedPathFinder = self.failedPathFinder + 1
                 self.vehicle.ad.trafficYieldModule:log("field park: no path to spot %d", self.spotIndex)
                 self:planToNextSpot()
-            elseif pathFinder.fallBackMode3 or self:pathCrossesCrop(wayPoints, pathFinder) then
+            elseif pathFinder.partialPath then
+                -- (21/11, 1.1.7.8 champ 13 : la 942 en plein maïs puis sur un poteau) trajet partiel (départ guidé,
+                -- partie propre avant un tronçon refusé) : il s'arrête avant la place, l'entrée le long du bord
+                -- mise au bout le reliait en ligne droite à travers la culture, sans contrôle : refusé
+                self.failedPathFinder = self.failedPathFinder + 1
+                self.vehicle.ad.trafficYieldModule:log("field park: path to spot %d stops before it (partial), rejected", self.spotIndex)
+                print(string.format("[AD-File] %s: le trajet vers la place %d s'arrete avant elle (partiel), refuse : jamais de ligne droite par la culture", tostring(self.vehicle:getName()), self.spotIndex))
+                self:planToNextSpot()
+            elseif pathFinder.fallBackMode3 or self:pathCrossesCrop(ADFieldPark.appendLeadIn(wayPoints, self.leadIn), pathFinder) then
                 -- the pathfinder only got there by driving through the crop: not worth it. Lifting the field
                 -- restriction (fallback modes 1 and 2) is normal here: the unloader waits outside the field.
                 -- Its grid is coarse and follows the avoidFruit setting: the route is checked again every meter
@@ -449,6 +457,11 @@ function WaitForCallTask:planToNextSpot()
     self.plannedPath = nil
     -- same start and same stop as the first unloader of this field: its path
     local wayPoints = ADFieldPark.getMemoPath(self.vehicle, spot)
+    if wayPoints ~= nil and self:pathCrossesCrop(wayPoints, self.vehicle.ad.pathFinderModule) then
+        -- (21/11) chemin retenu par une benne d'avant qui traverse la culture : jamais repris
+        module:log("field park: remembered path to spot %d crosses the crop, not used", self.spotIndex)
+        wayPoints = nil
+    end
     if wayPoints ~= nil then
         module:log("field park: remembered path to spot %d, %d points", self.spotIndex, #wayPoints)
         self.plannedPath = wayPoints

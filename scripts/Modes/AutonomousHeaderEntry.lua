@@ -86,6 +86,58 @@ local function wanted(job)
     return job.fieldNumbers or nil
 end
 
+-- (26/11) le champ à récolter est connu : le marqueur de destination porte un numéro de champ ET un champ de la
+-- carte de ce numéro est à moins de TARGET_FIELD_RANGE m du marqueur (« Blé 2026 », ou champs réunis par le joueur
+-- sous un autre numéro : pas connu, comme avant). Cherché une fois par travail.
+ADHeaderFlow.TARGET_FIELD_RANGE = 60
+
+function ADHeaderFlow.hasTargetField(job)
+    local list = wanted(job)
+    if list == nil or #list == 0 then
+        return false
+    end
+    if job.fieldKnown ~= nil and (job.fieldKnownFor == nil or job.fieldKnownFor == list) then
+        return job.fieldKnown
+    end
+    local sm = job.combine ~= nil and job.combine.ad ~= nil and job.combine.ad.stateModule or nil
+    local marker = sm ~= nil and sm.getFirstMarker ~= nil and sm:getFirstMarker() or nil
+    local wp = marker ~= nil and ADGraphManager:getWayPointById(marker.id) or nil
+    if wp == nil and marker ~= nil and type(marker.x) == "number" and type(marker.z) == "number" then
+        wp = marker
+    end
+    if wp == nil then
+        return false
+    end
+    local function matches(x, z)
+        local f = ADAutonomousManager.fieldAt(x, z)
+        local num = f ~= nil and tonumber(ADAutonomousManager.fieldNumber(f)) or nil
+        for _, n in ipairs(list) do
+            if num == n then
+                return true
+            end
+        end
+        return false
+    end
+    local found = matches(wp.x, wp.z)
+    local r = 5
+    while not found and r <= ADHeaderFlow.TARGET_FIELD_RANGE do
+        for k = 0, 15 do
+            local a = k / 16 * 2 * math.pi
+            if matches(wp.x + math.cos(a) * r, wp.z + math.sin(a) * r) then
+                found = true
+                break
+            end
+        end
+        r = r + 5
+    end
+    job.fieldKnown, job.fieldKnownFor = found, list
+    if not found then
+        log("%s : pas de champ %s de la carte à %d m du marqueur, champ à récolter pas connu (règles d'avant)", nameOf(job.combine),
+            table.concat(list, " / "), ADHeaderFlow.TARGET_FIELD_RANGE)
+    end
+    return found
+end
+
 -- (x, z) est dans le champ à récolter : sur de la terre de champ (pas la bande d'herbe ni le chemin de la même
 -- parcelle), et le champ porte un des numéros du marqueur
 function ADHeaderFlow.isTargetField(job, x, z)
@@ -107,6 +159,51 @@ function ADHeaderFlow.isTargetField(job, x, z)
         end
     end
     return false
+end
+
+-- (26/11) (x, z) est sur la terre d'un AUTRE champ de la carte que celui à récolter (champ voisin). La terre de
+-- champ qui n'est rattachée à aucun champ de la carte (ni contour, ni parcelle) n'est pas comptée : on ne sait pas
+-- à qui elle est.
+-- (26/11) Sol de champ sans culture où la remorque porte-barre et la moissonneuse peuvent aller : herbe, prairie,
+-- chaume (culture coupée ou fanée). Terre nue (labour, semis pas levé) et culture debout : jamais.
+-- OTHER_FIELD_BARE = false : comme avant, aucun sol d'un autre champ.
+ADHeaderFlow.OTHER_FIELD_BARE = true
+function ADHeaderFlow.isBareFieldOk(x, z)
+    if not ADHeaderFlow.OTHER_FIELD_BARE then
+        return false
+    end
+    if ADFieldPark ~= nil and ADFieldPark.hasGrowingCrop ~= nil and ADFieldPark.hasGrowingCrop(x, z) then
+        return false
+    end
+    if PathFinderModule ~= nil and PathFinderModule.isMeadowGround ~= nil and PathFinderModule.isMeadowGround(x, z) then
+        return true
+    end
+    if FSDensityMapUtil == nil or FSDensityMapUtil.getFruitTypeIndexAtWorldPos == nil then
+        return false
+    end
+    local fruit = FSDensityMapUtil.getFruitTypeIndexAtWorldPos(x, z)
+    return fruit ~= nil and fruit ~= 0
+end
+
+function ADHeaderFlow.isOtherField(job, x, z)
+    local list = wanted(job)
+    if list == nil then
+        return false
+    end
+    if AutoDrive.checkIsOnField ~= nil and not AutoDrive.checkIsOnField(x, groundY(x, z), z) then
+        return false
+    end
+    local f = ADAutonomousManager.fieldAt(x, z)
+    if f == nil then
+        return false
+    end
+    local num = tonumber(ADAutonomousManager.fieldNumber(f))
+    for _, n in ipairs(list) do
+        if num == n then
+            return false
+        end
+    end
+    return true
 end
 
 -- ------------------------------------------------------------------------------------------------------------

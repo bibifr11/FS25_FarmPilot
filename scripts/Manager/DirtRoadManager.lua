@@ -344,7 +344,8 @@ end
 -- Conduite (DrivePathModule.lua) : vitesse limitée et log de la route
 -- ------------------------------------------------------------------------------------------------------------
 -- vitesse maxi sur le segment en cours, ou avant d'entrer sur un chemin de terre ; math.huge ailleurs
-function ADDirtRoads.getSpeedLimit(drivePathModule)
+function ADDirtRoads.getSpeedLimit(drivePathModule, anyMode)
+    if not anyMode and ADGroundSpeeds ~= nil and not ADGroundSpeeds.isRoadsMode() then return math.huge end -- (26/11) seulement au choix « Routes » (GroundSpeedManager.lua)
     local wayPoints = drivePathModule ~= nil and drivePathModule.wayPoints or nil
     if wayPoints == nil then
         return math.huge

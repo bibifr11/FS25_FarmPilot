@@ -143,7 +143,19 @@ function FollowCombineTask.isChaseLineClear(vehicle, combine, chasePos, chaseSid
     if combineArea ~= nil and combineArea.capped then
         combineArea = nil
     end
+    -- (22/11) numéro de champ du jeu de la moissonneuse : tout sol d'un autre numéro est un autre champ, bordure comprise
+    local combineFieldId = ADUnloaderOtherField ~= nil and ADUnloaderOtherField.fieldIdAt ~= nil and ADUnloaderOtherField.fieldIdAt(cx, cz) or nil
+    local function isOtherFieldId(x, z)
+        if combineFieldId == nil or not AutoDrive.checkIsOnField(x, 0, z) then
+            return false
+        end
+        local id = ADUnloaderOtherField.fieldIdAt(x, z)
+        return id ~= nil and id ~= combineFieldId
+    end
     local function isOtherField(x, z)
+        if isOtherFieldId(x, z) then
+            return true
+        end
         if combineArea ~= nil then
             return not PathFinderModule.isInFieldArea(combineArea, x, z)
         end
@@ -177,11 +189,11 @@ function FollowCombineTask.isChaseLineClear(vehicle, combine, chasePos, chaseSid
                 -- 25/10 14:25, field border allowed if no obstacle: the line may bite the border (field
                 -- ground within BORDER_BITE m beside the point; the obstacles were checked above). The MF 7S.210 stood
                 -- 40 m behind the standing harvester, aligned, and gave the chase up for an axis 1-2 m over the border
-                local bite = FollowCombineTask.getBorderBite(px, pz, -dirZ, dirX)
+                local bite = FollowCombineTask.getBorderBite(px, pz, -dirZ, dirX, nil, nil, nil, isOtherFieldId)
                 if bite == nil and chopper then
                     -- grass strip beside the field of the forage harvester: field ground
                     -- within STANDING_BORDER_BITE m beside or along the line, no standing crop at the point
-                    local wide = FollowCombineTask.getBorderBite(px, pz, -dirZ, dirX, FollowCombineTask.STANDING_BORDER_BITE, dirX, dirZ)
+                    local wide = FollowCombineTask.getBorderBite(px, pz, -dirZ, dirX, FollowCombineTask.STANDING_BORDER_BITE, dirX, dirZ, isOtherFieldId)
                     if wide ~= nil and PathFinderModule.readCropAt ~= nil and PathFinderModule.readCropAt(px, pz) == 0 then
                         -- (15/11) seulement ensileuse arrêtée (25/10 22:35) ; en roulant la benne ne sort pas du champ
                         if standing then
@@ -202,12 +214,12 @@ function FollowCombineTask.isChaseLineClear(vehicle, combine, chasePos, chaseSid
                 end
             end
         end
-        if not onTrail and not borderBite and isOtherField(px, pz) then
+        if not onTrail and ((not borderBite and isOtherField(px, pz)) or isOtherFieldId(px, pz)) then
             return false, "autre champ"
         end
         for _, side in ipairs({-1, 1}) do
             local sx, sz = px + sideX * side, pz + sideZ * side
-            if not onTrail and AutoDrive.checkIsOnField(sx, 0, sz) and isOtherField(sx, sz) then
+            if (not onTrail or isOtherFieldId(sx, sz)) and AutoDrive.checkIsOnField(sx, 0, sz) and isOtherField(sx, sz) then
                 return false, "autre champ"
             end
         end
@@ -307,14 +319,18 @@ end
 -- off-field point of the chase line with field ground within BORDER_BITE m across the line: the line only bites the
 -- border (25/10 14:25: allowed if no obstacle). Returns the distance to the field ground,
 -- nil when there is none
-function FollowCombineTask.getBorderBite(x, z, nx, nz, maxBite, dx, dz)
+-- (22/11) otherField (facultatif) : le sol d'un autre champ (numéro du jeu) ne compte pas comme bordure
+function FollowCombineTask.getBorderBite(x, z, nx, nz, maxBite, dx, dz, otherField)
+    local function own(px, pz)
+        return AutoDrive.checkIsOnField(px, 0, pz) and (otherField == nil or not otherField(px, pz))
+    end
     for d = 1, maxBite or FollowCombineTask.BORDER_BITE do
         for _, side in ipairs({-1, 1}) do
-            if AutoDrive.checkIsOnField(x + nx * d * side, 0, z + nz * d * side) then
+            if own(x + nx * d * side, z + nz * d * side) then
                 return d
             end
             -- along the line too (27/10): the line from the grass strip into the field
-            if dx ~= nil and AutoDrive.checkIsOnField(x + dx * d * side, 0, z + dz * d * side) then
+            if dx ~= nil and own(x + dx * d * side, z + dz * d * side) then
                 return d
             end
         end

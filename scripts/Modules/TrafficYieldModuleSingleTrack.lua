@@ -126,7 +126,7 @@ function ADTrafficYieldModule:isOnPartnerOffNetworkWay(extra)
     local x, _, z = ADTrafficYieldModule.getPosition(self.vehicle)
     local dirX, dirZ = ADTrafficYieldModule.getDirection(self.vehicle)
     local myFront, myRear = ADTrafficYieldModule.getTrainExtents(self.vehicle)
-    local margin = AutoDrive.getSetting("trafficYieldMargin") or ADTrafficYieldModule.LATERAL_MARGIN
+    local margin = ADTrafficYieldModule.LATERAL_MARGIN
     local needed = (ADTrafficYieldModule.getWidth(self.vehicle) + ADTrafficYieldModule.getWidth(partner)) / 2 + margin + 1 + (extra or 0)
     for _, f in ipairs({myFront, 0, -myRear}) do
         local tx, tz = x + dirX * f, z + dirZ * f
@@ -541,7 +541,7 @@ function ADTrafficYieldModule:isClearOfPartnerRoute()
     local x, _, z = ADTrafficYieldModule.getPosition(self.vehicle)
     local dirX, dirZ = ADTrafficYieldModule.getDirection(self.vehicle)
     local myFront, myRear = ADTrafficYieldModule.getTrainExtents(self.vehicle)
-    local margin = AutoDrive.getSetting("trafficYieldMargin") or ADTrafficYieldModule.LATERAL_MARGIN
+    local margin = ADTrafficYieldModule.LATERAL_MARGIN
     local needed = (ADTrafficYieldModule.getWidth(self.vehicle) + ADTrafficYieldModule.getWidth(partner)) / 2 + margin + 1
     -- its route may end at the field entrance and go on into the field: keep 20 m more around that end
     local last = route[#route]

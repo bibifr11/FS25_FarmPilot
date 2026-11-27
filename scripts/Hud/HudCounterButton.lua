@@ -37,7 +37,7 @@ function ADHudCounterButton:getNewState(vehicle)
             newCounter = -1
         else
             newCounter = math.max(0, vehicle.ad.stateModule:getLoopCounter() - vehicle.ad.stateModule:getLoopsDone())
-            if vehicle.ad.stateModule:isActive() and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+            if vehicle.ad.stateModule:isActive() and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
                 newState = ADHudCounterButton.STATE_ACTIVE
             else
                 newState = ADHudCounterButton.STATE_INACTIVE

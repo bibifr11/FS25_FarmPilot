@@ -121,8 +121,10 @@ function PathFinderModule:reset()
     self.fruitAreas = {}
     self.goingToNetwork  = false
     self.goingToPipe = false
+    self.fieldWorkPath = false -- (25/11) set by the caller after reset(): way of a field tool inside its own field, judged on the real curvature
     self.exitCombine = false -- (17/11) set by the caller after reset(): field exit of a combine unloader, the route is judged like the way to the harvester (corridor smoothing, real curvature, nearest point)
     self.noFallback = false -- set by the caller after reset(): never lift field / fruit restrictions, fail instead
+    self.cropFree = nil -- (26/11) set by the caller after reset(): function (x, z) -> true where the crop does not count for this trip (PathFinderModuleEntrance.lua)
     self.allowCrop = false -- set by the caller after reset(): this one trip may cross crop (full trailer without a clean way out)
     self.stayOnField = false -- (16/11) set by the caller after reset(): exit of a full combine unloader, the route stays on the field (grass only near the ends)
     self.headerOnField = nil -- (17/11) set by the caller after reset(): combine with its header mounted, the route never leaves its field, header included (PathFinderModuleField.lua)
@@ -138,7 +140,8 @@ function PathFinderModule:reset()
     -- obstacle check up to the real height of the train + 0.5 m: branches above it are not a wall
     self.vehicleMinHeight = PathFinderModule.getTrainHeight(self.vehicle) + PathFinderModule.OBSTACLE_HEIGHT_MARGIN
 
-    if AutoDrive.getSetting("Pathfinder") == 1 then
+    -- (27/11) A-Star + Dubins toujours : le réglage qui permettait l'ancienne recherche d'AutoDrive est supprimé
+    if true then
         self.PP_UP = 0
         self.PP_UP_LEFT = 1
         self.PP_LEFT = 2
@@ -188,6 +191,7 @@ function PathFinderModule:reset()
     end
     self.realTurnRadius = self.minTurnRadius
     self.gridScaleStep = 1
+    self.slimTrain = false -- (22/11) emprise réduite seulement au dernier essai, voir shrinkGrid
     self.allowPartialPath = false
     self.rearFallbackDone = false
     self.rearFallbackSkippedPrinted = false
@@ -399,6 +403,7 @@ function PathFinderModule:startPathPlanningTo(targetPoint, targetVector)
     ADScheduler:addPathfinderVehicle(self.vehicle)
     self.minTurnRadius = self.realTurnRadius or self.minTurnRadius
     self.gridScaleStep = 1
+    self.slimTrain = false -- (22/11) emprise réduite seulement au dernier essai, voir shrinkGrid
     self.gridScaleFailPrinted = false
     self.partialPath = false
     if math.abs(targetVector.x) < 0.001 then

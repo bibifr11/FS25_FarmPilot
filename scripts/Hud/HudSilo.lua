@@ -23,7 +23,7 @@ end
 
 function ADSiloHud.isSiloHud(vehicle)
     return vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil and AutoDrive.MODE_COMPACT ~= nil
-        and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_COMPACT
+        and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_COMPACT
 end
 
 local baseRowKind = AutoDriveHud.fpRowKind

@@ -32,6 +32,31 @@
 				<Button profile="fp_settingsGearButton" onClick="onClickRoadTypes" name="gearTertiary" id="gearTertiary"/>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_dirtRoads"/>
 			</Bitmap>
+			<!-- FarmPilot (26/11) : limitation de vitesse au choix ; seuls les réglages du choix retenu sont affichés dessous (scripts/Gui/SettingsPageSpeedMode.lua) -->
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
+				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="speedLimitMode" id="speedLimitMode">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_speedLimitMode_tooltip"/>
+				</MultiTextOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_speedLimitMode"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
+				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="groundSpeedHard" id="groundSpeedHard">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_groundSpeedHard_tooltip"/>
+				</MultiTextOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_groundSpeedHard"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
+				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="groundSpeedGravel" id="groundSpeedGravel">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_groundSpeedGravel_tooltip"/>
+				</MultiTextOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_groundSpeedGravel"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
+				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="groundSpeedSoft" id="groundSpeedSoft">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_groundSpeedSoft_tooltip"/>
+				</MultiTextOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_groundSpeedSoft"/>
+			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
 				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="dirtRoadSpeed" id="dirtRoadSpeed">
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_dirtRoadSpeed_tooltip"/>
@@ -69,52 +94,10 @@
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_enableTrafficDetection"/>
 			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="trafficYieldEnabled" id="trafficYieldEnabled">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_trafficYieldEnabled_tooltip"/>
-				</BinaryOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_trafficYieldEnabled"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="trafficYieldDelay" id="trafficYieldDelay">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_trafficYieldDelay_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_trafficYieldDelay"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="trafficYieldMaxReverse" id="trafficYieldMaxReverse">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_trafficYieldMaxReverse_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_trafficYieldMaxReverse"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="trafficYieldMargin" id="trafficYieldMargin">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_trafficYieldMargin_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_trafficYieldMargin"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
 				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="trafficYieldDriveSide" id="trafficYieldDriveSide">
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_trafficYieldDriveSide_tooltip"/>
 				</MultiTextOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_trafficYieldDriveSide"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="obstacleDetourEnabled" id="obstacleDetourEnabled">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_obstacleDetourEnabled_tooltip"/>
-				</BinaryOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_obstacleDetourEnabled"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="obstacleDetourDelay" id="obstacleDetourDelay">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_obstacleDetourDelay_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_obstacleDetourDelay"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="obstacleDetourReverse" id="obstacleDetourReverse">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_obstacleDetourReverse_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_obstacleDetourReverse"/>
 			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
 				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="fieldParkWhileWaiting" id="fieldParkWhileWaiting">
@@ -127,6 +110,12 @@
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_autonomousNoCp_tooltip"/>
 				</MultiTextOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_autonomousNoCp"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
+				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="fieldPlanSource" id="fieldPlanSource">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_fieldPlanSource_tooltip"/>
+				</MultiTextOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_fieldPlanSource"/>
 			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
 				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="useFolders" id="useFolders">
@@ -157,12 +146,6 @@
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_UMRange_tooltip"/>
 				</MultiTextOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_UMRange"/>
-			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
-				<MultiTextOption profile="fs25_settingsMultiTextOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="Pathfinder" id="Pathfinder">
-					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_pathfinder_tooltip"/>
-				</MultiTextOption>
-				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_pathfinder"/>
 			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveSettingRow">
 				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onOptionChange" onCreate="onCreateAutoDriveSetting" name="enableRoutesManagerOnDediServer" id="enableRoutesManagerOnDediServer">

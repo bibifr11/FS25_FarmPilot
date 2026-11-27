@@ -4,7 +4,8 @@
 --
 -- Règle :
 -- - Champ du travail : celui du marqueur de destination (son numéro, « Champ 56 »), s'il est à moins de
---   MARKER_FIELD_RANGE m ; sinon le champ sous le véhicule ; sinon le plus proche (anneaux de 15 m jusqu'à 150 m).
+--   MARKER_FIELD_RANGE m, son contour ou (18/11) son sol de champ continu (champs labourés d'un seul tenant, voir
+--   FieldPlanGround.lua) ; sinon le champ sous le véhicule ; sinon le plus proche (anneaux de 15 m jusqu'à 150 m).
 -- - Champs regroupés : AutoSwitch installé, ses groupes (champs réunis en un seul contour) ; sinon chaque champ seul.
 --   Un parcours qui couvre plusieurs groupes (ex. « Champ 52_53 ») forme une ligne à lui.
 -- - (07/11) Courseplay absent, réglage « Autonome sans Courseplay » sur Ouvrier du jeu : l'ouvrier du jeu prend le
@@ -123,6 +124,20 @@ function ADAutonomousManager.markerField(vehicle, x, z)
             f = ADAutonomousManager.fieldAt(px, pz)
             if f ~= nil and matches(f) then
                 return f, px, pz
+            end
+        end
+    end
+    -- (18/11, Le Mechet) « Champ 52 » : le champ du jeu 52 est à 114 m, mais le joueur a labouré 52, 53, 54 et 55 d'un
+    -- seul tenant et l'entrée est au bord de ce sol : le numéro prime, atteint par son sol continu (FieldPlanGround.lua)
+    if FPFieldGround ~= nil and FPFieldGround.fieldById ~= nil then
+        for _, n in ipairs(wanted) do
+            local nf = FPFieldGround.fieldById(n)
+            if nf ~= nil then
+                local okD, d, px, pz = FarmPilotCall(FPFieldGround.distanceTo, nf, x, z)
+                if okD and d ~= nil and d <= ADAutonomousManager.MARKER_FIELD_RANGE then
+                    log("marqueur « %s » : champ %s atteint par son sol continu à %.0f m", tostring(name), tostring(n), d)
+                    return nf, px, pz
+                end
             end
         end
     end

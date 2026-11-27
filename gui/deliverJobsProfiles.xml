@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!-- FarmPilot : profil de la fenêtre « Charger et livrer » (gui/deliverJobsGUI.xml), chargé par ADDeliverJobsGui.load.
+     La case est vide : tout le contenu est dessiné par scripts/Gui/DeliverJobsGUI.lua. -->
+<GUIProfiles>
+    <Profile name="fp_deliverArea" extends="emptyPanel" with="anchorTopLeft">
+        <size value="1180px 1000px"/>
+    </Profile>
+    <Profile name="fp_deliverLevelArea" extends="emptyPanel" with="anchorTopLeft">
+        <size value="700px 640px"/>
+    </Profile>
+</GUIProfiles>

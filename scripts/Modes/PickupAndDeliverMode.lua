@@ -35,11 +35,13 @@ function PickupAndDeliverMode:start(user)
         self.vehicle:startAutoDrive()
     end
 
-    if self.vehicle.ad.stateModule:getFirstMarker() == nil or self.vehicle.ad.stateModule:getSecondMarker() == nil then
+    if ADDeliverJobs ~= nil and ADDeliverJobs.checkStart(self.vehicle) then return end -- Charger et livrer autonome : Autonome Oui sans tâche complète = départ refusé, voir DeliverJobs.lua
+    if (self.vehicle.ad.stateModule:getFirstMarker() == nil or self.vehicle.ad.stateModule:getSecondMarker() == nil) and not (ADDeliverJobs ~= nil and ADDeliverJobs.isOn(self.vehicle)) then
         return
     end
 
     self:reset()
+    if ADDeliverJobs ~= nil then ADDeliverJobs.onStop(self) end -- Charger et livrer autonome : nouveau départ, voir DeliverJobs.lua
     local forced = not (user == AutoDrive.USER_PLAYER) -- force target delivery change if not started by player, i.e. CP
     self.activeTask = self:getNextTask(forced)
     if self.activeTask ~= nil then
@@ -63,6 +65,7 @@ function PickupAndDeliverMode:handleFinishedTask()
 end
 
 function PickupAndDeliverMode:stop()
+    if ADDeliverJobs ~= nil then ADDeliverJobs.onStop(self) end -- Charger et livrer autonome : réservation rendue, voir DeliverJobs.lua
 end
 
 function PickupAndDeliverMode:continue()
@@ -83,6 +86,7 @@ end
 
 function PickupAndDeliverMode:getNextTask(forced)
     local nextTask
+    if ADDeliverJobs ~= nil and ADDeliverJobs.isOn(self.vehicle) then local okD, fpTask = FarmPilotCall(ADDeliverJobs.nextTask, self) if okD and fpTask ~= nil then if fpTask == ADDeliverJobs.HANDLED then return nil end return fpTask end end -- Charger et livrer autonome : tâche choisie selon les niveaux, voir DeliverJobs.lua
     AutoDrive.debugPrint(self.vehicle, AutoDrive.DC_PATHINFO, "PickupAndDeliverMode:getNextTask start forced %s self.state %s", tostring(forced), tostring(self.state))
 
     local x, y, z = getWorldTranslation(self.vehicle.components[1].node)

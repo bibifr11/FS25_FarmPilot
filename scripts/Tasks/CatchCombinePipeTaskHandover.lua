@@ -18,7 +18,7 @@
 -- Historique :
 --   23/10       déjà à côté : poursuite directe ; derrière elle sur sa trace en courbe, jamais de face (167 deg) ;
 --               demi-tour anticipé : attendre derrière l'entrée du rang ; la poursuite seulement derrière, jamais de côté ;
---   24/10 21:08 à 10 m, la poursuite reprend (CLOSE_RANGE, était 4) ; (sim b) derrière elle mais à l'envers :
+--   24/10 21:08 à 10 m, la poursuite reprend (CLOSE_RANGE, était 4) ; 24/11 : à 15 m ; (sim b) derrière elle mais à l'envers :
 --               demi-tour d'abord ;
 --   25/10 08:03 le 7R fait son demi-tour avant de reprendre la poursuite (CLOSE_RANGE_ANGLE) ;
 --   25/10 11:53 arrivée derrière l'ensileuse arrêtée, de l'autre côté que prévu : le côté ne compte pas dans le cône ;
@@ -42,7 +42,7 @@
 CatchCombinePipeTask.BESIDE_ANGLE = 30            -- deg between the unloader and the harvester headings
 CatchCombinePipeTask.BESIDE_MAX_LATERAL = 15      -- m from the harvester centre line at most
 CatchCombinePipeTask.BESIDE_MAX_BACK = 10         -- m behind the harvester rear at most
-CatchCombinePipeTask.CLOSE_RANGE = 10             -- m from the forage harvester: the chase drives, no planned route (24/10 21:08, was 4)
+CatchCombinePipeTask.CLOSE_RANGE = 15             -- m from the forage harvester: the chase drives, no planned route (24/10 21:08: 10, was 4 ; 24/11 : 15)
 CatchCombinePipeTask.CLOSE_RANGE_ANGLE = 90       -- deg: only in the harvester's direction (25/10 08:03: the 7R, 177 deg, looped 4 min)
 CatchCombinePipeTask.CLOSE_RANGE_STANDING = 32    -- m: harvester standing and the unloader in the cone behind it, before any route (25/10 14:10, MF 7S.210 looping 4 min at 29 m)
 CatchCombinePipeTask.CLOSE_BLOCKED_TRIES = 3       -- chases given up at the same place before a planned route is allowed

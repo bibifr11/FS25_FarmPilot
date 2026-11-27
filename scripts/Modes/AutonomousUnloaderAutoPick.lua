@@ -71,6 +71,16 @@ ADUnloaderAutoPick.PLAYER_RANGE = 300          -- m : benne conduite par le joue
 ADUnloaderAutoPick.watch = {}
 -- [tracteur] = true : parti d'ici (LAUNCH_GUARD)
 ADUnloaderAutoPick.launched = {}
+-- (19/11) bennes choisies ici : tracteur -> moissonneuse. Une benne choisie compte pour sa moissonneuse même arrêtée
+-- (garée pleine dans le champ, arrêtée d'elle-même), tant qu'elle reste en « Décharger moissonneuse » vers ce champ :
+-- plus d'appel d'un nouveau tracteur + remorque toutes les RETRY_TIME
+ADUnloaderAutoPick.picked = {}
+-- (19/11) réglage « Appel auto des bennes » (Oui/Non, par moissonneuse) : HUD (Hud/HudHarvester.lua) et paramètres
+-- (gui/combineUnloadSettingsPage.xml), Settings.lua : autoCallUnloaders
+function ADUnloaderAutoPick.isEnabled(h)
+    local ok, value = pcall(AutoDrive.getSetting, "autoCallUnloaders", h)
+    return not ok or value ~= false
+end
 ADUnloaderAutoPick.nextScan = 0
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -386,6 +396,16 @@ function ADUnloaderAutoPick.hasUnloader(h, marker, except)
             local mode = unloadModeOf(v)
             local first = sm:getFirstMarker()
             if (mode ~= nil and mode.combine == h) or (first ~= nil and (first == marker or first == own)) then
+                return true, v
+            end
+        end
+        -- (19/11) benne choisie ici pour cette moissonneuse, arrêtée : elle compte encore
+        if v ~= except and v ~= h and v ~= drv and sm ~= nil and ADUnloaderAutoPick.picked[v] == h and not sm:isActive() then
+            local first = sm:getFirstMarker()
+            -- sa remorque attelée (arrêté sans l'avoir attelée = départ raté, il ne compte pas : failedLaunch)
+            local t = sm.getFpTrailer ~= nil and sm:getFpTrailer() or nil
+            local hitched = t == nil or (t.getAttacherVehicle ~= nil and t:getAttacherVehicle() == v)
+            if hitched and sm:getMode() == AutoDrive.MODE_UNLOAD and first ~= nil and (first == marker or first == own) then
                 return true, v
             end
         end
@@ -971,7 +991,11 @@ end
 -- nil = parti ; sinon la raison
 function ADUnloaderAutoPick.launch(h, pair, fieldMarker)
     if pair.home ~= nil and ADUnloaderReclaim ~= nil then
-        return ADUnloaderReclaim.take(h, pair, fieldMarker) -- (17/11) il rentrait au garage : vidé d'abord, voir AutonomousUnloaderReclaim.lua
+        local why = ADUnloaderReclaim.take(h, pair, fieldMarker) -- (17/11) il rentrait au garage : vidé d'abord, voir AutonomousUnloaderReclaim.lua
+        if why == nil then
+            ADUnloaderAutoPick.picked[pair.tractor] = h
+        end
+        return why
     end
     local v = pair.tractor
     local sm = v.ad.stateModule
@@ -1002,6 +1026,7 @@ function ADUnloaderAutoPick.launch(h, pair, fieldMarker)
         return "départ refusé"
     end
     ADUnloaderAutoPick.launched[v] = g_time
+    ADUnloaderAutoPick.picked[v] = h
     return nil
 end
 
@@ -1036,6 +1061,16 @@ function ADUnloaderAutoPick.check(h)
         w.since = nil
         return
     end
+    if not ADUnloaderAutoPick.isEnabled(h) then
+        -- (19/11) réglage « Appel auto des bennes » sur Non : aucun choix automatique pour cette machine
+        if not w.offTold then
+            w.offTold = true
+            trace("%s: appel auto des bennes sur Non : pas de benne choisie automatiquement", nameOf(h))
+        end
+        w.since = nil
+        return
+    end
+    w.offTold = nil
     if w.since == nil then
         w.since = g_time
         return
@@ -1162,6 +1197,11 @@ function ADUnloaderAutoPick.update(dt)
     for v in pairs(ADUnloaderAutoPick.launched) do
         if isGone(v) then
             ADUnloaderAutoPick.launched[v] = nil
+        end
+    end
+    for v, h in pairs(ADUnloaderAutoPick.picked) do
+        if isGone(v) or isGone(h) then
+            ADUnloaderAutoPick.picked[v] = nil
         end
     end
 end

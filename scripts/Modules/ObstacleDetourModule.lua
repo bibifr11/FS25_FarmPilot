@@ -36,6 +36,8 @@ ADObstacleDetourModule = {}
 -- ------------------------------------------------------------------------------------------------------------
 ADObstacleDetourModule.DEBUG = true -- temporary diagnostic logs for the tests
 
+ADObstacleDetourModule.DETOUR_DELAY_S = 15 -- s blocked by a fixed obstacle before the detour (fixed, no longer a player setting, 24/11)
+ADObstacleDetourModule.DETOUR_REVERSE = 10 -- m backed up before the detour (fixed, 24/11)
 ADObstacleDetourModule.STATE_IDLE = 0
 ADObstacleDetourModule.STATE_REVERSING = 1
 ADObstacleDetourModule.STATE_PLANNING = 2
@@ -88,7 +90,7 @@ function ADObstacleDetourModule:reset()
 end
 
 function ADObstacleDetourModule.isEnabled()
-    local enabled = AutoDrive.getSetting("obstacleDetourEnabled")
+    local enabled = true -- no longer a player setting (24/11)
     return enabled == true or enabled == 1
 end
 
@@ -169,7 +171,7 @@ function ADObstacleDetourModule:handle(dt, obstacleDetected)
         self.queueLogged = nil
     end
     -- escalation: first attempt quickly and without reversing, the next one after the set delay with reversing
-    local delay = (AutoDrive.getSetting("obstacleDetourDelay") or 15) * 1000
+    local delay = ADObstacleDetourModule.DETOUR_DELAY_S * 1000
     if self:attemptsAtThisPlace() == 0 then
         delay = math.min(delay, ADObstacleDetourModule.QUICK_DELAY)
     end
@@ -400,7 +402,7 @@ function ADObstacleDetourModule:start()
     self.lastAttemptPos = {x = x, z = z}
     self.attemptsHere = self.attemptsHere + 1
     self.startPos = {x = x, y = y, z = z}
-    self.maxReverse = AutoDrive.getSetting("obstacleDetourReverse") or 10
+    self.maxReverse = ADObstacleDetourModule.DETOUR_REVERSE
     if self.attemptsHere == 1 and not self.forceReverse then
         -- first attempt: a route around from here, without reversing
         self.maxReverse = 0

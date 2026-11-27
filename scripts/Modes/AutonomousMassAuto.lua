@@ -13,7 +13,8 @@
 --   le juste milieu entre vide et plein.
 -- - Choix : il garde sa masse (ou rien) si elle est à TOLERANCES[1] kg ou moins de la conseillée. Sinon la plus
 --   proche à 500 kg près ; s'il n'y en a pas, à 750 kg, puis à 1 t (à égalité : celle attelée, puis la plus lourde).
---   « Pas de masse » compte comme une masse de 0 kg. Rien à 1 t près : il garde la sienne (journal).
+--   « Pas de masse » compte comme une masse de 0 kg. (19/11) Rien à 1 t près : la plus proche quand même (une masse
+--   trop légère vaut mieux que rien) ; la sienne si c'est elle la plus proche. Masses vues au journal.
 -- - Masses possibles : celles posées dans une zone des masses (MassZoneManager.lua), dételées, de la ferme, qui
 --   s'attellent à l'avant de ce tracteur, et qu'aucun autre tracteur ne va chercher.
 -- - Échange : la masse attelée est posée dans une place libre de la zone la plus proche (par la route de la
@@ -25,9 +26,12 @@
 --   place du tracteur (par la route de la zone, nez en avant, recul), puis le tracteur se gare. Zones pleines (ou pas
 --   de zone) : il garde sa masse et le dit au journal. Masse choisie à la main (pas « Masse auto ») : reste attelée.
 --
+-- - (24/11) Zone des masses : la route de la zone s'arrête au moins APPROACH_BACK m avant son point (le point est sur la
+--   ligne des masses, au milieu) ; de là, chemin en face de la place visée, dans son axe, puis tout droit (prise
+--   comme dépose). Jamais en biais vers le point d'attelage d'une masse de la zone.
 -- Branché par enveloppes (posées au chargement) : ADFrontFlow.checkStart (le choix), ADFrontFlow.startDropAt
 -- (route de la zone d'abord), ADFrontFlow.fetchRoutePoint (masse dans une zone : par la route de la zone),
--- ADFrontFlow.parkWithFront (fin de travail : masse rangée).
+-- ADFrontFlow.parkWithFront (fin de travail : masse rangée), AutonomousMode.startFetchAttach (masse de la zone : en face).
 -- Chargé par register.lua après AutonomousFront.lua et MassZoneManager.lua.
 -- ============================================================================================================
 
@@ -43,6 +47,7 @@ ADMassAuto.TRANSPORT = 0.30                  -- outil levé : au moins ça sur l
 ADMassAuto.LOAD_SHARE = 0.5                  -- outil à charge variable : calculé à moitié plein
 ADMassAuto.LOAD_MIN = 0.1                    -- t : cuve plus légère pleine (ficelle, film, AdBlue) : pas comptée
 ADMassAuto.ROUTE_NEAR = 30                   -- m de la destination de la zone : plus de route, directement
+ADMassAuto.APPROACH_BACK = 20                -- m (24/11) : la route de la zone s'arrête au moins à ça avant son point
 
 local function log(fmt, ...)
     ADAutonomousManager.log("[Masse auto] " .. fmt, ...)
@@ -409,6 +414,12 @@ end
 
 -- outil de la ligne « Outil » (sinon celui attelé)
 local function rearTool(vehicle)
+    if ADMassAutoModes ~= nil then
+        local t = ADMassAutoModes.rearTool(vehicle) -- modes avec benne : la benne attelée, voir MassAutoModes.lua
+        if t ~= nil then
+            return t
+        end
+    end
     if ADSeederManager ~= nil and ADSeederManager.rowTool ~= nil then
         return ADSeederManager.rowTool(vehicle, false)
     end
@@ -441,8 +452,22 @@ function ADMassAuto.decide(vehicle)
         return { action = "keep", why = "masse conseillée inconnue (" .. tostring(info) .. ")" }
     end
     local curKg = current ~= nil and (ADAutonomousManager.massKg(current) or 0) or 0
+    -- (25/11) modes avec remorque : toujours au moins une masse devant (remorque à palettes : pas de charge connue)
+    local minOne = ADMassAutoModes ~= nil and ADMassAutoModes.rowOn ~= nil and ADMassAutoModes.rowOn(vehicle)
+    if minOne and #ADMassZone.list() > 0 then
+        local lightest
+        for _, c in ipairs(ADMassAuto.zoneMasses(vehicle, ADMassZone.list())) do
+            if (c.kg or 0) > 0 and (lightest == nil or c.kg < lightest) then
+                lightest = c.kg
+            end
+        end
+        if lightest ~= nil and advised < lightest then
+            log("%s : masse conseillée %s kg relevée à %s kg (au moins une masse avec une remorque)", vehicle:getName(), kgText(advised), kgText(lightest))
+            advised = lightest
+        end
+    end
     local d = { advised = advised, info = info, toolLabel = ADAutonomousManager.toolLabel(tool), currentKg = curKg }
-    if math.abs(curKg - advised) <= ADMassAuto.TOLERANCES[1] then
+    if not (minOne and current == nil) and math.abs(curKg - advised) <= ADMassAuto.TOLERANCES[1] then
         d.action, d.why = "keep", string.format("%s attelée, à %s kg près", label(current), kgText(math.abs(curKg - advised)))
         return d
     end
@@ -451,17 +476,37 @@ function ADMassAuto.decide(vehicle)
         d.action, d.why = "keep", "pas de zone des masses (bouton « Zone des masses » de la destination)"
         return d
     end
-    local candidates = { { tool = current, kg = curKg, current = true } }
-    if current ~= nil then
+    local candidates = {}
+    if current ~= nil or not minOne then
+        candidates[1] = { tool = current, kg = curKg, current = true }
+    end
+    if current ~= nil and not minOne then
         candidates[#candidates + 1] = { tool = nil, kg = 0 } -- pas de masse : poser la sienne
     end
     for _, c in ipairs(ADMassAuto.zoneMasses(vehicle, zones)) do
         candidates[#candidates + 1] = c
     end
+    local seen = {}
+    for _, c in ipairs(candidates) do
+        seen[#seen + 1] = string.format("%s%s", c.current and "attelée " or (c.tool == nil and "sans " or ""), kgText(c.kg))
+    end
+    log("%s : masses possibles (conseillée %s kg) : %s", vehicle:getName(), kgText(advised), table.concat(seen, ", "))
     local best, tol = ADMassAuto.pick(candidates, advised)
     if best == nil then
-        d.action, d.why = "keep", "aucune masse de la zone à 1 t près"
-        return d
+        -- (19/11) rien à 1 t près : la plus proche quand même (une masse trop légère vaut mieux que rien)
+        local bestD = nil
+        for _, c in ipairs(candidates) do
+            local dd = math.abs(c.kg - advised)
+            if bestD == nil or dd < bestD - 0.5 or (math.abs(dd - bestD) <= 0.5 and c.current) then
+                best, bestD = c, dd
+            end
+        end
+        if best == nil or best.current then
+            d.action, d.why = "keep", "aucune masse de la zone plus proche que celle attelée"
+            return d
+        end
+        tol = bestD
+        log("%s : aucune masse à 1 t près : la plus proche quand même (%s kg, écart %s kg)", vehicle:getName(), kgText(best.kg), kgText(bestD))
     end
     d.tolerance = tol
     if best.current then
@@ -545,6 +590,29 @@ function ADMassAuto.endDrop(vehicle, near)
     return nil, "toutes les places des zones des masses sont prises"
 end
 
+-- (24/11) point de la route de la zone, au moins APPROACH_BACK m avant son point : le point de la destination est sur
+-- la ligne des masses, au milieu de la rangée ; y aller amenait le nez du tracteur dans la zone, entre deux places,
+-- sans place pour se mettre dans l'axe de la bonne. De là, chemin en face de la place (comme pour un outil).
+-- Route plus courte : le point le plus loin trouvé ; aucune route : le point de la zone.
+function ADMassAuto.zoneApproach(zone)
+    local wp = zone.wp
+    local cur, best = wp, nil
+    local seen = { [wp.id] = true }
+    for _ = 1, 60 do
+        local inc = cur.incoming ~= nil and cur.incoming[1] or nil
+        local p = inc ~= nil and ADGraphManager:getWayPointById(inc) or nil
+        if p == nil or p.x == nil or seen[p.id] then
+            break
+        end
+        seen[p.id] = true
+        best, cur = p, p
+        if MathUtil.vector2Length(wp.x - p.x, wp.z - p.z) >= ADMassAuto.APPROACH_BACK then
+            break
+        end
+    end
+    return best or wp
+end
+
 function ADMassAuto.install()
     if ADFrontFlow == nil or ADMassAuto.installed then
         return
@@ -602,7 +670,10 @@ function ADMassAuto.install()
                 mode.noseDrop = { tool = tool, slot = slot, placeName = placeName }
                 log("%s : « %s » va dans la zone des masses « %s » par la route", nameOf(vehicle), label(tool), tostring(placeName))
                 AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_frontDropAt", label(tool), tostring(placeName))
-                mode.driveToDestinationTask = DriveToDestinationTask:new(vehicle, zone.wp.id)
+                local stopWp = ADMassAuto.zoneApproach(zone)
+                log("%s : route de la zone arrêtée au point %s (%.0f m avant le point de la zone)", nameOf(vehicle), tostring(stopWp.id),
+                    MathUtil.vector2Length(stopWp.x - zone.wp.x, stopWp.z - zone.wp.z))
+                mode.driveToDestinationTask = DriveToDestinationTask:new(vehicle, stopWp.id)
                 if ADDriveGoal ~= nil then ADDriveGoal.set(mode.driveToDestinationTask, "AD_fpGoal_toolPark", placeName) end -- but affiché dans l'ATH, voir DriveGoal.lua
                 vehicle.ad.taskModule:addTask(mode.driveToDestinationTask)
                 return
@@ -667,6 +738,20 @@ function ADMassAuto.install()
         return ADFrontFlow.runQueue(vehicle, steps, tractorMarker)
     end
 
+    -- (24/11) masse d'une zone : jamais en biais vers son point d'attelage (attelée de travers) ; en face de sa place,
+    -- dans son axe, puis tout droit (sauf s'il y est déjà : FetchFrontToolTask.lua, isReady)
+    if AutonomousMode ~= nil and AutonomousMode.startFetchAttach ~= nil then
+        local baseFetchAttach = AutonomousMode.startFetchAttach
+        function AutonomousMode:startFetchAttach()
+            local tool = self.fetchTool
+            baseFetchAttach(self)
+            local task = self.fetchTask
+            if task ~= nil and task.direct and self.fetchSide == "front" and ADAutonomousManager.isMass(tool) and ADMassZone.zoneOf(tool) ~= nil then
+                task.direct = false
+            end
+        end
+    end
+
     -- masse posée dans une zone : par la route de la destination de la zone
     local baseFetchRoutePoint = ADFrontFlow.fetchRoutePoint
     function ADFrontFlow.fetchRoutePoint(vehicle, tool)
@@ -675,8 +760,10 @@ function ADMassAuto.install()
             if zone ~= nil then
                 local vx, _, vz = getWorldTranslation(vehicle.components[1].node)
                 if MathUtil.vector2Length(vx - zone.wp.x, vz - zone.wp.z) > ADMassAuto.ROUTE_NEAR then
-                    log("%s : « %s » est dans la zone des masses « %s » : par la route de la zone", nameOf(vehicle), label(tool), tostring(zone.name))
-                    return zone.wp, "front"
+                    local stopWp = ADMassAuto.zoneApproach(zone)
+                    log("%s : « %s » est dans la zone des masses « %s » : par la route de la zone, arrêt au point %s (%.0f m avant), puis en face de sa place",
+                        nameOf(vehicle), label(tool), tostring(zone.name), tostring(stopWp.id), MathUtil.vector2Length(stopWp.x - zone.wp.x, stopWp.z - zone.wp.z))
+                    return stopWp, "front"
                 end
                 return nil
             end

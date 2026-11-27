@@ -284,7 +284,9 @@ function ADInputManager:input_start_stop(vehicle, farmId)
             vehicle.ad.stateModule:setActualFarmId(farmId) -- input_start_stop
         end
         vehicle.ad.stateModule:setLoopsDone(0)
+        vehicle.ad.fpPlayerStart = true -- départ au bouton : plein d'abord si besoin, voir AutonomousFuel.lua
         vehicle.ad.stateModule:getCurrentMode():start(AutoDrive.USER_PLAYER)
+        vehicle.ad.fpPlayerStart = nil
     end
     if vehicle.isServer then
         SpecializationUtil.raiseEvent(vehicle, "onUpdate", 16, false, false, false)

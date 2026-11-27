@@ -387,6 +387,12 @@ function PathFinderModule:useCorridorSmoothing()
         and self.gridScaleStep ~= nil and self.gridScaleStep > 1
 end
 
+-- trajet d'un outil dans son champ (FieldWorkTaskGame : planPath), strict, grille fine
+function PathFinderModule:useFieldWorkSmoothing()
+    return self.fieldWorkPath == true and not self:isChopperWork() and (self.strictFruit or self.strictField)
+        and self.gridScaleStep ~= nil and self.gridScaleStep > 1
+end
+
 function PathFinderModule:smoothAlongCorridor()
     local wps = self.wayPoints
     if wps == nil or #wps < 4 then

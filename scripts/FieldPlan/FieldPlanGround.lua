@@ -1,0 +1,818 @@
+-- ============================================================================================================
+-- FarmPilot : FieldPlanGround.lua
+-- Contour du champ réellement cultivé (sol de champ continu) autour d'un champ du jeu (18/11/2026).
+--
+-- Règles appliquées :
+-- - le contour du travail n'est pas celui d'un numéro de champ du jeu mais celui du sol de champ continu qui
+--   l'entoure, comme le jeu le connaît (FSDensityMapUtil.getFieldDataAtWorldPosition) : des champs achetés et
+--   labourés d'un seul tenant (Le Mechet : 52, 53, 54 et 55 réunis par le joueur) ne font qu'un contour ;
+-- - on s'arrête où le sol n'est plus du champ (chemin, haie, herbe, bande entre deux champs), à la parcelle d'un
+--   autre propriétaire (jamais le champ du voisin, même si son sol touche le nôtre) et, pour un champ cultivé, à la
+--   prairie qui le touche (sol de champ pour le jeu) ; les points du champ du jeu lui-même sont toujours pris ;
+-- - le numéro (« Champ 52 ») sert seulement à trouver le départ : les points du champ du jeu sur du sol de champ ;
+-- - même contour pour tout le monde : plan (générateur), bordure permise, chercheur de chemin pendant le travail,
+--   fenêtre et aperçu (FPFieldGround.boundaryOf). Il est déjà simplifié comme le fait le générateur (même
+--   fonction, même tolérance) : même nombre de points partout ;
+-- - champs du jeu « du même sol » (FPFieldGround.sameGround) : la bordure permise ne les prend pas pour un champ
+--   voisin ;
+-- - léger : sol lu sur une grille de STEP m (remplissage), bord affiné par dichotomie (REFINE lectures), calcul une
+--   fois puis gardé pour chaque champ du jeu de la zone ; calcul étalé sur plusieurs images (STEP_BUDGET lectures
+--   par image) quand la destination est connue à l'avance, fini d'un coup seulement si quelqu'un en a besoin tout
+--   de suite ;
+-- - (19/11) contour du jeu gardé seulement si le sol ne le dépasse nulle part de plus de SAME_OUT : une culture qui
+--   déborde de 2-3 m du polygone du jeu (Champ 80, luzerne) laissait sinon une bande debout au 1er tour (sur un
+--   grand champ, ou d'un seul côté, l'écart d'aire reste sous SAME_AREA) ;
+-- - rien de lisible (pas de carte du sol, champ sans sol de champ, zone trop grande) : contour du champ du jeu,
+--   simplifié de la même façon (comme avant) ;
+-- - traces privées « [FP-Plan] » (ADTraces).
+--
+-- Branché par : register.lua (liste FieldPlan, après FieldPlanGeometry) ; AutonomousManagerFields.lua (markerField :
+-- champ du numéro atteint par son sol) ; AutonomousFieldWork.lua (fieldOf), FieldPlanWindowAhead.lua
+-- (destinationField), FieldPlanPreview.lua (fieldUnder), FieldPlanBorder.lua (fieldBoundary, champ voisin).
+-- Testé hors jeu : tools/tests/fieldplan/test_champ_destination.lua.
+-- ============================================================================================================
+
+FPFieldGround = {}
+local FG = FPFieldGround
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglages
+-- ------------------------------------------------------------------------------------------------------------
+FG.STEP = 4.0            -- m : grille de lecture du sol (remplissage)
+FG.REFINE = 5            -- (19/11) lectures par point du bord (dichotomie : 4 m -> 0,125 m ; à 0,5 m, le
+                         -- débord de 0,2 m du 1er tour pouvait tomber à rien d'un côté)
+FG.MAX_NODES = 40000     -- points de grille au plus (64 ha à 4 m) ; au-delà : contour du champ du jeu
+FG.MEMBER_SHARE = 0.5    -- part d'un champ du jeu dans la zone pour qu'il en fasse partie
+FG.STEP_BUDGET = 300     -- lectures du sol par image pour un calcul étalé
+FG.CORNER_BEVEL = 1.6   -- biseau de coin : au plus 1,6 pas de grille
+FG.CORNER_SIDE = 2.5    -- côtés autour du biseau : au moins 2,5 pas de grille
+FG.SAME_AREA = 0.05     -- un seul champ du jeu, sol à 5 % de sa surface : son contour du jeu (exact)
+FG.SAME_OUT = 0.5       -- (19/11) ... et sol jamais plus de 0,5 m au-delà de ce contour (sinon contour du sol)
+FG.TOL = 0.5             -- m : simplification (même valeur que FPPlan.BOUNDARY_TOL, lue si présente)
+FG.PREFETCH_MS = 1000    -- ms entre deux regards sur la destination du véhicule conduit
+
+local floor, abs, huge = math.floor, math.abs, math.huge
+
+local function trace(fmt, ...)
+    local ok, s = pcall(string.format, fmt, ...)
+    local text = "[FP-Plan] " .. (ok and s or tostring(fmt))
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(text)
+    end
+    if FG.ECHO then
+        print(text)
+    end
+end
+
+local function call(f, ...)
+    if FarmPilotCall ~= nil then
+        return FarmPilotCall(f, ...)
+    end
+    return pcall(f, ...)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Lectures du jeu (remplaçables par les essais hors jeu)
+-- ------------------------------------------------------------------------------------------------------------
+-- sol de champ en (x, z)
+function FG.isFieldGround(x, z)
+    if FSDensityMapUtil == nil or FSDensityMapUtil.getFieldDataAtWorldPosition == nil then
+        return false
+    end
+    local ok, onField = call(FSDensityMapUtil.getFieldDataAtWorldPosition, x, 0, z)
+    return ok and onField == true
+end
+
+-- propriétaire de la parcelle en (x, z) (nil : inconnu)
+function FG.ownerAt(x, z)
+    local fm = g_farmlandManager
+    if fm == nil or fm.getFarmlandIdAtWorldPosition == nil or fm.getFarmlandOwner == nil then
+        return nil
+    end
+    local ok, id = call(fm.getFarmlandIdAtWorldPosition, fm, x, z)
+    if not ok or id == nil then
+        return nil
+    end
+    local okO, owner = call(fm.getFarmlandOwner, fm, id)
+    return okO and owner or nil
+end
+
+-- sol d'herbe (prairie, luzerne, herbe semée) en (x, z) ; nil si illisible
+function FG.isGrass(x, z)
+    if PathFinderModule == nil or PathFinderModule.readCropSample == nil then
+        return nil
+    end
+    local ok, _, grass = call(PathFinderModule.readCropSample, x, z)
+    if not ok then
+        return nil
+    end
+    return grass == true
+end
+
+-- lecture du sol possible
+function FG.available()
+    return FSDensityMapUtil ~= nil and FSDensityMapUtil.getFieldDataAtWorldPosition ~= nil
+end
+
+-- champs du jeu (liste)
+function FG.fields()
+    local list = {}
+    local fm = g_fieldManager
+    local src = fm ~= nil and (fm.fields or (fm.getFields ~= nil and fm:getFields())) or nil
+    if type(src) == "table" then
+        for _, f in pairs(src) do
+            list[#list + 1] = f
+        end
+    end
+    return list
+end
+
+-- numéro d'un champ du jeu
+local function numberOf(field)
+    if ADAutonomousManager ~= nil and ADAutonomousManager.fieldNumber ~= nil then
+        local ok, n = call(ADAutonomousManager.fieldNumber, field)
+        if ok then
+            return n
+        end
+    end
+    return field ~= nil and (field.fieldId or field.id) or nil
+end
+
+-- champ du jeu portant ce numéro (nil s'il n'existe pas)
+function FG.fieldById(num)
+    num = tonumber(num)
+    if num == nil then
+        return nil
+    end
+    for _, f in ipairs(FG.fields()) do
+        if tonumber(numberOf(f)) == num then
+            return f
+        end
+    end
+    return nil
+end
+
+-- contour du champ du jeu (points du jeu) {{x,z}} ou nil
+function FG.gamePolygon(field)
+    if field == nil or FieldPointGenerator == nil or FieldPointGenerator.getFieldWorldPoints == nil then
+        return nil
+    end
+    local ok, pts = call(FieldPointGenerator.getFieldWorldPoints, FieldPointGenerator, field)
+    if not ok or type(pts) ~= "table" or #pts < 3 then
+        return nil
+    end
+    local out = {}
+    for i, p in ipairs(pts) do
+        out[i] = { x = p.x, z = p.z }
+    end
+    return out
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils de géométrie
+-- ------------------------------------------------------------------------------------------------------------
+local function inside(poly, x, z)
+    local c, j = false, #poly
+    for i = 1, #poly do
+        local a, b = poly[i], poly[j]
+        if ((a.z > z) ~= (b.z > z)) and (x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) then
+            c = not c
+        end
+        j = i
+    end
+    return c
+end
+
+local function bbox(poly)
+    local b = { minX = huge, maxX = -huge, minZ = huge, maxZ = -huge }
+    for _, p in ipairs(poly) do
+        b.minX, b.maxX = math.min(b.minX, p.x), math.max(b.maxX, p.x)
+        b.minZ, b.maxZ = math.min(b.minZ, p.z), math.max(b.maxZ, p.z)
+    end
+    return b
+end
+
+local function signedArea(poly)
+    local s = 0
+    for i = 1, #poly do
+        local a, b = poly[i], poly[i % #poly + 1]
+        s = s + a.x * b.z - b.x * a.z
+    end
+    return s / 2
+end
+
+-- mise en forme commune (même chaîne que le générateur : nettoyage, simplification, nettoyage, sens direct)
+function FG.shape(poly)
+    if poly == nil or #poly < 3 then
+        return poly
+    end
+    local G = FPPlanGeometry
+    local out = poly
+    if FPPlanSlit ~= nil then
+        out = FPPlanSlit.remove(out) -- (18/11) petit trou relié au bord, fente de largeur nulle : retirés (FieldPlanSlit.lua)
+    end
+    if G ~= nil and G.clean ~= nil and G.simplify ~= nil then
+        local tol = (FPPlan ~= nil and FPPlan.BOUNDARY_TOL) or FG.TOL
+        out = G.clean(out)
+        out = G.simplify(out, tol)
+        out = G.clean(out)
+    end
+    if #out >= 3 and signedArea(out) < 0 then
+        local r = {}
+        for i = #out, 1, -1 do
+            r[#r + 1] = { x = out[i].x, z = out[i].z }
+        end
+        out = r
+    end
+    local clean = {}
+    for i, p in ipairs(out) do
+        clean[i] = { x = p.x, z = p.z }
+    end
+    return clean
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Calcul de la zone (étalé) : remplissage du sol depuis le champ du jeu, puis bord (carrés marchants) affiné
+-- ------------------------------------------------------------------------------------------------------------
+local function key(ix, iz)
+    return (ix + 100000) * 200000 + (iz + 100000)
+end
+
+local Job = {}
+Job.__index = Job
+
+-- job pour le champ du jeu `field` (nil si son contour est illisible)
+function FG.newJob(field)
+    local poly = FG.gamePolygon(field)
+    if poly == nil then
+        return nil
+    end
+    local self = setmetatable({ field = field, poly = poly, phase = "seed", reads = 0, cells = {}, count = 0,
+        queue = {}, head = 1, visited = {}, cache = {} }, Job)
+    return self
+end
+
+-- sol permis en (x, z) : sol de champ, même propriétaire que le départ
+function Job:ok(x, z)
+    self.reads = self.reads + 1
+    if not FG.isFieldGround(x, z) then
+        return false
+    end
+    if self.stopGrass and FG.isGrass(x, z) == true then
+        return false -- champ cultivé : on s'arrête à la prairie qui le touche
+    end
+    if self.owner ~= nil then
+        local o = FG.ownerAt(x, z)
+        if o ~= nil and o ~= self.owner then
+            return false
+        end
+    end
+    return true
+end
+
+function Job:node(ix, iz)
+    local k = key(ix, iz)
+    local v = self.cache[k]
+    if v == nil then
+        v = self:ok(ix * FG.STEP, iz * FG.STEP)
+        self.cache[k] = v
+    end
+    return v
+end
+
+-- départ : points de grille dans le champ du jeu, sur du sol de champ ; propriétaire = celui du plus grand nombre
+function Job:seed()
+    local s = FG.STEP
+    local b = bbox(self.poly)
+    local owners, seeds, grass = {}, {}, 0
+    for ix = math.ceil(b.minX / s), floor(b.maxX / s) do
+        for iz = math.ceil(b.minZ / s), floor(b.maxZ / s) do
+            if inside(self.poly, ix * s, iz * s) then
+                self.reads = self.reads + 1
+                if FG.isFieldGround(ix * s, iz * s) then
+                    seeds[#seeds + 1] = { ix, iz }
+                    if FG.isGrass(ix * s, iz * s) == true then
+                        grass = grass + 1
+                    end
+                    local o = FG.ownerAt(ix * s, iz * s)
+                    if o ~= nil then
+                        owners[o] = (owners[o] or 0) + 1
+                    end
+                end
+            end
+        end
+    end
+    local best, bestN = nil, 0
+    for o, n in pairs(owners) do
+        if n > bestN or (n == bestN and tostring(o) < tostring(best)) then
+            best, bestN = o, n
+        end
+    end
+    self.owner = best
+    self.stopGrass = #seeds > 0 and grass * 2 < #seeds -- champ cultivé (pas une prairie) : la prairie voisine n'en est pas
+    self.seedCount = #seeds
+    for _, sd in ipairs(seeds) do
+        local k = key(sd[1], sd[2])
+        if not self.visited[k] then
+            self.visited[k] = true
+            self.cache[k] = true -- dans le champ du jeu : toujours à nous
+            self.queue[#self.queue + 1] = sd[1]
+            self.queue[#self.queue + 1] = sd[2]
+        end
+    end
+    self.phase = #seeds > 0 and "fill" or "fail"
+    if #seeds == 0 then
+        self.why = "pas de sol de champ dans le champ du jeu"
+    end
+end
+
+local DIRS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+
+-- remplissage (4 voisins) jusqu'à épuisement ou budget
+function Job:fill(budget)
+    local q = self.queue
+    while self.head < #q do
+        if self.reads >= budget then
+            return false
+        end
+        local ix, iz = q[self.head], q[self.head + 1]
+        self.head = self.head + 2
+        self.cells[key(ix, iz)] = true
+        self.count = self.count + 1
+        if self.minIx == nil then
+            self.minIx, self.maxIx, self.minIz, self.maxIz = ix, ix, iz, iz
+        else
+            self.minIx, self.maxIx = math.min(self.minIx, ix), math.max(self.maxIx, ix)
+            self.minIz, self.maxIz = math.min(self.minIz, iz), math.max(self.maxIz, iz)
+        end
+        if self.count >= FG.MAX_NODES then
+            self.phase = "fail"
+            self.why = string.format("zone de sol trop grande (%d points de grille)", self.count)
+            return true
+        end
+        for _, d in ipairs(DIRS) do
+            local nx, nz = ix + d[1], iz + d[2]
+            local k = key(nx, nz)
+            if not self.visited[k] then
+                self.visited[k] = true
+                if self:node(nx, nz) then
+                    q[#q + 1] = nx
+                    q[#q + 1] = nz
+                end
+            end
+        end
+    end
+    self.phase = "edge"
+    return true
+end
+
+-- point du bord sur l'arête de grille entre un point dedans (ax, az) et un point dehors (bx, bz), affiné
+function Job:edgePoint(ax, az, bx, bz)
+    local s = FG.STEP
+    local ix0, iz0, ix1, iz1 = ax * s, az * s, bx * s, bz * s
+    for _ = 1, FG.REFINE do
+        local mx, mz = (ix0 + ix1) / 2, (iz0 + iz1) / 2
+        if self:ok(mx, mz) then
+            ix0, iz0 = mx, mz
+        else
+            ix1, iz1 = mx, mz
+        end
+    end
+    return { x = (ix0 + ix1) / 2, z = (iz0 + iz1) / 2 }
+end
+
+-- arêtes : « h » (ix,iz)-(ix+1,iz) ; « v » (ix,iz)-(ix,iz+1)
+local function edgeKey(kind, ix, iz)
+    return kind .. ":" .. ix .. ":" .. iz
+end
+
+-- segments des carrés marchants (coins a=(0,0) b=(1,0) c=(1,1) d=(0,1)) ; e0 bas, e1 droite, e2 haut, e3 gauche ;
+-- cas en selle : coins dedans séparés (remplissage à 4 voisins)
+local CASES = {
+    [1] = { { 3, 0 } }, [2] = { { 0, 1 } }, [3] = { { 3, 1 } }, [4] = { { 1, 2 } }, [5] = { { 3, 0 }, { 1, 2 } },
+    [6] = { { 0, 2 } }, [7] = { { 3, 2 } }, [8] = { { 2, 3 } }, [9] = { { 0, 2 } }, [10] = { { 0, 1 }, { 2, 3 } },
+    [11] = { { 1, 2 } }, [12] = { { 1, 3 } }, [13] = { { 0, 1 } }, [14] = { { 3, 0 } },
+}
+
+-- bord : boucles des carrés marchants, la plus grande (extérieure) gardée
+function Job:edges()
+    local cells = self.cells
+    local function inS(ix, iz)
+        return cells[key(ix, iz)] == true
+    end
+    local adj, pts, order = {}, {}, {}
+    local function edgeOf(e, ix, iz)
+        if e == 0 then
+            return edgeKey("h", ix, iz), ix, iz, ix + 1, iz
+        elseif e == 1 then
+            return edgeKey("v", ix + 1, iz), ix + 1, iz, ix + 1, iz + 1
+        elseif e == 2 then
+            return edgeKey("h", ix, iz + 1), ix, iz + 1, ix + 1, iz + 1
+        end
+        return edgeKey("v", ix, iz), ix, iz, ix, iz + 1
+    end
+    local function addEdge(e, ix, iz)
+        local k, x0, z0, x1, z1 = edgeOf(e, ix, iz)
+        if pts[k] == nil then
+            local p
+            if inS(x0, z0) then
+                p = self:edgePoint(x0, z0, x1, z1)
+            else
+                p = self:edgePoint(x1, z1, x0, z0)
+            end
+            pts[k] = p
+            adj[k] = {}
+            order[#order + 1] = k
+        end
+        return k
+    end
+    for ix = self.minIx - 1, self.maxIx do
+        for iz = self.minIz - 1, self.maxIz do
+            local c = (inS(ix, iz) and 1 or 0) + (inS(ix + 1, iz) and 2 or 0) + (inS(ix + 1, iz + 1) and 4 or 0) + (inS(ix, iz + 1) and 8 or 0)
+            local segs = CASES[c]
+            if segs ~= nil then
+                for _, sg in ipairs(segs) do
+                    local k1 = addEdge(sg[1], ix, iz)
+                    local k2 = addEdge(sg[2], ix, iz)
+                    local a1, a2 = adj[k1], adj[k2]
+                    a1[#a1 + 1] = k2
+                    a2[#a2 + 1] = k1
+                end
+            end
+        end
+    end
+    -- boucles
+    local used, best, bestArea, loops = {}, nil, -1, 0
+    for _, start in ipairs(order) do
+        if not used[start] then
+            local loop, prev, cur = {}, nil, start
+            while cur ~= nil and not used[cur] do
+                used[cur] = true
+                loop[#loop + 1] = pts[cur]
+                local nxt = nil
+                for _, n in ipairs(adj[cur]) do
+                    if n ~= prev and not used[n] then
+                        nxt = n
+                        break
+                    end
+                end
+                prev, cur = cur, nxt
+            end
+            loops = loops + 1
+            if #loop >= 3 then
+                local a = abs(signedArea(loop))
+                if a > bestArea then
+                    best, bestArea = loop, a
+                end
+            end
+        end
+    end
+    self.loops = loops
+    if best == nil then
+        self.phase = "fail"
+        self.why = "bord du sol introuvable"
+        return
+    end
+    self.rawCount = #best
+    self.raw = best
+    self.boundary = FG.shape(self:corners(FG.shape(best)))
+    self.area = bestArea
+    self.phase = "members"
+end
+
+-- coins : la grille coupe les coins vifs (biseau de 2 à 3 m) ; un biseau court entre deux longs côtés est remplacé
+-- par le croisement de ces côtés prolongés, si le sol le confirme (une lecture au centre du triangle gagné ou perdu)
+function Job:corners(poly)
+    local n = #poly
+    if n < 5 then
+        return poly
+    end
+    local s = FG.STEP
+    local function len(a, b)
+        return math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+    end
+    local function cross(p1, p2, p3, p4)
+        local d1x, d1z = p2.x - p1.x, p2.z - p1.z
+        local d2x, d2z = p4.x - p3.x, p4.z - p3.z
+        local den = d1x * d2z - d1z * d2x
+        if abs(den) < 1e-6 then
+            return nil
+        end
+        local t = ((p3.x - p1.x) * d2z - (p3.z - p1.z) * d2x) / den
+        return { x = p1.x + d1x * t, z = p1.z + d1z * t }
+    end
+    local out, skip, changed = {}, {}, 0
+    local replace = {}
+    for i = 1, n do
+        local a, b = poly[(i - 2) % n + 1], poly[i]
+        local c, d = poly[i % n + 1], poly[(i + 1) % n + 1]
+        local bevel = len(b, c)
+        if not skip[i] and bevel <= FG.CORNER_BEVEL * s and len(a, b) >= FG.CORNER_SIDE * s and len(c, d) >= FG.CORNER_SIDE * s then
+            local x = cross(a, b, c, d)
+            if x ~= nil and len(x, b) <= FG.CORNER_BEVEL * s and len(x, c) <= FG.CORNER_BEVEL * s then
+                local tx, tz = (b.x + c.x + x.x) / 3, (b.z + c.z + x.z) / 3
+                local outsideTrace = not inside(poly, x.x, x.z)
+                if self:ok(tx, tz) == outsideTrace then
+                    replace[i] = x
+                    skip[i % n + 1] = true
+                    changed = changed + 1
+                end
+            end
+        end
+    end
+    if changed == 0 then
+        return poly
+    end
+    for i = 1, n do
+        if replace[i] ~= nil then
+            out[#out + 1] = replace[i]
+        elseif not skip[i] then
+            out[#out + 1] = poly[i]
+        elseif replace[(i - 2) % n + 1] == nil then
+            out[#out + 1] = poly[i]
+        end
+    end
+    self.cornersFixed = changed
+    return out
+end
+
+-- (19/11) plus grand débord du sol (points relevés du bord) au-delà du polygone du jeu, en m
+function Job:beyond(poly)
+    local worst = 0
+    local n = #poly
+    for _, p in ipairs(self.raw or {}) do
+        if not inside(poly, p.x, p.z) then
+            local best = huge
+            for i = 1, n do
+                local a, b = poly[i], poly[i % n + 1]
+                local dx, dz = b.x - a.x, b.z - a.z
+                local l2 = dx * dx + dz * dz
+                local t = l2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2)) or 0
+                local ex, ez = a.x + t * dx - p.x, a.z + t * dz - p.z
+                best = math.min(best, ex * ex + ez * ez)
+            end
+            worst = math.max(worst, math.sqrt(best))
+        end
+    end
+    return worst
+end
+
+-- champs du jeu de la zone : au moins MEMBER_SHARE de leurs points de grille dans la zone
+function Job:members()
+    local s = FG.STEP
+    local zone = { minX = self.minIx * s, maxX = self.maxIx * s, minZ = self.minIz * s, maxZ = self.maxIz * s }
+    local members, list = {}, {}
+    for _, f in ipairs(FG.fields()) do
+        local poly = f == self.field and self.poly or FG.gamePolygon(f)
+        if poly ~= nil then
+            local b = bbox(poly)
+            if b.maxX >= zone.minX and b.minX <= zone.maxX and b.maxZ >= zone.minZ and b.minZ <= zone.maxZ then
+                local n, hit = 0, 0
+                for ix = math.ceil(b.minX / s), floor(b.maxX / s) do
+                    for iz = math.ceil(b.minZ / s), floor(b.maxZ / s) do
+                        if inside(poly, ix * s, iz * s) then
+                            n = n + 1
+                            if self.cells[key(ix, iz)] then
+                                hit = hit + 1
+                            end
+                        end
+                    end
+                end
+                if f == self.field or (n > 0 and hit / n >= FG.MEMBER_SHARE) then
+                    members[f] = true
+                    list[#list + 1] = numberOf(f)
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
+    self.members = members
+    self.memberNums = list
+    -- un seul champ du jeu dont le sol suit son contour (à SAME_AREA près) : contour du jeu, exact, comme avant ;
+    -- (19/11) pas si le sol le dépasse (culture au-delà du polygone) : le 1er tour doit aller au ras de la culture
+    local pa = abs(signedArea(self.poly))
+    if #list == 1 and pa > 0 and abs(self.area - pa) / pa <= FG.SAME_AREA then
+        local out = self:beyond(self.poly)
+        if out <= FG.SAME_OUT then
+            self.boundary = FG.shape(self.poly)
+            self.fromGame = true
+        else
+            trace("champ %s : sol jusqu'à %.1f m au-delà du contour du jeu, contour du sol gardé", tostring(numberOf(self.field)), out)
+        end
+    end
+    self.phase = "done"
+end
+
+-- un pas du calcul ; budget = lectures du sol (nil : jusqu'à la fin) ; renvoie true quand c'est fini
+function Job:step(budget)
+    local limit = budget ~= nil and (self.reads + budget) or huge
+    if self.phase == "seed" then
+        self:seed()
+    end
+    if self.phase == "fill" and not self:fill(limit) then
+        return false
+    end
+    if self.phase == "edge" then
+        self:edges()
+    end
+    if self.phase == "members" then
+        self:members()
+    end
+    return self.phase == "done" or self.phase == "fail"
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Zones gardées (une par sol continu, retrouvée par chacun de ses champs du jeu)
+-- ------------------------------------------------------------------------------------------------------------
+FG.zones = setmetatable({}, { __mode = "k" })    -- champ du jeu -> zone
+FG.pending = {}                                   -- calculs étalés en cours : { job, field }
+
+local function store(job)
+    if job.phase ~= "done" then
+        local z = { failed = true, why = job.why }
+        FG.zones[job.field] = z
+        trace("champ %s : sol continu illisible (%s), contour du champ du jeu", tostring(numberOf(job.field)), tostring(job.why))
+        return z
+    end
+    local z = { boundary = job.boundary, members = job.members, nums = job.memberNums, area = job.area,
+        reads = job.reads, rawCount = job.rawCount, nodes = job.count }
+    for f, _ in pairs(job.members) do
+        FG.zones[f] = z
+    end
+    FG.zones[job.field] = z
+    trace("champ %s : sol continu = champs du jeu %s, %.1f ha, contour %s %d points (%d relevés), %d lectures du sol",
+        tostring(numberOf(job.field)), table.concat((function()
+            local t = {}
+            for i, n in ipairs(job.memberNums) do t[i] = tostring(n) end
+            return t
+        end)(), " + "), job.area / 10000, job.fromGame and "du jeu" or "du sol", #job.boundary, job.rawCount or 0, job.reads)
+    return z
+end
+
+-- zone du champ du jeu (calculée maintenant si besoin) ; nil si illisible
+function FG.zoneOf(field)
+    if field == nil or not FG.available() then
+        return nil
+    end
+    local z = FG.zones[field]
+    if z == nil then
+        local job = nil
+        for i, p in ipairs(FG.pending) do
+            if p.field == field then
+                job = p.job
+                table.remove(FG.pending, i)
+                break
+            end
+        end
+        job = job or FG.newJob(field)
+        if job == nil then
+            return nil
+        end
+        job:step(nil)
+        z = store(job)
+    end
+    if z.failed then
+        return nil
+    end
+    return z
+end
+
+-- calcul étalé lancé d'avance (destination connue)
+function FG.request(field)
+    if field == nil or not FG.available() or FG.zones[field] ~= nil then
+        return
+    end
+    for _, p in ipairs(FG.pending) do
+        if p.field == field then
+            return
+        end
+    end
+    local job = FG.newJob(field)
+    if job ~= nil then
+        FG.pending[#FG.pending + 1] = { field = field, job = job }
+    end
+end
+
+-- oublie les zones (sol changé : champ labouré, acheté)
+function FG.reset()
+    FG.zones = setmetatable({}, { __mode = "k" })
+    FG.pending = {}
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Fonctions principales
+-- ------------------------------------------------------------------------------------------------------------
+-- contour du travail pour le champ du jeu `field` : sol continu, sinon contour du jeu ; {{x,z}} (copie), zone ou nil
+function FG.boundaryOf(field)
+    local z = FG.zoneOf(field)
+    if z ~= nil and z.boundary ~= nil and #z.boundary >= 3 then
+        local out = {}
+        for i, p in ipairs(z.boundary) do
+            out[i] = { x = p.x, z = p.z }
+        end
+        return out, z
+    end
+    local poly = FG.gamePolygon(field)
+    if poly == nil then
+        return nil
+    end
+    return FG.shape(poly), nil
+end
+
+-- deux champs du jeu sur le même sol continu (la bordure permise ne prend pas l'un pour le voisin de l'autre)
+function FG.sameGround(a, b)
+    if a == nil or b == nil then
+        return false
+    end
+    if a == b then
+        return true
+    end
+    local z = FG.zones[a]
+    return z ~= nil and not z.failed and z.members ~= nil and z.members[b] == true
+end
+
+-- distance de (x, z) à la zone du champ (0 dedans) ; nil si zone illisible
+function FG.distanceTo(field, x, z)
+    local zone = FG.zoneOf(field)
+    if zone == nil then
+        return nil
+    end
+    local b = zone.boundary
+    if inside(b, x, z) then
+        return 0, x, z
+    end
+    local best, bx, bz = huge, nil, nil
+    for i = 1, #b do
+        local p, q = b[i], b[i % #b + 1]
+        local dx, dz = q.x - p.x, q.z - p.z
+        local l2 = dx * dx + dz * dz
+        local t = l2 > 0 and math.max(0, math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / l2)) or 0
+        local px, pz = p.x + dx * t, p.z + dz * t
+        local d = math.sqrt((px - x) ^ 2 + (pz - z) ^ 2)
+        if d < best then
+            best, bx, bz = d, px, pz
+        end
+    end
+    return best, bx, bz
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Calcul étalé : destination du véhicule conduit regardée de temps en temps, un peu de calcul par image
+-- ------------------------------------------------------------------------------------------------------------
+FG.sinceLook = 0
+
+function FG.lookAhead()
+    local mission = g_currentMission
+    local vehicle = nil
+    if g_localPlayer ~= nil and g_localPlayer.getCurrentVehicle ~= nil then
+        local ok, v = call(g_localPlayer.getCurrentVehicle, g_localPlayer)
+        vehicle = ok and v or nil
+    end
+    if vehicle == nil and mission ~= nil then
+        vehicle = mission.controlledVehicle
+    end
+    if vehicle == nil or vehicle.ad == nil or ADAutonomousManager == nil or ADAutonomousManager.markerFieldNumbers == nil then
+        return
+    end
+    local ok, wanted = call(ADAutonomousManager.markerFieldNumbers, vehicle)
+    if not ok or type(wanted) ~= "table" then
+        return
+    end
+    for _, n in ipairs(wanted) do
+        local f = FG.fieldById(n)
+        if f ~= nil then
+            FG.request(f)
+        end
+    end
+end
+
+function FG:update(dt)
+    if not FG.available() then
+        return
+    end
+    FG.sinceLook = FG.sinceLook + (dt or 0)
+    if FG.sinceLook >= FG.PREFETCH_MS then
+        FG.sinceLook = 0
+        call(FG.lookAhead)
+    end
+    local p = FG.pending[1]
+    if p ~= nil then
+        local ok, done = call(p.job.step, p.job, FG.STEP_BUDGET)
+        if not ok or done then
+            table.remove(FG.pending, 1)
+            if ok then
+                store(p.job)
+            end
+        end
+    end
+end
+
+function FG:deleteMap()
+    FG.reset()
+end
+
+if addModEventListener ~= nil then
+    addModEventListener(FG)
+end
+
+return FG

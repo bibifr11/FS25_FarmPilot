@@ -75,6 +75,22 @@ local function stopped(v)
     return v ~= nil and math.abs(v.lastSpeedReal or 0) < 0.0004
 end
 
+-- (22/11) benne à l'arrêt depuis STOP_TIME ms (comme AutoDrive d'origine) : pas une benne arrêtée un instant
+ADLoaderJob.STOP_TIME = 3000
+
+function LoaderTask:stoppedLong(v)
+    self.fpStopSince = self.fpStopSince or {}
+    if not stopped(v) then
+        self.fpStopSince[v] = nil
+        return false
+    end
+    local now = g_time or 0
+    if self.fpStopSince[v] == nil then
+        self.fpStopSince[v] = now
+    end
+    return now - self.fpStopSince[v] >= ADLoaderJob.STOP_TIME
+end
+
 -- benne arrêtée près de la source qui prend le produit ; renvoie benne, chauffeur FarmPilot (ou nil)
 function LoaderTask:findCloseTrailer()
     self.fpTrailerRoot = nil
@@ -91,7 +107,7 @@ function LoaderTask:findCloseTrailer()
         if v ~= self.vehicle and v.spec_trailer ~= nil and v.spec_fillUnit ~= nil and rootOf(v) ~= self.vehicle then
             local tx, _, tz = getWorldTranslation(v.components[1].node)
             local root = rootOf(v)
-            if MathUtil.vector2Length(tx - self.fpSource.x, tz - self.fpSource.z) <= ADLoaderJob.TRAILER_RANGE and stopped(root)
+            if MathUtil.vector2Length(tx - self.fpSource.x, tz - self.fpSource.z) <= ADLoaderJob.TRAILER_RANGE and self:stoppedLong(root)
                 and not (root.ad ~= nil and root.ad.trailerModule ~= nil and root.ad.trailerModule.isActiveAtTrigger ~= nil and root.ad.trailerModule:isActiveAtTrigger()) then
                 local free = 0
                 for i = 1, #v.spec_fillUnit.fillUnits do

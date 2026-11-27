@@ -23,6 +23,8 @@
 --   CORRIDOR_FRONT_GAP m avant ce véhicule, son arrière au moins FRONT_MIN_REAR m devant l'attelage) ; pas la
 --   place = couloir gêné (frontDistance), la route de la place de l'outil est prise si elle existe
 --   (AutonomousMode.fetchRoutePoint), sinon comme avant. Journal : « couloir de marche arrière ... ».
+-- - (27/11) Outil avant posé sur un porteur (barre de coupe), pas de chemin : créneau calculé à part avant les
+--   déplacements tout droit (Tasks/FetchFrontToolShunt.lua, état STATE_SHUNT).
 --
 -- Branché par : AutonomousMode.lua (startFetchAttach : ADFetchToolTask:new ; fetchRoutePoint et monitorFetchRoute :
 -- isReady, readyFor, FRONT_MARGIN).
@@ -41,6 +43,7 @@ ADFetchToolTask.STATE_REVERSE = 5
 ADFetchToolTask.STATE_ATTACHED = 6
 ADFetchToolTask.STATE_FORWARD = 7
 ADFetchToolTask.STATE_ROOM = 8
+ADFetchToolTask.STATE_SHUNT = 9 -- (27/11) créneau en face d'un outil avant posé sur un porteur (FetchFrontToolShunt.lua)
 
 ADFetchToolTask.FRONT_MARGIN = 12         -- m entre l'avant de l'outil et l'arrière du tracteur placé devant
 ADFetchToolTask.FRONT_MIN_REAR = 4        -- m (15/11) : couloir gêné, l'arrière du tracteur placé devant au moins à ça de l'attelage de l'outil
@@ -66,6 +69,8 @@ ADFetchToolTask.STALL_GIVE_UP = 8000      -- ms sans se rapprocher ni atteler : 
 ADFetchToolTask.REVERSE_TIMEOUT = 90000   -- ms
 ADFetchToolTask.STOP_TIMEOUT = 8000       -- ms pour s'arrêter avant de reculer
 ADFetchToolTask.CURVE_STUCK_TIME = 10000  -- ms arrêté sur la courbe d'entrée (AutonomousNoseIn.lua) : recherche de chemin
+ADFetchToolTask.BLOCKED_TIME = 15000      -- ms (27/11) arrêté sur le chemin derrière un véhicule qui ne bouge pas : nouveau calcul
+ADFetchToolTask.BLOCKED_REPLANS = 2       -- nouveaux calculs au plus, puis « pas de chemin »
 ADFetchToolTask.ATTACHED_TIME = 2500      -- ms après l'attelage (béquilles, relevage) avant de partir
 ADFetchToolTask.CONNECT_TIME = 500        -- ms après l'attelage : flexibles et prise de force (mod d'attelage manuel)
 ADFetchToolTask.RETRIES = 2               -- attelage raté : on avance dans l'axe et on recommence, au plus ce nombre de fois
@@ -429,7 +434,22 @@ function ADFetchToolTask:update(dt)
         -- (15/11) barre de coupe sur sa remorque : jamais le secours qui traverse la culture (noFallback posé par
         -- Modes/AutonomousHeader.lua, startFetchAttach)
         pf.noFallback = self.noFallback == true
+        -- (26/11) barre de coupe sur sa remorque : jamais sur un autre champ que celui à récolter (area) ; remorque
+        -- posée dans le champ à récolter : sa culture ne compte pas (cropFree) ; posés par
+        -- Modes/AutonomousHeaderYard.lua (fetchRules)
+        pf.fpArea = self.area
+        pf.cropFree = self.cropFree
+        -- pas de boucle pour rejoindre un point tout proche (elle passait sous l'arbre du bord du chemin)
+        pf.fpNoLoop = self.area ~= nil
+        -- (27/11, masse « Fendt 3300 », charrue « Diamant 8 » garée derrière sa place) le calcul vise un point d'élan
+        -- PATHFINDER_TARGET_DISTANCE m avant la place devant l'outil ; il tombait dans un véhicule garé, le tracteur
+        -- s'arrêtait devant et attendait sans fin : l'élan est raccourci jusqu'à un point libre
+        local runUp = self:freeRunUp(hitch, front)
+        if runUp ~= nil then
+            pf.PATHFINDER_TARGET_DISTANCE = runUp
+        end
         pf:startPathPlanningTo(front, self:pathHeading(hitch))
+        pf.PATHFINDER_TARGET_DISTANCE = nil
         ADAutonomousManager.log("%s : chemin vers l'avant de l'outil (%.0f, %.0f)", tostring(self.vehicle.ad.stateModule:getName()), front.x, front.z)
         self:setState(ADFetchToolTask.STATE_PLANNING)
     elseif self.state == ADFetchToolTask.STATE_PLANNING then
@@ -437,6 +457,10 @@ function ADFetchToolTask:update(dt)
         if pf:hasFinished() then
             local path = pf:getPath()
             if path == nil or #path == 0 then
+                -- (27/11) outil avant posé sur un porteur : créneau calculé à part (Tasks/FetchFrontToolShunt.lua)
+                if self:shuntStart() then
+                    return
+                end
                 -- (09/11) un peu de place d'abord, puis nouveau calcul
                 if self:startRoom() then
                     return
@@ -457,6 +481,9 @@ function ADFetchToolTask:update(dt)
             self:setState(ADFetchToolTask.STATE_STOPPING)
         else
             dpm:update(dt)
+            if self:updateBlocked(dt) then
+                return
+            end
             -- la courbe ne regarde pas les obstacles : arrêté dessus trop longtemps (quelque chose sur le passage),
             -- recherche de chemin d'où il est
             if self.onCurve then
@@ -485,6 +512,8 @@ function ADFetchToolTask:update(dt)
         self:updateForward(dt)
     elseif self.state == ADFetchToolTask.STATE_ROOM then
         self:updateRoom(dt)
+    elseif self.state == ADFetchToolTask.STATE_SHUNT then
+        self:shuntUpdate(dt)
     elseif self.state == ADFetchToolTask.STATE_ATTACHED then
         self:holdVehicle(dt)
         if not self.connected and self.timer >= ADFetchToolTask.CONNECT_TIME then
@@ -621,6 +650,46 @@ function ADFetchToolTask:updateForward(dt)
     local aim = math.max(along, 0) + 8
     local point = { x = hitch.x + hitch.dirX * aim, y = hitch.y, z = hitch.z + hitch.dirZ * aim }
     self.vehicle.ad.specialDrivingModule:driveToPoint(dt, point, 4, true, 0.6, 8, true)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (27/11) Créneau en face d'un outil avant posé sur un porteur (Tasks/FetchFrontToolShunt.lua)
+-- ------------------------------------------------------------------------------------------------------------
+-- true : calcul du créneau commencé (état STATE_SHUNT)
+function ADFetchToolTask:shuntStart()
+    if ADFrontShunt == nil or not ADFrontShunt.allowed(self) then
+        return false
+    end
+    local _, hitch = self:getJoints()
+    local ok, started = FarmPilotCall(ADFrontShunt.start, self, hitch)
+    if not ok or not started then
+        self.shunt = nil
+        return false
+    end
+    self:setState(ADFetchToolTask.STATE_SHUNT)
+    return true
+end
+
+-- calcul étalé sur plusieurs images ; trouvé : roulé comme un chemin (arrêté dessus : nouveau calcul) ; rien : la
+-- suite d'avant (déplacements tout droit, puis échec)
+function ADFetchToolTask:shuntUpdate(dt)
+    self:holdVehicle(dt)
+    local ok, points = FarmPilotCall(ADFrontShunt.update, self)
+    if ok and points == nil then
+        return
+    end
+    self.shunt = nil
+    if ok and type(points) == "table" and #points > 0 then
+        self.vehicle.ad.drivePathModule:setWayPoints(points)
+        self.onCurve = true
+        self.curveStuck = 0
+        self:setState(ADFetchToolTask.STATE_DRIVING)
+        return
+    end
+    if self:startRoom() then
+        return
+    end
+    self:finish("noPath")
 end
 
 -- (09/11) pas de chemin jusque devant l'outil : tout droit en avant (en arrière si l'avant est bloqué), puis nouveau
@@ -867,12 +936,79 @@ function ADFetchToolTask:finish(result)
     if self.result ~= nil then
         return
     end
+    local pf = self.vehicle.ad ~= nil and self.vehicle.ad.pathFinderModule or nil
+    if pf ~= nil and (self.area ~= nil or self.cropFree ~= nil) then
+        pf.fpArea = nil
+        pf.cropFree = nil
+    end
     self.result = result
     self.vehicle.ad.taskModule:setCurrentTaskFinished()
 end
 
 -- coincé sur la courbe d'entrée (AutonomousMode:onDriveStuck) : elle est lâchée à la prochaine image ; true si
 -- c'est bien la courbe qui est suivie
+-- (27/11) élan avant la place devant l'outil : nil si les PATHFINDER_TARGET_DISTANCE m habituels sont libres, sinon la
+-- longueur libre (1 m au moins) ; un véhicule garé dans l'axe de l'outil, au-delà de la place, le raccourcit
+function ADFetchToolTask:freeRunUp(hitch, front)
+    local full = (PathFinderModule ~= nil and PathFinderModule.PATHFINDER_TARGET_DISTANCE) or 7
+    local length = (self.vehicle.size ~= nil and self.vehicle.size.length) or 6
+    local width = (self.vehicle.size ~= nil and self.vehicle.size.width) or 3
+    local d = (front.x - hitch.x) * hitch.dirX + (front.z - hitch.z) * hitch.dirZ
+    local rear = length / 2 + ADFetchToolTask.CORRIDOR_FRONT_GAP
+    local halfWidth = width / 2 + ADFetchToolTask.CORRIDOR_MARGIN
+    local own = ownTrain(self.vehicle, self.tool)
+    local nearest, who = nil, nil
+    for _, v in pairs(AutoDrive.getAllVehicles ~= nil and AutoDrive.getAllVehicles() or {}) do
+        if not own[v] then
+            local ok, u = FarmPilotCall(ADFetchToolTask.corridorAlong, v, hitch, d, d + full + rear, halfWidth)
+            if ok and u ~= nil and (nearest == nil or u < nearest) then
+                nearest, who = u, v
+            end
+        end
+    end
+    if nearest == nil then
+        return nil
+    end
+    local runUp = math.max(1, math.min(full, math.floor(nearest - d - rear)))
+    ADAutonomousManager.log("%s : « %s » garé à %.1f m derrière la place devant « %s » : élan de %d m au lieu de %d m",
+        tostring(self.vehicle.ad.stateModule:getName()), ADAutonomousManager.toolLabel ~= nil and ADAutonomousManager.toolLabel(who) or "?",
+        nearest - d, ADAutonomousManager.toolLabel(self.tool), runUp, full)
+    return runUp
+end
+
+-- (27/11) arrêté sur le chemin vers l'outil par un obstacle qui ne part pas (véhicule garé) : nouveau calcul d'ici,
+-- BLOCKED_REPLANS fois au plus, puis « pas de chemin » (il attendait sans fin « en file derrière »)
+function ADFetchToolTask:updateBlocked(dt)
+    local am = self.vehicle.ad.approachModule
+    local stopped = math.abs(self.vehicle.lastSpeedReal or 0) < 0.0003
+    if not stopped or am == nil or am.shouldStop == nil or not am:shouldStop() then
+        self.blockedTime = 0
+        return false
+    end
+    self.blockedTime = (self.blockedTime or 0) + dt
+    if self.blockedTime < ADFetchToolTask.BLOCKED_TIME then
+        return false
+    end
+    self.blockedTime = 0
+    local hit = am.getHit ~= nil and am:getHit() or nil
+    local object = hit ~= nil and hit.object or nil
+    local root = object ~= nil and object.getRootVehicle ~= nil and object:getRootVehicle() or object
+    local name = root ~= nil and ADAutonomousManager.toolLabel ~= nil and ADAutonomousManager.toolLabel(root) or (hit ~= nil and tostring(hit.name)) or "?"
+    self.blockedReplans = (self.blockedReplans or 0) + 1
+    if self.blockedReplans > ADFetchToolTask.BLOCKED_REPLANS then
+        ADAutonomousManager.log("%s : toujours arrêté par « %s » sur le chemin vers « %s » : pas de chemin", tostring(self.vehicle.ad.stateModule:getName()),
+            name, ADAutonomousManager.toolLabel(self.tool))
+        self:finish("noPath")
+        return true
+    end
+    ADAutonomousManager.log("%s : arrêté %d s par « %s » sur le chemin vers « %s » : nouveau calcul d'ici (%d/%d)", tostring(self.vehicle.ad.stateModule:getName()),
+        ADFetchToolTask.BLOCKED_TIME / 1000, name, ADAutonomousManager.toolLabel(self.tool), self.blockedReplans, ADFetchToolTask.BLOCKED_REPLANS)
+    self.onCurve = false
+    self.driveStuck = nil
+    self:setState(ADFetchToolTask.STATE_PLAN)
+    return true
+end
+
 function ADFetchToolTask:onDriveStuck()
     if self.state == ADFetchToolTask.STATE_DRIVING and self.onCurve then
         self.driveStuck = true

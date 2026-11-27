@@ -165,6 +165,8 @@ function ADResumeButton.onStartStop(vehicle)
         return false
     end
     vehicle.ad.fpFromStart = nil -- « Reprendre au début » demandé avant : l'appui suivant reprend là où c'était
+    vehicle.ad.fpPlayerStart = nil
+    if not sm:isActive() and ADFieldWorkMode ~= nil and ADFieldWorkMode.notePlayerStart ~= nil then ADFieldWorkMode.notePlayerStart(vehicle) end -- (19/11) départ du joueur : « Point de départ » de la fenêtre, voir AutonomousFieldWorkStartPoint.lua
     if sm:isActive() then
         ADResumeButton.noteStop(vehicle)
         return false -- arrêt d'origine
@@ -218,6 +220,7 @@ function ADResumeButton.restartFromStart(vehicle, farmId)
     if root.rememberCpLastWaypointIx ~= nil then
         FarmPilotCall(root.rememberCpLastWaypointIx, root, nil) -- Courseplay oublie son dernier point
     end
+    if ADFieldWorkMode ~= nil then ADFieldWorkMode.restartFromStart(vehicle) end -- (17/11) plan FarmPilot : points retenus oubliés, reprise au point 1, voir AutonomousFieldWorkResume.lua
     if sm:getMode() == AutoDrive.MODE_AUTONOMOUS then
         vehicle.ad.fpFromStart = { marker = sm:getFirstMarker().id, time = g_time or 0 }
     end

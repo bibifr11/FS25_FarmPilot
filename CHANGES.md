@@ -4,7 +4,7 @@ FarmPilot is a modified version of AutoDrive 3.0.1.4 (https://github.com/Stephan
 Every file listed below as "modified" or "new" was changed or written for FarmPilot. Files not listed are unchanged from AutoDrive 3.0.1.4.
 The full history of each change is in the git log of this repository and in CHANGELOG.md.
 
-Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed.
+Summary (FarmPilot 1.1.8.9): 97 files modified, 593 files added, 3 files removed.
 
 ## Modified files (lines added / removed)
 
@@ -12,12 +12,13 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - README.md (+99 / -30)
 - credits.txt (+16 / -1)
 - gui/colorSettingsGUI.xml (+3 / -3)
+- gui/combineUnloadSettingsPage.xml (+6 / -0)
 - gui/debugSettingsPage.xml (+6 / -0)
 - gui/enterDestinationFilterGUI.xml (+3 / -3)
 - gui/enterDriverNameGUI.xml (+3 / -3)
 - gui/enterGroupNameGUI.xml (+3 / -3)
 - gui/enterTargetNameGUI.xml (+6 / -4)
-- gui/globalSettingsPage.xml (+89 / -0)
+- gui/globalSettingsPage.xml (+95 / -0)
 - gui/guiProfiles.xml (+25 / -0)
 - gui/notificationsHistoryGUI.xml (+3 / -3)
 - gui/routesManagerGUI.xml (+3 / -3)
@@ -25,15 +26,16 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - gui/userSettingsPage.xml (+0 / -6)
 - gui/vehicleSettingsPage.xml (+25 / -5)
 - modDesc.xml (+93 / -36)
-- register.lua (+397 / -12)
-- scripts/AutoDrive.lua (+69 / -2)
+- register.lua (+448 / -13)
+- scripts/AutoDrive.lua (+70 / -2)
 - scripts/Events/HudInputEvent.lua (+12 / -0)
+- scripts/Events/UserConnectedEvent.lua (+1 / -0)
 - scripts/ExternalInterface.lua (+85 / -0)
-- scripts/Gui.lua (+38 / -0)
+- scripts/Gui.lua (+39 / -0)
 - scripts/Gui/EnterTargetNameGUI.lua (+37 / -0)
 - scripts/Gui/SettingsPage.lua (+2 / -0)
-- scripts/Hud.lua (+210 / -39)
-- scripts/Hud/HudButton.lua (+99 / -1)
+- scripts/Hud.lua (+212 / -39)
+- scripts/Hud/HudButton.lua (+106 / -1)
 - scripts/Hud/HudHarvesterInfo.lua (+1 / -1)
 - scripts/Hud/HudIcon.lua (+152 / -11)
 - scripts/Hud/PullDownList.lua (+189 / -10)
@@ -48,16 +50,17 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modes/PickupAndDeliverMode.lua (+4 / -0)
 - scripts/Modes/UnloadAtMode.lua (+3 / -0)
 - scripts/Modules/CollisionDetectionModule.lua (+3 / -0)
-- scripts/Modules/DrivePathModule.lua (+71 / -33)
+- scripts/Modules/DrivePathModule.lua (+72 / -33)
 - scripts/Modules/PathFinderModule.lua (+232 / -115)
 - scripts/Modules/SpecialDrivingModule.lua (+10 / -7)
 - scripts/Modules/StateModule.lua (+65 / -79)
-- scripts/Modules/TaskModule.lua (+78 / -1)
+- scripts/Modules/TaskModule.lua (+79 / -1)
 - scripts/Modules/TrailerModule.lua (+0 / -8)
 - scripts/PathCalculation.lua (+39 / -10)
-- scripts/Sensors/CollSensor.lua (+5 / -0)
-- scripts/Settings.lua (+195 / -12)
-- scripts/Specialization.lua (+196 / -37)
+- scripts/Sensors/CollSensor.lua (+10 / -0)
+- scripts/Sensors/CollSensorSplit.lua (+48 / -0)
+- scripts/Settings.lua (+223 / -12)
+- scripts/Specialization.lua (+205 / -37)
 - scripts/Sync.lua (+1 / -1)
 - scripts/Tasks/AbstractTask.lua (+26 / -0)
 - scripts/Tasks/CatchCombinePipeTask.lua (+107 / -12)
@@ -83,25 +86,25 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Utils/UtilFuncs.lua (+2 / -18)
 - scripts/XML.lua (+46 / -12)
 - textures/ad_gui.dds (binary, replaced)
-- textures/ad_gui.xml (+17 / -0)
-- translations/translation_br.xml (+1122 / -90)
-- translations/translation_cs.xml (+1123 / -91)
-- translations/translation_ct.xml (+1124 / -92)
-- translations/translation_cz.xml (+1122 / -90)
-- translations/translation_da.xml (+1123 / -91)
-- translations/translation_de.xml (+1132 / -95)
-- translations/translation_ea.xml (+1124 / -92)
-- translations/translation_en.xml (+1134 / -92)
-- translations/translation_es.xml (+1124 / -92)
-- translations/translation_fr.xml (+1186 / -146)
-- translations/translation_hu.xml (+1123 / -91)
-- translations/translation_it.xml (+1115 / -83)
-- translations/translation_nl.xml (+1124 / -92)
-- translations/translation_pl.xml (+1123 / -91)
-- translations/translation_pt.xml (+1124 / -92)
-- translations/translation_ru.xml (+1124 / -92)
-- translations/translation_tr.xml (+1226 / -184)
-- translations/translation_uk.xml (+1124 / -92)
+- textures/ad_gui.xml (+23 / -0)
+- translations/translation_br.xml (+1218 / -90)
+- translations/translation_cs.xml (+1219 / -91)
+- translations/translation_ct.xml (+1220 / -92)
+- translations/translation_cz.xml (+1218 / -90)
+- translations/translation_da.xml (+1219 / -91)
+- translations/translation_de.xml (+1228 / -95)
+- translations/translation_ea.xml (+1220 / -92)
+- translations/translation_en.xml (+1230 / -92)
+- translations/translation_es.xml (+1220 / -92)
+- translations/translation_fr.xml (+1282 / -146)
+- translations/translation_hu.xml (+1219 / -91)
+- translations/translation_it.xml (+1211 / -83)
+- translations/translation_nl.xml (+1220 / -92)
+- translations/translation_pl.xml (+1219 / -91)
+- translations/translation_pt.xml (+1220 / -92)
+- translations/translation_ru.xml (+1220 / -92)
+- translations/translation_tr.xml (+1322 / -184)
+- translations/translation_uk.xml (+1220 / -92)
 
 ## New files (written for FarmPilot)
 
@@ -112,6 +115,8 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - gui/autonomousCoursesGUI.xml
 - gui/baleLoaderSettingsGUI.xml
 - gui/balerSettingsGUI.xml
+- gui/fieldPlanGUI.xml
+- gui/fieldPlanProfiles.xml
 - gui/headerTractorGUI.xml
 - gui/helpLine.xml
 - gui/roadTypesGUI.xml
@@ -161,9 +166,142 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - hud/corner_br.dds
 - hud/corner_tl.dds
 - hud/corner_tr.dds
+- hud/pixel_white.dds
 - icon_FarmPilot.dds
+- out/biscornu.json
+- out/bordure_coin_90_traine.json
+- out/bordure_traine_fourriere_etroite.json
+- out/carre_entree.json
+- out/champ7.json
+- out/champ7_2fourrieres_cultivateur.json
+- out/champ7_arbre_rang.json
+- out/champ7_arbres.json
+- out/champ7_bordure.json
+- out/champ7_bruite.json
+- out/champ7_haie_culture.json
+- out/champ7_haie_culture_2f.json
+- out/champ7_herbe.json
+- out/champ7_herbe_2f.json
+- out/champ7_reprise.json
+- out/champ7_vitesse15.json
+- out/champ_L.json
+- out/champ_L_epandeur.json
+- out/champ_L_travers.json
+- out/champ_U.json
+- out/champ_U_auto.json
+- out/champ_courbe.json
+- out/champ_voisin_colle.json
+- out/chevauchement_0.json
+- out/chevauchement_03.json
+- out/chevauchement_borne.json
+- out/chevauchement_defaut.json
+- out/coin_120_arrondi.json
+- out/coin_120_auto.json
+- out/coin_120_droit.json
+- out/coin_60_arrondi.json
+- out/coin_60_auto.json
+- out/coin_60_droit.json
+- out/coin_90_arrondi.json
+- out/coin_90_auto.json
+- out/coin_90_droit.json
+- out/coin_90_droit_traine.json
+- out/coin_90_interieur_porte.json
+- out/coin_90_interieur_traine.json
+- out/coins_arrondi.json
+- out/coins_auto.json
+- out/coins_auto_apres.json
+- out/coins_auto_avant.json
+- out/coins_droit.json
+- out/decalage_outil.json
+- out/decalage_outil_+1.5.json
+- out/decalage_outil_-1.5.json
+- out/deux_vehicules.json
+- out/ensileuse_pointe_gauche_apres.json
+- out/ensileuse_rectangle_gauche_apres.json
+- out/ensileuse_rectangle_gauche_avant.json
+- out/fourriere_etroite.json
+- out/fw_L_porte.json
+- out/fw_L_traine.json
+- out/fw_avant_reprise.json
+- out/fw_carburant.json
+- out/fw_carburant_20.json
+- out/fw_carburant_jamais.json
+- out/fw_champ52_broyeur_jamais_baisse.json
+- out/fw_champ52_coin_plat.json
+- out/fw_champ52_perte_ligne.json
+- out/fw_etape5_broyeur.json
+- out/fw_etape5_faucheuse.json
+- out/fw_etape5_faucheuse_reprise.json
+- out/fw_etape5_rouleau.json
+- out/fw_etape5_rouleau_porte.json
+- out/fw_invalide_hors_champ.json
+- out/fw_invalide_marquee.json
+- out/fw_obstacle_fixe_porte.json
+- out/fw_obstacle_fixe_traine.json
+- out/fw_obstacle_mobile.json
+- out/fw_pause.json
+- out/fw_rect_decale.json
+- out/fw_rect_porte.json
+- out/fw_rect_traine.json
+- out/fw_recul_courbe_droite.json
+- out/fw_recul_courbe_gauche.json
+- out/fw_recul_droit.json
+- out/fw_recul_droit_aligne.json
+- out/fw_reprise_deplace.json
+- out/fw_reprise_sur_place.json
+- out/fw_vide_ligne.json
+- out/fw_vide_manoeuvre.json
+- out/ilot.json
+- out/ilot_barrant_la_fourriere.json
+- out/ilot_bout_de_rang.json
+- out/ilot_recolte.json
+- out/manoeuvres_aucune.json
+- out/manoeuvres_invalides.json
+- out/manoeuvres_recolte.json
+- out/manoeuvres_sol.json
+- out/ordre_recolte.json
+- out/ordre_sol.json
+- out/rang_eloigne.json
+- out/rang_voisin.json
+- out/rang_voisin_droite.json
+- out/recolte.json
+- out/recolte_fourriere_etroite.json
+- out/rectangle.json
+- out/rectangle_penche.json
+- out/repli_dans_le_champ.json
+- out/rouleau_fin_entree.json
+- out/sans_catalogue.json
+- out/sol_fin_entree.json
+- out/traine_L_glisse.json
+- out/traine_avec_place.json
+- out/traine_bord_56.json
+- out/traine_bord_62.json
+- out/traine_coin_L.json
+- out/traine_fourriere_moyenne.json
+- out/traine_long_sans_place.json
+- out/trapeze.json
+- out/trois_vehicules.json
+- out/vrai_champ_L_porte.json
+- out/vrai_champ_L_porte_bordure.json
+- out/vrai_coins_arrondi.json
+- out/vrai_coins_droit.json
+- out/vrai_ilot_porte.json
+- out/vrai_ilot_porte_bordure.json
+- out/vrai_ilot_recolte.json
+- out/vrai_ilot_recolte_bordure.json
+- out/vrai_recolte_3_tours.json
+- out/vrai_recolte_3_tours_bordure.json
+- out/vrai_recolte_moissonneuse.json
+- out/vrai_recolte_moissonneuse_bordure.json
+- out/vrai_sol_porte.json
+- out/vrai_sol_porte_bordure.json
+- out/vrai_sol_traine.json
+- out/vrai_sol_traine_bordure.json
+- out/vrai_trapeze_porte.json
+- out/vrai_trapeze_porte_bordure.json
 - scripts/Addon/AutoDriveAddon.lua
 - scripts/Addon/EngineStop.lua
+- scripts/Addon/LightsAuto.lua
 - scripts/Addon/LightsOff.lua
 - scripts/Addon/RearTool.lua
 - scripts/Addon/SiloEmpty.lua
@@ -173,13 +311,49 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Addon/TurnLightsOtherMods.lua
 - scripts/Addon/Weighing.lua
 - scripts/Events/AutonomousToolEvent.lua
+- scripts/Events/FieldPlanEvent.lua
+- scripts/Events/FieldPlanWindowEvent.lua
+- scripts/Events/FieldTeamEvent.lua
 - scripts/Events/HeaderTractorEvent.lua
 - scripts/Events/LoaderEvent.lua
 - scripts/Events/SiloCompactEvent.lua
 - scripts/Events/TrailerSwapEvent.lua
+- scripts/FieldPlan/FieldPlanAutoCorner.lua
+- scripts/FieldPlan/FieldPlanBorder.lua
+- scripts/FieldPlan/FieldPlanChopperCorner.lua
+- scripts/FieldPlan/FieldPlanCoverage.lua
+- scripts/FieldPlan/FieldPlanDirection.lua
+- scripts/FieldPlan/FieldPlanGenerator.lua
+- scripts/FieldPlan/FieldPlanGeometry.lua
+- scripts/FieldPlan/FieldPlanGrass.lua
+- scripts/FieldPlan/FieldPlanGround.lua
+- scripts/FieldPlan/FieldPlanHarvest.lua
+- scripts/FieldPlan/FieldPlanHeadlands.lua
+- scripts/FieldPlan/FieldPlanManeuverCatalog.lua
+- scripts/FieldPlan/FieldPlanManeuverCheck.lua
+- scripts/FieldPlan/FieldPlanManeuverKinematics.lua
+- scripts/FieldPlan/FieldPlanManeuverShapes.lua
+- scripts/FieldPlan/FieldPlanOrder.lua
+- scripts/FieldPlan/FieldPlanPreview.lua
+- scripts/FieldPlan/FieldPlanRemainder.lua
+- scripts/FieldPlan/FieldPlanRouteDraw.lua
+- scripts/FieldPlan/FieldPlanRouteView.lua
+- scripts/FieldPlan/FieldPlanRows.lua
+- scripts/FieldPlan/FieldPlanShown.lua
+- scripts/FieldPlan/FieldPlanSlit.lua
+- scripts/FieldPlan/FieldPlanStale.lua
+- scripts/FieldPlan/FieldPlanStore.lua
+- scripts/FieldPlan/FieldPlanTeamPreview.lua
+- scripts/FieldPlan/FieldPlanToolProfile.lua
+- scripts/FieldPlan/FieldPlanTreeShift.lua
+- scripts/FieldPlan/FieldPlanUnloadSide.lua
+- scripts/FieldPlan/FieldPlanWindow.lua
+- scripts/FieldPlan/FieldPlanWindowAhead.lua
+- scripts/FieldPlan/FieldPlanWindowDraw.lua
 - scripts/Gui/AutonomousCoursesGUI.lua
 - scripts/Gui/BaleLoaderSettingsGUI.lua
 - scripts/Gui/BalerSettingsGUI.lua
+- scripts/Gui/FieldPlanGUI.lua
 - scripts/Gui/HeaderTractorGUI.lua
 - scripts/Gui/RoadTypesGUI.lua
 - scripts/Gui/SeederSettingsGUI.lua
@@ -228,6 +402,21 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modes/AutonomousBalerRefill.lua
 - scripts/Modes/AutonomousBales.lua
 - scripts/Modes/AutonomousFieldExit.lua
+- scripts/Modes/AutonomousFieldWork.lua
+- scripts/Modes/AutonomousFieldWorkBaler.lua
+- scripts/Modes/AutonomousFieldWorkChopper.lua
+- scripts/Modes/AutonomousFieldWorkGrass.lua
+- scripts/Modes/AutonomousFieldWorkHarvest.lua
+- scripts/Modes/AutonomousFieldWorkHeadFirst.lua
+- scripts/Modes/AutonomousFieldWorkManure.lua
+- scripts/Modes/AutonomousFieldWorkNet.lua
+- scripts/Modes/AutonomousFieldWorkResume.lua
+- scripts/Modes/AutonomousFieldWorkShare.lua
+- scripts/Modes/AutonomousFieldWorkSource.lua
+- scripts/Modes/AutonomousFieldWorkStartPoint.lua
+- scripts/Modes/AutonomousFieldWorkTank.lua
+- scripts/Modes/AutonomousFieldWorkTeam.lua
+- scripts/Modes/AutonomousFieldWorkTraffic.lua
 - scripts/Modes/AutonomousFront.lua
 - scripts/Modes/AutonomousFuel.lua
 - scripts/Modes/AutonomousHarvesterUnloaders.lua
@@ -271,10 +460,14 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modes/CombineUnloaderJobDoneGuard.lua
 - scripts/Modes/CombineUnloaderModeBlocked.lua
 - scripts/Modes/CombineUnloaderModeChopperChase.lua
+- scripts/Modes/CombineUnloaderModeChopperFpPlan.lua
+- scripts/Modes/CombineUnloaderModeChopperRelay.lua
 - scripts/Modes/CombineUnloaderModeCourseplay.lua
 - scripts/Modes/CombineUnloaderModeCutLine.lua
 - scripts/Modes/CombineUnloaderModeFillNode.lua
+- scripts/Modes/CombineUnloaderModeFpPlan.lua
 - scripts/Modes/CombineUnloaderModeJobDone.lua
+- scripts/Modes/CombineUnloaderModePlaceGuard.lua
 - scripts/Modes/CombineUnloaderModeQueue.lua
 - scripts/Modes/CombineUnloaderModeTracks.lua
 - scripts/Modes/LoaderJob.lua
@@ -299,6 +492,7 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modules/CornerModuleEndManoeuvre.lua
 - scripts/Modules/CornerModuleEndRoute.lua
 - scripts/Modules/DecorPassThrough.lua
+- scripts/Modules/DriveOverObjects.lua
 - scripts/Modules/DrivePathModuleCurveSpeed.lua
 - scripts/Modules/DrivePathModuleObstacles.lua
 - scripts/Modules/DrivePathModuleStuck.lua
@@ -307,6 +501,7 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modules/FieldParkModuleHarvester.lua
 - scripts/Modules/FieldParkModuleMemo.lua
 - scripts/Modules/FieldParkModulePath.lua
+- scripts/Modules/FieldParkModuleSameField.lua
 - scripts/Modules/FieldParkModuleSearch.lua
 - scripts/Modules/IntersectionHold.lua
 - scripts/Modules/IntersectionModule.lua
@@ -315,6 +510,7 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Modules/ObstacleDetourEscape.lua
 - scripts/Modules/ObstacleDetourModule.lua
 - scripts/Modules/ObstacleDetourQueue.lua
+- scripts/Modules/PathFinderModuleArea.lua
 - scripts/Modules/PathFinderModuleBand.lua
 - scripts/Modules/PathFinderModuleCorners.lua
 - scripts/Modules/PathFinderModuleCrop.lua
@@ -368,6 +564,24 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Tasks/ExitFieldTaskStuck.lua
 - scripts/Tasks/FetchFrontToolTask.lua
 - scripts/Tasks/FetchToolTask.lua
+- scripts/Tasks/FieldWorkTask.lua
+- scripts/Tasks/FieldWorkTaskApproach.lua
+- scripts/Tasks/FieldWorkTaskChopper.lua
+- scripts/Tasks/FieldWorkTaskDraw.lua
+- scripts/Tasks/FieldWorkTaskEntry.lua
+- scripts/Tasks/FieldWorkTaskFollow.lua
+- scripts/Tasks/FieldWorkTaskFuel.lua
+- scripts/Tasks/FieldWorkTaskGame.lua
+- scripts/Tasks/FieldWorkTaskHarvest.lua
+- scripts/Tasks/FieldWorkTaskObstacle.lua
+- scripts/Tasks/FieldWorkTaskPocket.lua
+- scripts/Tasks/FieldWorkTaskPocketSense.lua
+- scripts/Tasks/FieldWorkTaskSpeed.lua
+- scripts/Tasks/FieldWorkTaskStuck.lua
+- scripts/Tasks/FieldWorkTaskTool.lua
+- scripts/Tasks/FieldWorkTaskUnfold.lua
+- scripts/Tasks/FieldWorkTaskMakeWay.lua
+- scripts/Tasks/FieldWorkTaskWait.lua
 - scripts/Tasks/FollowCombineCropGuard.lua
 - scripts/Tasks/FollowCombinePipeHold.lua
 - scripts/Tasks/FollowCombineTaskChaseLine.lua
@@ -391,6 +605,7 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Tasks/Turns/YTurn.lua
 - scripts/Tasks/UnloadAtDestinationRetry.lua
 - scripts/Tasks/WaitForCallTaskFieldPark.lua
+- scripts/Tasks/WaitForCallTaskOffFieldPoint.lua
 - scripts/Tasks/WaitForCallTaskRoadside.lua
 - scripts/Tasks/WindrowBaleTask.lua
 - scripts/Utils/AutoDriveFoldGround.lua
@@ -403,6 +618,90 @@ Summary (FarmPilot 1.1.4.5): 94 files modified, 298 files added, 3 files removed
 - scripts/Utils/RootHarvester.lua
 - scripts/Utils/TrailerCoverField.lua
 - scripts/Utils/UtilFuncsSmoothDrive.lua
+- tools/tests/fieldplan/data_champ52_broyeur.lua
+- tools/tests/fieldplan/dessin_coin.py
+- tools/tests/fieldplan/dessin_fenetre.py
+- tools/tests/fieldplan/dessin_manoeuvre.py
+- tools/tests/fieldplan/dessin_plan.py
+- tools/tests/fieldplan/dessin_poche.py
+- tools/tests/fieldplan/dessin_points.py
+- tools/tests/fieldplan/dessin_routes.py
+- tools/tests/fieldplan/dessin_sens.py
+- tools/tests/fieldplan/dessin_trajet.py
+- tools/tests/fieldplan/sortie/fw_L_porte.json
+- tools/tests/fieldplan/sortie/fw_L_traine.json
+- tools/tests/fieldplan/sortie/fw_avant_reprise.json
+- tools/tests/fieldplan/sortie/fw_carburant.json
+- tools/tests/fieldplan/sortie/fw_carburant_20.json
+- tools/tests/fieldplan/sortie/fw_carburant_jamais.json
+- tools/tests/fieldplan/sortie/fw_etape5_broyeur.json
+- tools/tests/fieldplan/sortie/fw_etape5_faucheuse.json
+- tools/tests/fieldplan/sortie/fw_etape5_faucheuse_reprise.json
+- tools/tests/fieldplan/sortie/fw_etape5_rouleau.json
+- tools/tests/fieldplan/sortie/fw_etape5_rouleau_porte.json
+- tools/tests/fieldplan/sortie/fw_invalide_hors_champ.json
+- tools/tests/fieldplan/sortie/fw_invalide_marquee.json
+- tools/tests/fieldplan/sortie/fw_obstacle_fixe_porte.json
+- tools/tests/fieldplan/sortie/fw_obstacle_fixe_traine.json
+- tools/tests/fieldplan/sortie/fw_obstacle_mobile.json
+- tools/tests/fieldplan/sortie/fw_pause.json
+- tools/tests/fieldplan/sortie/fw_rect_decale.json
+- tools/tests/fieldplan/sortie/fw_rect_porte.json
+- tools/tests/fieldplan/sortie/fw_rect_traine.json
+- tools/tests/fieldplan/sortie/fw_recul_courbe_droite.json
+- tools/tests/fieldplan/sortie/fw_recul_courbe_gauche.json
+- tools/tests/fieldplan/sortie/fw_recul_droit.json
+- tools/tests/fieldplan/sortie/fw_recul_droit_aligne.json
+- tools/tests/fieldplan/sortie/fw_reprise_deplace.json
+- tools/tests/fieldplan/sortie/fw_reprise_point_derriere.json
+- tools/tests/fieldplan/sortie/fw_reprise_sur_place.json
+- tools/tests/fieldplan/sortie/fw_vide_ligne.json
+- tools/tests/fieldplan/sortie/fw_vide_manoeuvre.json
+- tools/tests/fieldplan/test_accel_champ.lua
+- tools/tests/fieldplan/test_ampoule_sans_recul.lua
+- tools/tests/fieldplan/test_baisse_rattrapage.lua
+- tools/tests/fieldplan/test_blocage_epandeur.lua
+- tools/tests/fieldplan/test_champ52_coin_plat.lua
+- tools/tests/fieldplan/test_champ7.lua
+- tools/tests/fieldplan/test_champ_destination.lua
+- tools/tests/fieldplan/test_chopper_mode.lua
+- tools/tests/fieldplan/test_chopper_plan.lua
+- tools/tests/fieldplan/test_chopper_task.lua
+- tools/tests/fieldplan/test_coins_auto.lua
+- tools/tests/fieldplan/test_coins_plats.lua
+- tools/tests/fieldplan/test_fente_contour.lua
+- tools/tests/fieldplan/test_fieldwork.lua
+- tools/tests/fieldplan/test_fieldwork_draw.lua
+- tools/tests/fieldplan/test_fieldwork_task.lua
+- tools/tests/fieldplan/test_fourriere_au_ras.lua
+- tools/tests/fieldplan/test_fourrieres_dabord.lua
+- tools/tests/fieldplan/test_generator.lua
+- tools/tests/fieldplan/test_grass.lua
+- tools/tests/fieldplan/test_harvest_mode.lua
+- tools/tests/fieldplan/test_harvest_plan.lua
+- tools/tests/fieldplan/test_harvest_task.lua
+- tools/tests/fieldplan/test_maneuver.lua
+- tools/tests/fieldplan/test_manure_confirm.lua
+- tools/tests/fieldplan/test_plan_manoeuvres.lua
+- tools/tests/fieldplan/test_plan_shown.lua
+- tools/tests/fieldplan/test_poche_vidage.lua
+- tools/tests/fieldplan/test_point_depart.lua
+- tools/tests/fieldplan/test_preview.lua
+- tools/tests/fieldplan/test_qualite_plan.lua
+- tools/tests/fieldplan/test_rangs_outil_baisse.lua
+- tools/tests/fieldplan/test_rangs_suivis.lua
+- tools/tests/fieldplan/test_repli_reprise_champ.lua
+- tools/tests/fieldplan/test_reprise_plan_perime.lua
+- tools/tests/fieldplan/test_route_draw.lua
+- tools/tests/fieldplan/test_route_view.lua
+- tools/tests/fieldplan/test_sens_arrivee.lua
+- tools/tests/fieldplan/test_sens_tours.lua
+- tools/tests/fieldplan/test_store.lua
+- tools/tests/fieldplan/test_team.lua
+- tools/tests/fieldplan/test_team_net.lua
+- tools/tests/fieldplan/test_team_rest.lua
+- tools/tests/fieldplan/test_toolprofile.lua
+- tools/tests/fieldplan/test_window.lua
 
 ## Removed files
 

@@ -253,6 +253,8 @@ local function claimedByOther(vehicle, placeId, trailer)
     return false
 end
 
+ADTrailerSwap.claimedByOther = claimedByOther
+
 function ADTrailerSwap.claim(vehicle, placeId, trailer)
     ADTrailerSwap.claims[vehicle] = { placeId = placeId, trailer = trailer }
 end
@@ -358,6 +360,7 @@ function ADTrailerSwap.onUnloadTask(task)
     if vehicle == nil or vehicle.ad == nil or not ADTrailerSwap.isSwapMode(vehicle) or ADTrailerSwap.folder(vehicle) == nil then
         return false
     end
+    if ADDeliverJobs ~= nil and ADDeliverJobs.isOn(vehicle) then return false end -- Charger et livrer autonome : la remorque pleine est livrée, les places servent à changer de remorque, voir DeliverJobs.lua
     local mode = vehicle.ad.modes ~= nil and vehicle.ad.modes[vehicle.ad.stateModule:getMode()] or nil
     if mode == nil or mode.fpHitch ~= nil or mode.fpSwap ~= nil then
         return false

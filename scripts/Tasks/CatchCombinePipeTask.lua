@@ -141,6 +141,7 @@ function CatchCombinePipeTask:update(dt)
             self.vehicle.ad.pathFinderModule:update(dt)
             self.vehicle.ad.specialDrivingModule:stopVehicle()
             self.vehicle.ad.specialDrivingModule:update(dt)
+            if self:tryBandFirst() then return end -- ensileuse : la bande coupée avant la grille, voir CatchCombinePipeTaskBandFirst.lua
             return
         end
     elseif self.state == CatchCombinePipeTask.STATE_DELAY_PATHPLANNING then

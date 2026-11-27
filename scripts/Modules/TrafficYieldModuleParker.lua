@@ -97,7 +97,7 @@ function ADTrafficYieldModule:searchParkingSpotStraight()
     local _, _, reverserLocalZ = AutoDrive.worldToLocal(parker, rx, ry, rz)
     local gapEnd = reverserLocalZ - reverserFront - 2
 
-    local margin = AutoDrive.getSetting("trafficYieldMargin") or ADTrafficYieldModule.LATERAL_MARGIN
+    local margin = ADTrafficYieldModule.LATERAL_MARGIN
     local baseLateral = (parkerWidth + reverserWidth) / 2 + margin
     -- towed units need a straight run along the roadside after the swerve to line up behind the tractor
     local trailLength = math.max(0, parkerRear - tractorLength / 2)

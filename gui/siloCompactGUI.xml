@@ -2,14 +2,21 @@
 <!--
   FarmPilot : fenêtre « Tassage du silo » (tracteur tasseur, lame ou rouleau). Même forme que balerSettingsGUI.xml ;
   le code est dans scripts/Gui/SiloCompactGUI.lua. Ouverte par la roue dentée « Tassage » du HUD (mode Conduire vers).
+  (21/11) réglages en lignes à flèches < valeur > (MultiTextOption, comme la fenêtre « Plan du champ ») au lieu de la
+  liste à bouton « Changer » : gauche = valeur précédente, droite = suivante ; touches gauche / droite du clavier et
+  de la manette sur la ligne choisie. Largeur et hauteur de la lame bornées (wrap). Profils fp_silo* dans
+  gui/guiProfiles.xml ; une ligne tous les 46 px. (21/11) + ligne « Vitesse de tassage » (4 à 15 km/h, bornée).
+  (1.1.9.4) + ligne « Outils » (outils de silo attelés) ; chaque ligne a un id (lbl*, opt*) : SiloCompactGUI.lua cache
+  les lignes sans objet (lame absente) et remonte les suivantes ; fenêtre 736 px, cadre fp_siloPanel 460 px.
+  (1.1.9.7) fond éclairci, teinte du HUD : profils fp_siloBg* (gui/guiProfiles.xml).
 -->
 <GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
     <GuiElement profile="newLayer"/>
     <Bitmap profile="dialogFullscreenBg" />
-    <GuiElement profile="fs25_dialogBg" size="900px 600px">
-        <ThreePartBitmap profile="fp_dialogBgMiddleSmall"/>
-        <ThreePartBitmap profile="fp_dialogBgTopSmall"/>
-        <ThreePartBitmap profile="fp_dialogBgBottom"/>
+    <GuiElement profile="fs25_dialogBg" size="900px 676px"> <!-- (22/11 11h) 736 -> 676 : boutons dans la bande du bas, plus de bande vide -->
+        <ThreePartBitmap profile="fp_dialogBgMiddleSmall" id="fpBgMiddle"/>
+        <ThreePartBitmap profile="fp_dialogBgTopSmall" id="fpBgTop"/>
+        <ThreePartBitmap profile="fp_dialogBgBottom" id="fpBgBottom"/>
 
         <BoxLayout profile="ad_common_dialogContentContainer">
             <Text profile="ad_common_dialogTitle" text="$l10n_gui_ad_silo_title"/>
@@ -20,22 +27,30 @@
                 <Text profile="ad_common_dialogText" id="infoText" text="" textAutoWidth="false" width="100%" textMaxNumLines="2"/>
             </BoxLayout>
 
-            <BoxLayout absoluteSizeOffset="40px 200px" margin="0 0 0 10px">
-                <SmoothList id="settingsList" profile="ad_common_list" onDoubleClick="onDoubleClick">
-                    <ListItem profile="ad_common_listItem">
-                        <Text name="listItemText" profile="ad_common_listItemText"/>
-                        <Text name="listItemValue" profile="ad_common_listItemText" width="100%" textAlignment="right"/>
-                    </ListItem>
-                </SmoothList>
-
-                <ThreePartBitmap profile="ad_common_listSliderBox">
-                    <Slider profile="ad_common_listSlider" dataElementId="settingsList" />
-                </ThreePartBitmap>
-            </BoxLayout>
+            <GuiElement profile="fp_siloPanel" id="siloPanel">
+                <Text profile="fp_siloRowLabel" position="10px 0px" id="lblSilo" text="$l10n_gui_ad_silo_silo"/>
+                <MultiTextOption profile="fp_siloOption" position="350px 0px" id="optSilo" name="silo" onClick="onClickOption" focusInit="onOpen" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -46px" id="lblCompaction" text="$l10n_gui_ad_silo_compaction"/>
+                <Text profile="fp_siloRowValue" position="350px -46px" id="compactionText" text=""/>
+                <Text profile="fp_siloRowLabel" position="10px -92px" id="lblTools" text="$l10n_gui_ad_silo_tools"/>
+                <Text profile="fp_siloRowValue" position="350px -92px" id="toolsText" text=""/>
+                <Text profile="fp_siloRowLabel" position="10px -138px" id="lblDir" text="$l10n_gui_ad_silo_dir"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -138px" id="optDir" name="dir" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -184px" id="lblWidth" text="$l10n_gui_ad_silo_width"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -184px" id="optWidth" name="width" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -230px" id="lblSpeed" text="$l10n_gui_ad_silo_speed"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -230px" id="optSpeed" name="speed" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -276px" id="lblPush" text="$l10n_gui_ad_silo_push"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -276px" id="optPush" name="push" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -322px" id="lblBlade" text="$l10n_gui_ad_silo_blade"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -322px" id="optBlade" name="blade" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -368px" id="lblWait" text="$l10n_gui_ad_silo_wait"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -368px" id="optWait" name="wait" onClick="onClickOption" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -414px" id="lblStop" text="$l10n_gui_ad_silo_full"/>
+                <MultiTextOption profile="fp_siloOption" position="350px -414px" id="optStop" name="stop" onClick="onClickOption" wrap="true"/>
+            </GuiElement>
 
             <BoxLayout profile="ad_common_dialogButtonBox">
-                <Button profile="buttonOK" id="changeButton" text="$l10n_gui_ad_autonomous_change" onClick="onClickChange" />
-                <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
                 <Button profile="buttonActivate" id="validateButton" text="$l10n_gui_ad_silo_start" onClick="onClickValidate" />
                 <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
                 <Button profile="buttonBack" text="$l10n_button_back" onClick="onClickBack" />

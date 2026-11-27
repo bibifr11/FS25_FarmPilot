@@ -1,0 +1,1719 @@
+-- ============================================================================================================
+-- FarmPilot : FieldWorkTask.lua
+-- Travail au champ par FarmPilot seul : la tâche qui conduit le plan du champ (FPPlan, FPManeuver) d'un tracteur
+-- et de son outil de travail du sol, du premier point (ou du point de reprise) jusqu'au dernier.
+-- 17/11/2026
+--
+-- Contrat (étape 3) :
+--   FieldWorkTask:new(vehicle, plan, vehicleId, startIndex, opts)
+--     opts = { onFinished = fn(vehicle), onBlocked = fn(vehicle, raison), onFuelLow = fn(vehicle), onEmpty = fn(vehicle) }
+--     (+ facultatif : profile = FPToolProfile.read, islands = îlots du champ, outside = fn(x, z) bordure
+--      praticable, workSpeed = km/h, io = véhicule simulé des tests)
+--   task:getProgress() -> index du point visé dans plan.perVehicle[vehicleId].waypoints (sauvegarde ; repris tel
+--     quel en startIndex)
+--   task:pause() / task:resume() ; task:getState() -> "approche", "chemin", "calcul", "rang", "manoeuvre",
+--     "recul", "liaison", "outil", "obstacle", "obstacle_demi_tour", "bloque", "pause", "carburant", "vide", "fin", "fini"
+--
+-- Règles appliquées :
+-- - FarmPilot reste aux commandes du début à la fin : aucun passage de main ;
+-- - départ / reprise : le point visé est rejoint aligné (ligne d'approche, plus longue pour un outil traîné, pour
+--   qu'il soit droit quand il baisse) ; loin ou mal placé : chercheur de chemin de FarmPilot (au plus près, Strict,
+--   jamais de repli qui lève le Strict) jusqu'au début de la ligne d'approche. Reprise dans une manœuvre ou une
+--   liaison : on rejoint le début du rang suivant (une manœuvre n'est jamais rejouée à moitié) ; reprise dans un
+--   rang : on rejoint le début du morceau en cours, outil baissé là (aucun manque, au plus un morceau refait) ;
+-- - suivi : voir FieldWorkTaskFollow.lua (outil sur la ligne en travail, tracteur sur ses points en manœuvre,
+--   reculs du plan en marche arrière, outil traîné guidé par l'angle d'attelage, en ligne ou en courbe) ;
+-- - recul d'un outil traîné : recherche d'alignement avant (avance droite jusqu'à un attelage < ALIGN_HITCH, sans
+--   sortir du champ) ; angle d'attelage au-delà de HITCH_STOP (mise en portefeuille) : arrêt, avance pour se
+--   réaligner, puis le recul reprend ; écart de l'outil au point visé tracé à la fin de chaque recul ;
+-- - outil (FieldWorkTaskTool.lua) : baissé (déplié, en route) en avance de lowerTime x vitesse avant le point de
+--   baisse ; pas encore prêt au début du rang : ralentit puis s'arrête au point, jamais de travail à moitié ;
+--   relevé au point de levée ; jamais de recul outil baissé ; charrue retournée outil levé, côté travaillé selon le
+--   rang précédent ; (18/11) baisse du plan suivie d'un recul (demi-tour-recul) : reportée au bout du recul, au
+--   début du rang (FieldWorkTaskFollow.lowerAfterReverse), aussi après une manœuvre recalculée ;
+-- - obstacle (FieldWorkTaskObstacle.lua) : arrêt, attente ~10 s, reprise exacte s'il part ; sinon manœuvre
+--   recalculée avec l'obstacle en îlot, sinon chemin au plus près, sinon recul sur son tracé, sinon reste sur place
+--   (« Obstacle au demi-tour ») et réessaie ; jamais de culture debout, jamais le champ voisin ;
+-- - carburant sous FUEL_LOW (FieldWorkTaskFuel.lua) : jamais en pleine manœuvre (pas de baisse en attendant) ;
+--   arrêt au point, outil levé, véhicule arrêté, puis opts.onFuelLow(vehicle) une fois ; getProgress = ce point ;
+-- - cuve vide (semence, engrais choisi, produit du pulvé ou de l'épandeur) : jamais en pleine manœuvre (la manœuvre
+--   finit, arrêt avant de baisser au début de la ligne suivante) ; sur une ligne : arrêt au point même ; outil
+--   levé, véhicule arrêté, puis opts.onEmpty(vehicle) une fois ; getProgress = point où le travail s'est arrêté ;
+-- - fin : dernier point, outil relevé, opts.onFinished(vehicle) une fois ;
+-- - pause / reprise sans perdre le point ; véhicule déplacé pendant la pause : on rejoint le point ;
+-- - journal [FP-Plan] (traces privées) : départ, chaque rang (longueur, écart latéral max et moyen de l'outil,
+--   vitesse), chaque manœuvre (nom, reculs, durée), chaque baisse / levée (position, vitesse, avance), obstacles,
+--   carburant, fin.
+--
+-- - (17/11, champ 7) ligne d'approche jamais dehors, début décalé pour un outil traîné sans place, chemin direct ou
+--   chercheur limité au champ + bordure, liaison d'un outil traîné remplacée : FieldWorkTaskApproach.lua ;
+-- - (17/11, 2e essai champ 7) obstacle revu au même endroit = fixe, outil en biais aligné avant une manœuvre
+--   recalculée : FieldWorkTaskStuck.lua ; vitesse de travail (limite de l'outil, régulateur, sinon 15 km/h) :
+--   FieldWorkTaskSpeed.lua ; bordure surveillée sur le tracteur et sur un outil derrière lui (toolWatched) ;
+--
+-- - (18/11, essai épandeur traîné) outil replié au départ : dépli puis géométrie relue (FieldWorkTaskUnfold.lua) ;
+--   chaque arrêt dit pourquoi, trace [FP-Plan] et HUD (FieldWorkTaskWait.lua) ; levée jamais attendue sans fin
+--   (toolRaised) ; baisse forcée manquée dite au journal (nextLowerPoint) ;
+--
+-- Branché par : AutonomousFieldWork*.lua (ADFieldWorkMode) ; fichiers chargés dans l'ordre FieldWorkTaskFollow,
+-- FieldWorkTask, FieldWorkTaskObstacle, FieldWorkTaskApproach, FieldWorkTaskStuck, FieldWorkTaskFuel,
+-- FieldWorkTaskTool, FieldWorkTaskGame, FieldWorkTaskSpeed, FieldWorkTaskUnfold, FieldWorkTaskWait,
+-- FieldWorkTaskDraw (après AbstractTask et FieldPlan).
+-- ============================================================================================================
+
+FieldWorkTask = ADInheritsFrom(AbstractTask)
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglages
+-- ------------------------------------------------------------------------------------------------------------
+FieldWorkTask.APPROACH_MIN = 6          -- m de ligne d'approche (tracteur) au moins, outil porté
+FieldWorkTask.APPROACH_TRAILED_K = 4    -- outil traîné : APPROACH_TRAILED_K x (attelage + timon) + 2 m, au moins... (17/11 : 4, champ 7)
+FieldWorkTask.APPROACH_TRAILED_MIN = 12 -- ... ça
+FieldWorkTask.APPROACH_SHORT = 4        -- m : ligne d'approche raccourcie au plus jusqu'à ça (début hors du champ)
+FieldWorkTask.ON_LINE_ANGLE = math.rad(10)   -- tracteur (et outil traîné) dans l'axe à moins de ça
+FieldWorkTask.ON_LINE_LATERAL = 1.0     -- m : tracteur à moins de ça de la ligne = déjà dessus
+FieldWorkTask.ENTRY_GO_ANGLE = math.rad(35) -- (26/11) passe d'entrée : départ tout droit si la machine est à moins de ça de l'axe...
+FieldWorkTask.ENTRY_GO_SIDE = 3.0     -- ... à moins de ça de côté...
+FieldWorkTask.ENTRY_GO_BEFORE = 12    -- ... au plus ça avant le bord du champ...
+FieldWorkTask.ENTRY_GO_AFTER = 6      -- ... ou au plus ça après
+FieldWorkTask.ON_LINE_ROOM = 3          -- m de ligne au moins devant le tracteur
+FieldWorkTask.MERGE_LATERAL = 4.0       -- (19/11, 1.1.5.9) m : rejoindre la ligne en avançant si le tracteur est à moins de ça d'elle...
+FieldWorkTask.MERGE_ANGLE = math.rad(35) -- ... à moins de ça de son axe...
+FieldWorkTask.MERGE_K = 4               -- ... et le point visé au moins à MERGE_K x écart + MERGE_MIN m devant
+FieldWorkTask.MERGE_MIN = 6
+FieldWorkTask.RESUME_BACK = 3           -- reprise sur place : morceaux cherchés avant le point visé
+FieldWorkTask.RESUME_AHEAD = 15         -- et après lui (outil déjà passé plus loin sur le rang)
+FieldWorkTask.NEAR_PATH = 1.5           -- m : reprise sur place si le point suivi est à moins de ça de son tracé
+FieldWorkTask.LOWER_MIN = 1.0           -- m : baisse commandée au moins à ça du point de baisse
+FieldWorkTask.LOWER_EXTRA = 0.5         -- m ajoutés à l'avance (lowerTime x vitesse)
+FieldWorkTask.LOWER_SIDE = 3.0          -- m : outil traîné à moins de ça (ou LOWER_SIDE_K x largeur) de la ligne pour baisser (17/11 : 0,75 x largeur, l'épandeur de 18 m baissait à 8 m de la ligne)
+FieldWorkTask.LOWER_SIDE_K = 0.15
+FieldWorkTask.CATCHUP_ANGLE_HARVEST = math.rad(30) -- (22/11) récolte : rattrapage jusqu'à ce cap
+FieldWorkTask.CATCHUP_ANGLE = math.rad(15) -- (18/11) baisse de rattrapage : outil dans l'axe du morceau à moins de ça
+FieldWorkTask.LOWER_PATH = 30.0          -- m : chemin du plan restant jusqu'au point de baisse au plus (17/11 : ampoule-recul, outil baissé au bout du recul puis toute la boucle baissée)
+FieldWorkTask.LOWER_BEHIND = 15 -- m au plus entre une baisse au bout d'un recul déjà dépassée et le point suivi
+FieldWorkTask.LOWER_STOP = 0.3          -- m : outil pas prêt à moins de ça du début du rang = arrêt
+FieldWorkTask.LOWER_SLOW = 2.0          -- km/h par m restant quand l'outil n'est pas encore prêt
+FieldWorkTask.TOOL_TIMEOUT = 4000       -- ms au moins d'attente de l'outil (3 x lowerTime sinon) avant de passer outre
+FieldWorkTask.RAISE_SHORT_EXTRA = 500   -- ms : outil que le jeu ne dit jamais relevé, attente lowerTime + ça (18/11)
+FieldWorkTask.STOPPED_KMH = 0.3         -- km/h : arrêté
+FieldWorkTask.SETTLE = 3                -- m de rang avant de compter l'écart « établi » (entrée du rang)
+FieldWorkTask.STUCK_TIME = 15000        -- ms sans avancer (sans arrêt demandé) = obstacle
+FieldWorkTask.FUEL_LOW = 0.05           -- part du réservoir
+FieldWorkTask.FUEL_CHECK = 1000         -- ms entre deux lectures du carburant (et de la cuve)
+FieldWorkTask.PAUSE_MOVED = 1.5         -- m : déplacé pendant la pause = on rejoint le point
+FieldWorkTask.PAUSE_TURNED = math.rad(15)
+FieldWorkTask.ALIGN_HITCH = math.rad(3) -- recherche d'alignement : angle d'attelage visé avant un recul
+FieldWorkTask.ALIGN_K = 4               -- m d'avance au plus par m d'attelage (h + L)
+FieldWorkTask.ALIGN_MIN = 2             -- m : moins de place devant = recul sans alignement
+FieldWorkTask.ALIGN_FRONT = 3           -- m devant le tracteur qui doivent rester sur le champ
+FieldWorkTask.PLAN_TIMEOUT = 60000      -- ms de calcul du chercheur de chemin au plus
+FieldWorkTask.MAX_DEVIATION = 3         -- m d'écart au tracé au-delà desquels la conduite s'arrête (hors chemin)
+FieldWorkTask.OFF_PLAN = 10             -- m : rang, fourrière ou manœuvre du plan, outil (ou tracteur) plus loin que ça de la ligne = arrêt, on rejoint la suite du plan
+
+local F = FieldWorkTaskFollow
+local abs, max, min, sqrt = math.abs, math.max, math.min, math.sqrt
+
+local function log(fmt, ...)
+    local ok, s = pcall(string.format, fmt, ...)
+    local text = "[FP-Plan] " .. (ok and s or tostring(fmt))
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(text)
+    end
+    if FieldWorkTask.ECHO then
+        print(text)
+    end
+end
+FieldWorkTask.log = log
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Création
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:new(vehicle, plan, vehicleId, startIndex, opts)
+    local o = FieldWorkTask:create()
+    o.taskType = "FieldWorkTask"
+    o.vehicle = vehicle
+    o.plan = plan
+    o.vehicleId = vehicleId
+    o.opts = opts or {}
+    local pv = plan ~= nil and plan.perVehicle ~= nil and plan.perVehicle[vehicleId] or nil
+    o.wps = pv ~= nil and pv.waypoints or {}
+    o.an = F.analyse(o.wps)
+    o.startIndex = math.max(1, math.min(tonumber(startIndex) or 1, math.max(1, #o.wps)))
+    o.idx = math.max(2, o.startIndex)
+    o.io = o.opts.io
+    o.state = "start"
+    o.queue = {}
+    o.leg = nil
+    o.toolCmd = "up"
+    o.obstacleZones = {}
+    o.maneuverChecked = {}
+    o.obstacleCache = {} -- (23/11, 1.2.5.0) sondes poteaux/arbres des demi-tours calculés sur place
+    o.stats = { rows = 0, maneuvers = 0, reverseM = 0, lowers = 0, raises = 0, obstacles = 0, startTime = nil, workM = 0, aligns = 0, invalid = 0,
+        reverseEnds = {} }
+    return o
+end
+
+function FieldWorkTask:setUp()
+    if self.io == nil and FieldWorkTaskGame ~= nil then
+        self.io = FieldWorkTaskGame.new(self.vehicle, self.opts)
+    end
+    -- contour du champ pour les contrôles « sur le champ » du lien avec le jeu
+    if self.io.boundary == nil and self.plan ~= nil then
+        self.io.boundary = self.plan.boundary
+    end
+    self.geo = self.io:geometry(self.opts.profile)
+    self.timer = 0
+    self.stats.startTime = self.io:now()
+    local g = self.geo
+    log("%s : travail au champ, %d points, départ au point %d/%d, outil %s %.1f m (%s, h %.1f L %.1f), outil à %.1f m derrière, décalé de %.1f m, baisse %.1f s, empattement %.1f m",
+        self:name(), #self.wps, self.startIndex, #self.wps, tostring(g.label or "?"), g.width or 0, g.trailed and "traîné" or "porté", g.h or 0,
+        g.L or 0, g.behind, g.gx, g.lowerTime or 0, g.wheelBase or 0)
+    if #self.wps < 2 then
+        log("%s : plan vide, rien à faire", self:name())
+        self:finishPlan()
+        return
+    end
+    self.io:prepareTool()
+    if self.startUnfold ~= nil and self:startUnfold() then return end -- (18/11) outil replié au départ : dépli, puis géométrie relue, voir FieldWorkTaskUnfold.lua
+    self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
+end
+
+-- raison d'un arrêt pour la trace et le HUD (18/11) ; remplacée par FieldWorkTaskWait.lua
+function FieldWorkTask:noteWait(_) end
+
+function FieldWorkTask:name()
+    if self.io ~= nil and self.io.name ~= nil then
+        return self.io:name()
+    end
+    return tostring(self.vehicleId)
+end
+
+function FieldWorkTask:setState(state)
+    if self.state ~= state then
+        self.state = state
+        self.stateTime = self.io:now()
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Contrat
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:getProgress()
+    return math.min(self.idx, #self.wps)
+end
+
+function FieldWorkTask:pause()
+    if self.state == "pause" or self.state == "fini" then
+        return
+    end
+    self.pausedFrom = self.state
+    local x, z, hx, hz = self.io:tractorPose()
+    self.pausePose = { x = x, z = z, hx = hx, hz = hz }
+    self:setState("pause")
+    log("%s : pause au point %d", self:name(), self.idx)
+end
+
+function FieldWorkTask:resume()
+    if self.state ~= "pause" then
+        return
+    end
+    local x, z, hx, hz = self.io:tractorPose()
+    local p = self.pausePose
+    local moved = sqrt((x - p.x) ^ 2 + (z - p.z) ^ 2)
+    local turned = abs(F.angle(p.hx, p.hz, hx, hz))
+    self.state = self.pausedFrom or "rang"
+    self.pausedFrom = nil
+    if moved > FieldWorkTask.PAUSE_MOVED or turned > FieldWorkTask.PAUSE_TURNED then
+        log("%s : reprise après pause, véhicule déplacé (%.1f m, %.0f°) : on rejoint le point %d", self:name(), moved, math.deg(turned), self.idx)
+        self:resetDriving()
+        self:startJoin(self:joinIndexFrom(self.idx), self.obstacleZones, "reprise après pause")
+    else
+        log("%s : reprise après pause au point %d", self:name(), self.idx)
+    end
+end
+
+function FieldWorkTask:getState()
+    return self.state
+end
+
+function FieldWorkTask:getInfoText()
+    if self.state == "obstacle_demi_tour" then
+        return "Obstacle au demi-tour"
+    elseif self.state == "bloque" then
+        return "Obstacle"
+    end
+    return nil
+end
+
+function FieldWorkTask:getI18nInfo()
+    if self.state == "calcul" then
+        return self:getPlanningI18n()
+    end
+    return string.format("%d/%d", math.min(self.idx, #self.wps), #self.wps)
+end
+
+-- arrêt par le mode (bouton, fin, carburant), y compris depuis un rappel appelé dans update : rien n'est remis à
+-- nil, getProgress reste lisible
+function FieldWorkTask:abort()
+    if self.aborted then
+        return
+    end
+    self.aborted = true
+    log("%s : tâche arrêtée au point %d (%s)", self:name(), math.min(self.idx, #self.wps), tostring(self.state))
+    if self.io ~= nil and self.io.abort ~= nil then
+        pcall(self.io.abort, self.io)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Rejoindre un point du plan
+-- ------------------------------------------------------------------------------------------------------------
+-- morceau k (de k - 1 à k) d'où repartir : un morceau travaillé (ou la ligne qui mène à une baisse) ; dans une
+-- manœuvre, une liaison ou un recul : le début du rang suivant ; nil = plus rien à faire
+function FieldWorkTask:joinIndexFrom(k)
+    local n = #self.wps
+    k = math.max(2, math.min(k, n))
+    local rev, mode, work = F.segmentMode(self.wps, self.an, k, self.geo.trailed)
+    if not rev and mode == "tool" and work then
+        return k
+    end
+    local L = self.an.nextLower[k - 1]
+    if L == nil then
+        return nil
+    end
+    return math.min(L + 1, n)
+end
+
+-- longueur droite (tracteur) de la ligne d'approche
+function FieldWorkTask:approachLength()
+    local g = self.geo
+    if g.trailed then
+        return max(FieldWorkTask.APPROACH_TRAILED_MIN, FieldWorkTask.APPROACH_TRAILED_K * ((g.h or 0) + (g.L or 0)) + 2)
+    end
+    return max(FieldWorkTask.APPROACH_MIN, g.behind + 2)
+end
+
+-- pose voulue au départ du morceau j : outil en wps[j - 1], dans l'axe du morceau ; tracteur (tx, tz)
+function FieldWorkTask:joinPose(j)
+    local a, b = self.wps[j - 1], self.wps[j]
+    local dx, dz = F.norm(b.x - a.x, b.z - a.z)
+    local lx, lz = F.left(dx, dz)
+    local g = self.geo
+    local tx, tz = a.x + dx * g.behind - lx * g.gx, a.z + dz * g.behind - lz * g.gx
+    return { qx = a.x, qz = a.z, dx = dx, dz = dz, tx = tx, tz = tz }
+end
+
+function FieldWorkTask:resetDriving()
+    self.leg = nil
+    self.queue = {}
+    self.joinIdx = nil
+    self.forceLower = nil
+    self.lowerTarget = nil
+end
+
+-- (24/11, 1.2.8.8) garde-fou : jamais un morceau outil baissé sauté sans le dire. Saut en avant de from à j : les
+-- morceaux travaillés laissés sont écrits au journal et notés pour la fin de la part (opts.onShiftSkip, un seul
+-- bout gardé, voir AutonomousFieldWorkHeadFirst.lua)
+FieldWorkTask.SKIP_NOTE_MIN = 2 -- morceaux travaillés laissés au moins pour le noter
+function FieldWorkTask:noteSkippedWork(from, j, why)
+    if from == nil or j == nil or j <= from + 1 or self.an == nil or self.an.down == nil then
+        return
+    end
+    local first, last, count = nil, nil, 0
+    for k = math.max(1, from - 1), j - 2 do
+        if self.an.down[k] then
+            first = first or k
+            last = k
+            count = count + 1
+        end
+    end
+    if count < FieldWorkTask.SKIP_NOTE_MIN then
+        return
+    end
+    log("%s : %s : %d morceau(x) outil baissé laissé(s) (points %d à %d)", self:name(), tostring(why), count, first, last + 1)
+    if self.opts ~= nil and self.opts.onShiftSkip ~= nil then
+        pcall(self.opts.onShiftSkip, self.vehicle, first, last + 1)
+    end
+end
+
+-- rejoindre le morceau j ; zones = obstacles à éviter ; why = journal ; back = longueur imposée de la ligne d'approche
+function FieldWorkTask:startJoin(j, zones, why, back)
+    if self.entryBackFrom == nil then -- passe d'entrée rejointe plus loin puis refaite depuis le bord : rien de laissé
+        self:noteSkippedWork(self.idx, j, why)
+    end
+    self:resetDriving()
+    if j == nil then
+        log("%s : %s : plus rien à travailler après le point %d", self:name(), tostring(why), self.idx)
+        self.idx = #self.wps + 1
+        self:setState("fin")
+        return
+    end
+    -- ligne d'approche : tout l'attelage sur le champ ou sa bordure, outil traîné assez long sinon début décalé
+    -- (17/11, champ 7), voir FieldWorkTaskApproach.lua
+    local pose
+    j, pose, back = self:fitApproach(j, back)
+    self.idx = j
+    self.joinIdx = j
+    if self.an.down[j - 1] and not self.an.lowerAt[j - 1] then -- (18/11) baisse reportée au bout d'un recul : FieldWorkTaskFollow.lowerAfterReverse
+        self.forceLower = j - 1
+    end
+    self.joinTarget = pose
+    local ax, az = pose.tx - pose.dx * back, pose.tz - pose.dz * back
+    self:noteApproach(ax, az, pose, back)
+    self.shortEntry = nil
+    local x, z, hx, hz = self.io:tractorPose()
+    -- reprise sur place : outil déjà sur le morceau visé, dans l'axe (arrêté au milieu d'un rang) : on repart d'ici
+    -- (19/11, Lexion champ 80 : arrêtée au point 78, outil déjà passé au morceau suivant : demi-tour pour revenir de
+    -- plus loin, coupe relevée) : morceaux voisins du même rang cherchés aussi (RESUME_BACK avant, RESUME_AHEAD après)
+    do
+        local ox, oz, ux, uz = self.io:toolPose()
+        local found, fSide, fAlong
+        -- (26/11, Lexion champ 80, machine posée à l'entrée face au champ, un peu de côté ou de biais : elle rejoignait
+        -- la passe plus loin puis reculait jusqu'au bord) passe d'entrée, outil porté : à l'entrée, à peu près dans
+        -- l'axe (ENTRY_GO_ANGLE, ENTRY_GO_SIDE m de côté, de ENTRY_GO_BEFORE m avant le bord à ENTRY_GO_AFTER m
+        -- après) : elle part tout droit en coupant et revient sur la ligne en avançant, sans manœuvre
+        local prof = self.opts ~= nil and self.opts.profile or nil
+        local entryGo = j == 2 and self.wps[1] ~= nil and self.wps[1].kind == "entry" and not self.geo.trailed and prof ~= nil and prof.kind == "recolte"
+            and not (FieldWorkTaskChopper ~= nil and FieldWorkTaskChopper.isChopperProfile ~= nil and FieldWorkTaskChopper.isChopperProfile(prof))
+        local maxAngle = entryGo and FieldWorkTask.ENTRY_GO_ANGLE or FieldWorkTask.ON_LINE_ANGLE
+        local maxSide = entryGo and FieldWorkTask.ENTRY_GO_SIDE or FieldWorkTask.ON_LINE_LATERAL
+        local done = 0
+        for k = math.max(2, j - FieldWorkTask.RESUME_BACK), math.min(#self.wps, j + FieldWorkTask.RESUME_AHEAD) do
+            local a, b = self.wps[k - 1], self.wps[k]
+            local sl = sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+            if sl > 0.01 and not b.reverse and (k == j or self.an.down[k - 1] == self.an.down[j - 1]) then
+                local dx, dz = (b.x - a.x) / sl, (b.z - a.z) / sl
+                local tAlong = (ox - a.x) * dx + (oz - a.z) * dz
+                local plx, plz = F.left(dx, dz)
+                local tSide = abs((ox - a.x) * plx + (oz - a.z) * plz)
+                local aligned = abs(F.angle(dx, dz, hx, hz)) <= maxAngle
+                    and abs(F.angle(dx, dz, ux, uz)) <= maxAngle
+                local minAlong = (entryGo and k == j) and -FieldWorkTask.ENTRY_GO_BEFORE or -0.5
+                local side = (not entryGo or done + tAlong <= FieldWorkTask.ENTRY_GO_AFTER) and maxSide or FieldWorkTask.ON_LINE_LATERAL
+                if aligned and tSide <= side and tAlong >= minAlong and tAlong <= sl + 0.5
+                    and (tSide <= FieldWorkTask.ON_LINE_LATERAL or abs(F.angle(dx, dz, hx, hz)) <= FieldWorkTask.ON_LINE_ANGLE or entryGo) then
+                    found, fSide, fAlong = k, tSide, tAlong
+                    break
+                end
+            end
+            if k >= j then
+                done = done + sl
+            end
+        end
+        if found ~= nil then
+            j = found
+            self.idx = j
+            self.joinIdx = j
+            self.forceLower = nil
+            log("%s : %s : outil déjà sur le morceau %d (%.1f m de côté, %.1f m après son début) : on repart d'ici", self:name(), tostring(why),
+                j - 1, fSide, fAlong)
+            self.joinIdx = nil
+            -- morceau travaillé : baisse forcée sur place, le tracteur a déjà pu passer le point suivant (arrêt
+            -- carburant après une manœuvre, 17/11)
+            if self.an.down[j - 1] and self.toolCmd ~= "down" then
+                self.forceLower = j - 1
+            end
+            self:setState("rang")
+            return
+        end
+    end
+    -- ligne courte avec un outil traîné : il finit de s'aligner dans les premiers mètres du rang (tracé)
+    if self.geo.trailed and back < self:shortApproach() - 0.5 then
+        self.shortEntry = self.an.down[j - 1] and (j - 1) or self.an.nextLower[j - 1]
+        log("%s : ligne d'approche courte (%.0f m) : l'outil traîné finira de s'aligner au début du rang", self:name(), back)
+    end
+    -- déjà sur la ligne, dans l'axe, avec de la place devant : tout droit
+    local lx, lz = F.left(pose.dx, pose.dz)
+    local lateral = abs((x - pose.tx) * lx + (z - pose.tz) * lz)
+    local along = (pose.tx - x) * pose.dx + (pose.tz - z) * pose.dz
+    local okHead = abs(F.angle(pose.dx, pose.dz, hx, hz)) <= FieldWorkTask.ON_LINE_ANGLE
+    if okHead and self.geo.trailed then
+        local _, _, ux, uz = self.io:toolPose()
+        okHead = abs(F.angle(pose.dx, pose.dz, ux, uz)) <= FieldWorkTask.ON_LINE_ANGLE
+    end
+    if okHead and lateral <= FieldWorkTask.ON_LINE_LATERAL and along >= FieldWorkTask.ON_LINE_ROOM then
+        log("%s : %s : déjà dans l'axe du point %d (%.1f m de côté, %.0f m devant) : tout droit", self:name(), tostring(why), j - 1, lateral, along)
+        self:queueLeg(self:virtualLeg({ { x = x, z = z }, { x = pose.tx, z = pose.tz } }, false, "tractor", "approche", F.APPROACH_SPEED, false))
+        self:setState("approche")
+        return
+    end
+    -- (19/11, 1.1.5.9, Lexion champ 80 : départ « Point le plus proche » à côté de la ligne, un peu de biais : demi-tour
+    -- de 86 m pour une ligne d'approche derrière elle) : près de la ligne, de biais, point assez loin devant : on la
+    -- rejoint en avançant (point de jonction sur la ligne, puis le point visé) ; (24/11, 1.2.8.7, broyeur traîné
+    -- champ 27 : départ tout droit choisi à 1,1 m de la ligne, 20 m devant ; outil traîné exclu ici, la ligne
+    -- d'approche de 20 m tombait DERRIÈRE le tracteur : boucle de 43 m dans l'herbe) outil traîné aussi : il finit
+    -- de s'aligner dans les premiers mètres du rang
+    if abs(F.angle(pose.dx, pose.dz, hx, hz)) <= FieldWorkTask.MERGE_ANGLE and lateral <= FieldWorkTask.MERGE_LATERAL
+        and along >= FieldWorkTask.MERGE_K * lateral + FieldWorkTask.MERGE_MIN then
+        if self.geo.trailed then
+            self.shortEntry = self.an.down[j - 1] and (j - 1) or self.an.nextLower[j - 1]
+        end
+        local m = FieldWorkTask.MERGE_K * lateral + FieldWorkTask.MERGE_MIN * 0.5
+        local mx, mz = pose.tx - pose.dx * (along - m), pose.tz - pose.dz * (along - m)
+        log("%s : %s : à côté de la ligne du point %d (%.1f m de côté, %.0f m devant, %.0f°) : rejoint en avançant", self:name(), tostring(why), j - 1,
+            lateral, along, math.deg(abs(F.angle(pose.dx, pose.dz, hx, hz))))
+        self:queueLeg(self:virtualLeg({ { x = x, z = z }, { x = mx, z = mz }, { x = pose.tx, z = pose.tz } }, false, "tractor", "approche", F.APPROACH_SPEED, false))
+        self:setState("approche")
+        return
+    end
+    -- (22/11, 1.2.1.7, Lexion champ 56 : reprise de biais près de la ligne, boucle pour revenir 6 m avant le point) :
+    -- outil porté, chemin direct qui boucle : la ligne est rejointe plus loin en avançant, voir FieldWorkTaskApproach.lua
+    if self:forwardJoin(j, ax, az, pose, zones, why, back) then return end
+    if self:directJoin(ax, az, pose, zones, why, back) then return end -- (17/11) courbe directe dans le champ + bordure, voir FieldWorkTaskApproach.lua
+    log("%s : %s : chemin vers le point %d (%.0f, %.0f), ligne d'approche de %.0f m, à %.0f m d'ici", self:name(), tostring(why), j - 1,
+        pose.qx, pose.qz, back, sqrt((ax - x) ^ 2 + (az - z) ^ 2))
+    self.planning = { handle = self.io:planPath(ax, az, pose.dx, pose.dz, zones, self:joinMayCrossCrop()), start = self.io:now(), ax = ax, az = az, why = why, zones = zones,
+        back = back, j = j }
+    self:setState("calcul")
+end
+
+function FieldWorkTask:updatePlanning(dt)
+    self.io:hold(dt)
+    local p = self.planning
+    local status, path = p.handle:update(dt)
+    if status == "running" then
+        if self.io:now() - p.start > FieldWorkTask.PLAN_TIMEOUT then
+            status = "none"
+        else
+            return
+        end
+    end
+    self.planning = nil
+    if (status == "ok" or status == "partial") and path ~= nil and #path >= 2 then
+        if status == "ok" then
+            self.obs = nil
+            self.joinFails = nil
+        end
+        local len = 0
+        for i = 2, #path do
+            len = len + sqrt((path[i].x - path[i - 1].x) ^ 2 + (path[i].z - path[i - 1].z) ^ 2)
+        end
+        if self.checkJoinPath ~= nil and self:checkJoinPath(p, path, len, status) then return end -- (18/11) chemin absurde ou jonction sans fin : FieldWorkTaskEntry.lua
+        local pose = self.joinTarget
+        self:queueLeg(self:virtualLeg(path, false, "tractor", "chemin", F.TRANSIT_SPEED, status == "partial"))
+        if status == "partial" then
+            log("%s : chemin au plus près (%.0f m, %d points) : nouveau calcul à l'arrivée", self:name(), len, #path)
+            self.queue[#self.queue].rejoin = { zones = p.zones, why = p.why }
+        else
+            log("%s : chemin trouvé (%.0f m, %d points), puis ligne d'approche", self:name(), len, #path)
+            self:queueLeg(self:virtualLeg({ { x = p.ax, z = p.az }, { x = pose.tx, z = pose.tz } }, false, "tractor", "approche", F.APPROACH_SPEED, false))
+        end
+        self:setState("chemin")
+        return
+    end
+    log("%s : aucun chemin vers le point %d (%s)", self:name(), self.idx - 1, tostring(status))
+    self:onNoPath(p)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Tronçons
+-- ------------------------------------------------------------------------------------------------------------
+-- tronçon hors plan (chemin, approche, détour, recul de dégagement) ; cusp = arrêt précis au bout
+function FieldWorkTask:virtualLeg(pts, reverse, mode, label, speed, cusp)
+    local ref = F.Ref.new(pts)
+    return { virtual = true, reverse = reverse, mode = mode, label = label, speed = speed, cusp = cusp ~= false and cusp or false, ref = ref }
+end
+
+function FieldWorkTask:queueLeg(leg)
+    self.queue[#self.queue + 1] = leg
+end
+
+function FieldWorkTask:startLeg(leg)
+    if leg.reverse and leg.mode == "tool" and self.geo.trailed and not leg.aligned then
+        leg.aligned = true
+        if self:alignBefore(leg, "avant le recul") then
+            return
+        end
+    end
+    self.leg = leg
+    -- projection cherchée près du début du tronçon (un tour de fourrière peut repasser près de son départ),
+    -- sauf pour un tronçon rejoué après un redressement
+    leg.sHint = leg.virtualReplay and leg.sHint or 0
+    leg.startTime = self.io:now()
+    leg.fbInt = 0
+    leg.lastS = nil
+    leg.stopped = false
+    leg.inT, leg.inO = nil, nil
+    if not leg.virtual then
+        self:noteManeuver(leg)
+        if leg.reverse then
+            self:setState("recul")
+        elseif leg.mode == "tool" then
+            self:setState("rang")
+        elseif leg.kind == "link" then
+            self:setState("liaison")
+        else
+            self:setState("manoeuvre")
+        end
+    else
+        if leg.reverse then
+            self:setState("recul")
+        else
+            self:setState(leg.label == "chemin" and "chemin" or (leg.label == "approche" and "approche" or "manoeuvre"))
+        end
+    end
+end
+
+-- début d'une manœuvre du plan : nom, points, reculs (journal, statistiques). (18/11, champ 5 : « points 13 à 12,
+-- 0 points ») tronçon de travail qui ne commence pas par la manœuvre (reprise en plein rang, coin arrondi travaillé
+-- plus loin sur le tour) : manœuvre comptée depuis son premier point et dite quand on y arrive (FieldWorkTask:driveLeg)
+function FieldWorkTask:noteManeuver(leg)
+    if leg.maneuver == nil then
+        return
+    end
+    local m0 = leg.k0
+    while m0 <= leg.k1 and not F.isManeuverPoint(self.wps[m0]) do
+        m0 = m0 + 1
+    end
+    if m0 > leg.k1 then
+        return
+    end
+    if m0 > leg.k0 and m0 > self.idx then
+        leg.maneuverAt = m0
+        return
+    end
+    leg.maneuverAt = nil
+    local w = self.wps[m0]
+    if self.lastManeuverRow ~= w.row or self.lastManeuverStart == nil or m0 > self.lastManeuverEnd + 1 then
+        local rev, n, k = 0, 0, m0
+        while k <= #self.wps and F.isManeuverPoint(self.wps[k]) do
+            if self.wps[k].reverse then
+                rev = rev + sqrt((self.wps[k].x - self.wps[k - 1].x) ^ 2 + (self.wps[k].z - self.wps[k - 1].z) ^ 2)
+            end
+            n = n + 1
+            k = k + 1
+        end
+        self.lastManeuverRow, self.lastManeuverStart, self.lastManeuverEnd = w.row, m0, k - 1
+        self.maneuverInfo = { name = leg.maneuver, start = self.io:now(), k0 = m0, k1 = k - 1, rev = rev }
+        self.stats.maneuvers = self.stats.maneuvers + 1
+        self.stats.reverseM = self.stats.reverseM + rev
+        log("%s : manœuvre %s après le rang %s (points %d à %d, %d points, %.0f m en recul)", self:name(), tostring(leg.maneuver), tostring(w.row),
+            m0, k - 1, n, rev)
+    end
+end
+
+-- tronçon fini : le suivant (file, sinon plan)
+function FieldWorkTask:endLeg()
+    local leg = self.leg
+    self.leg = nil
+    if leg.reverse then
+        self:logReverseEnd(leg)
+    end
+    if leg.virtual then
+        if leg.after == "retry" and self.obs ~= nil then
+            self:obstacleRecalc()
+            return
+        end
+        if leg.rejoin ~= nil then
+            self:startJoin(self.joinIdx or self.idx, leg.rejoin.zones, "suite du chemin au plus près")
+            return
+        end
+        if #self.queue == 0 and self.joinIdx ~= nil and self.entryBackFrom ~= nil and self.entryBackAfterJoin ~= nil then
+            self:entryBackAfterJoin() -- passe d'entrée rejointe plus loin : recul jusqu'au bord, voir FieldWorkTaskApproach.lua
+        end
+        if #self.queue == 0 and self.joinIdx ~= nil then
+            self.idx = self.joinIdx
+            self.joinIdx = nil
+        end
+    else
+        self.idx = leg.k1 + 1
+        if self.maneuverInfo ~= nil and leg.k1 >= self.maneuverInfo.k1 then
+            local m = self.maneuverInfo
+            log("%s : manœuvre %s finie en %.1f s", self:name(), tostring(m.name), (self.io:now() - m.start) / 1000)
+            self.maneuverInfo = nil
+        end
+        -- (18/11) dernier tronçon du plan fini : état « fin » tout de suite (jamais « rang » avec un point au-delà du plan)
+        if self.idx > #self.wps and #self.queue == 0 then
+            self:finishPlan()
+        end
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outil : baisse, levée
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:toolDown(why, i)
+    self.missedLower = nil
+    if self.toolCmd ~= "down" then
+        self.toolCmd = "down"
+        self.toolCmdTime = self.io:now()
+        self.io:lowerTool()
+        self.stats.lowers = self.stats.lowers + 1
+        local ox, oz = self.io:toolPose()
+        log("%s : outil baissé (%s) au point %s, outil en (%.1f, %.1f), %.1f km/h", self:name(), why, tostring(i), ox, oz, self.io:speed())
+    end
+end
+
+function FieldWorkTask:toolUp(why, i)
+    self.missedLower = nil -- levée voulue (fin du rang, attente, poche, obstacle) : jamais de rattrapage après elle
+    if self.toolCmd ~= "up" then
+        self.toolCmd = "up"
+        self.toolCmdTime = self.io:now()
+        self.io:raiseTool()
+        self.stats.raises = self.stats.raises + 1
+        local ox, oz = self.io:toolPose()
+        log("%s : outil relevé (%s) au point %s, outil en (%.1f, %.1f), %.1f km/h", self:name(), why, tostring(i), ox, oz, self.io:speed())
+        self:endRowStats(i)
+    end
+end
+
+-- outil prêt (baissé, déplié, retourné) ; au-delà du délai, on passe outre (journal)
+-- (18/11, broyeur Champ 52 : le jeu ne le dit jamais baissé, 5 s d'arrêt à chaque début de rang) : après un premier
+-- délai dépassé, l'outil est noté « baisse jamais vue » et l'attente suivante n'est plus que son temps de baisse
+-- (+ RAISE_SHORT_EXTRA) ; un outil vu baissé une fois reprend l'attente normale
+function FieldWorkTask:toolReady()
+    if self.io:toolIsLowered() then
+        self.lowerUnseen = nil
+        return true
+    end
+    local wait = max(FieldWorkTask.TOOL_TIMEOUT, 3000 * (self.geo.lowerTime or 1))
+    if self.lowerUnseen then
+        wait = 1000 * (self.geo.lowerTime or 1) + FieldWorkTask.RAISE_SHORT_EXTRA
+    end
+    if self.toolCmdTime ~= nil and self.io:now() - self.toolCmdTime > wait then
+        if not self.toolTimeoutLogged then
+            self.toolTimeoutLogged = true
+            if self.lowerUnseen then
+                log("%s : outil jamais dit baissé par le jeu : %.1f s d'attente (temps de baisse), on continue", self:name(), wait / 1000)
+            else
+                log("%s : ATTENTION outil pas baissé après %.0f s : on continue ; ensuite, attente du seul temps de baisse", self:name(), wait / 1000)
+            end
+        end
+        self.lowerUnseen = true
+        return true
+    end
+    return false
+end
+
+-- (18/11, essai épandeur) outil jamais commandé (levé depuis le départ) que le jeu ne dit pas relevé : levée
+-- demandée ici, le délai court d'ici (sans heure de commande l'attente était sans fin) ; outil que le jeu ne dit
+-- jamais relevé (attelage sans baisse : épandeur, pulvé traîné) : délai court ensuite (lowerTime)
+function FieldWorkTask:toolRaised()
+    if self.io:toolIsRaised() then
+        return true
+    end
+    local now = self.io:now()
+    if self.toolCmdTime == nil then
+        self.toolCmdTime = now
+        self.io:raiseTool()
+        log("%s : outil jamais commandé, pas relevé pour le jeu : levée demandée (au plus %.0f s d'attente)", self:name(),
+            max(FieldWorkTask.TOOL_TIMEOUT, 3000 * (self.geo.lowerTime or 1)) / 1000)
+    end
+    local wait = max(FieldWorkTask.TOOL_TIMEOUT, 3000 * (self.geo.lowerTime or 1))
+    if self.raiseUnreported then
+        wait = 1000 * (self.geo.lowerTime or 1) + FieldWorkTask.RAISE_SHORT_EXTRA
+    end
+    if now - self.toolCmdTime > wait then
+        if not self.raiseUnreported then
+            self.raiseUnreported = true
+            log("%s : ATTENTION outil pas relevé pour le jeu après %.0f s : on continue (ensuite %.1f s d'attente au plus)", self:name(), wait / 1000,
+                (1000 * (self.geo.lowerTime or 1) + FieldWorkTask.RAISE_SHORT_EXTRA) / 1000)
+        end
+        return true
+    end
+    return false
+end
+
+-- prochaine baisse atteignable sans recul : indice, point, sens du rang
+function FieldWorkTask:nextLowerPoint()
+    local leg = self.leg
+    if leg == nil or leg.reverse then
+        return nil
+    end
+    local from
+    if leg.virtual then
+        if #self.queue > 0 or self.joinIdx == nil then
+            return nil
+        end
+        from = self.joinIdx - 1
+    else
+        from = self.idx - 1
+        -- outil encore baissé sur ce morceau : la baisse suivante viendra après la levée (une baisse pas encore
+        -- finie reste suivie : arrêt au point tant que l'outil n'est pas prêt)
+        if self.an.down[from] == true and self.toolCmd == "down" and self.forceLower == nil then
+            local p = self.loweredAt
+            if p ~= nil and p <= from and self.wps[p] ~= nil and not self:toolReady() then
+                local dx, dz = F.moveDir(self.wps, p)
+                return p, self.wps[p], dx, dz
+            end
+            return nil
+        end
+    end
+    local i = self.an.nextLower[math.max(1, from)]
+    -- (26/11, champ 80) baisse au bout d'un recul déjà derrière le point suivi (outil porté devant, points serrés :
+    -- le tronçon commence plusieurs points après le rebroussement) : elle reste à faire, sinon toute la passe est
+    -- roulée outil levé (2e passe du carré d'entrée en éventail)
+    if not leg.virtual and self.toolCmd ~= "down" and self.forceLower == nil and self.missedLower == nil then
+        local len = 0
+        for k = from, math.max(2, leg.k0 - 1), -1 do
+            if not self.an.down[k] or len > FieldWorkTask.LOWER_BEHIND then
+                break
+            end
+            if self.an.lowerAt[k] then
+                if self.loweredAt ~= k and (self.wps[k].reverse or self.wps[k - 1].reverse) then
+                    i = k
+                end
+                break
+            end
+            len = len + sqrt((self.wps[k].x - self.wps[k - 1].x) ^ 2 + (self.wps[k].z - self.wps[k - 1].z) ^ 2)
+        end
+    end
+    if self.forceLower ~= nil and self.forceLower >= from - 1 and (i == nil or self.forceLower < i) then
+        i = self.forceLower
+    end
+    -- (18/11, essai épandeur) baisse forcée dépassée sans baisse (outil trop loin de la ligne) : dit au journal (avant :
+    -- tout le tour roulé outil levé sans rien dire)
+    if self.forceLower ~= nil and self.forceLower < from - 1 and self.toolCmd ~= "down" and not leg.virtual then
+        log("%s : ATTENTION baisse manquée au point %d (outil jamais assez près de la ligne) : le morceau jusqu'à la prochaine baisse reste à faire", self:name(),
+            self.forceLower)
+        self.missedLower = self.forceLower -- baisse de rattrapage armée, voir catchUpLower
+        self.skipFrom, self.skipTo, self.skipLen = self.forceLower, self.forceLower, 0
+        self.forceLower = nil
+    end
+    if i == nil then
+        return nil
+    end
+    local k0 = leg.virtual and (self.joinIdx or i) or self.idx
+    for k = math.max(2, k0), i do
+        -- (23/11, 1.2.5.0) demi-tour calculé sur place pas encore fait : pas de baisse avant lui (au bout d'une ligne,
+        -- le début de la suivante est à côté)
+        if self.wps[k].reverse or self.wps[k].liveTurn then
+            return nil
+        end
+    end
+    local dx, dz = F.moveDir(self.wps, i)
+    return i, self.wps[i], dx, dz
+end
+
+-- baisse anticipée ; renvoie la vitesse plafond (nil = pas de plafond)
+function FieldWorkTask:handleLower(kmh)
+    if self.emptyPending or self.fuelPending then
+        return nil
+    end
+    local i, w, dx, dz = self:nextLowerPoint()
+    -- (18/11, champ 5) baisse du plan dépassée sans baisse (outil trop loin de la ligne) : dite au journal, rattrapage armé
+    local L = self.lowerTarget
+    local leg = self.leg
+    if L ~= nil and i ~= L and leg ~= nil and not leg.virtual and not leg.reverse and self.toolCmd ~= "down" and self.loweredAt ~= L
+        and self.missedLower == nil and self.idx - 1 > L and self.an.down[self.idx - 1] then
+        local inStretch = true
+        for k = L, self.idx - 1 do
+            if not self.an.down[k] then
+                inStretch = false
+                break
+            end
+        end
+        if inStretch then
+            log("%s : ATTENTION baisse manquée au point %d (outil jamais assez près de la ligne) : baisse dès que l'outil revient sur la ligne", self:name(), L)
+            self.missedLower = L
+            self.skipFrom, self.skipTo, self.skipLen = L, L, 0
+        end
+    end
+    if leg ~= nil and not leg.virtual and i ~= nil then
+        self.lowerTarget = i
+    end
+    -- baisse manquée, morceau de travail en cours outil levé : baisse de rattrapage
+    if self.missedLower ~= nil and (i == nil or i > self.idx - 1) and self:catchUpLower() then
+        return nil
+    end
+    if i == nil then
+        return nil
+    end
+    local ox, oz = self.io:toolPose()
+    local along = (w.x - ox) * dx + (w.z - oz) * dz
+    local lx, lz = F.left(dx, dz)
+    local side = abs((ox - w.x) * lx + (oz - w.z) * lz)
+    local lead = max(FieldWorkTask.LOWER_MIN, (self.geo.lowerTime or 1) * abs(kmh) / 3.6 + FieldWorkTask.LOWER_EXTRA)
+        + (self.geo.profile ~= nil and tonumber(self.geo.profile.lowerAhead) or 0) -- (17/11) faucheuse avant + arrière : l'avant baisse au début de la ligne
+    -- outil dans l'axe du rang (pas au passage d'une boucle ou d'une fourrière voisine)
+    local sideMax = max(3, (self.geo.width or 0) * 0.75)
+    if self.geo.trailed then
+        sideMax = max(FieldWorkTask.LOWER_SIDE, (self.geo.width or 0) * FieldWorkTask.LOWER_SIDE_K) -- (17/11) outil traîné : près de la ligne seulement
+    end
+    -- tracteur encore loin du point en suivant le plan (boucle d'une manœuvre qui repasse près du début du rang)
+    local pathLeft = 0
+    if not (self.leg ~= nil and self.leg.virtual) then
+        for k = math.max(2, self.idx), i do
+            pathLeft = pathLeft + sqrt((self.wps[k].x - self.wps[k - 1].x) ^ 2 + (self.wps[k].z - self.wps[k - 1].z) ^ 2)
+            if pathLeft > FieldWorkTask.LOWER_PATH then
+                break
+            end
+        end
+    end
+    if self.loweredAt ~= i and along <= lead and along > -30 and side < sideMax and pathLeft <= FieldWorkTask.LOWER_PATH then
+        self.loweredAt = i
+        self.toolTimeoutLogged = false
+        if self.geo.isPlough then
+            self:ploughSide(i)
+        end
+        self:toolDown(string.format("%.1f m avant le début du rang", max(0, along)), i)
+        self:startRowStats(i)
+        if self.forceLower == i then
+            self.forceLower = nil
+        end
+    end
+    if self.loweredAt == i and self.toolCmd == "down" and not self:toolReady() then
+        if along <= FieldWorkTask.LOWER_STOP then
+            if not self.waitToolLogged then
+                self.waitToolLogged = true
+                log("%s : outil pas encore prêt au début du rang %s : arrêt", self:name(), tostring(w.row))
+            end
+            return 0
+        end
+        return max(0, (along - FieldWorkTask.LOWER_STOP) * FieldWorkTask.LOWER_SLOW)
+    end
+    self.waitToolLogged = false
+    return nil
+end
+
+-- (18/11, essai champ 5 : repli du point 5 au point 12, outil traîné à plus de 3 m de la ligne au point de baisse, puis
+-- toute la ligne suivie outil levé) un morceau de travail n'est jamais roulé outil levé : baisse manquée, l'outil se
+-- baisse dès que (a) on roule en avant sur un morceau de travail du plan (ni manœuvre, ni recul, ni liaison, ni
+-- chemin ou approche hors plan) et (b) l'outil est revenu près de la ligne (écart <= tolérance de baisse de l'outil
+-- traîné, cap <= CATCHUP_ANGLE) ; le morceau roulé outil levé avant est dit au journal. Renvoie true si l'outil
+-- vient d'être baissé ici.
+function FieldWorkTask:catchUpLower()
+    local leg = self.leg
+    local from = self.idx - 1
+    local a, b = self.wps[from], self.wps[self.idx]
+    local work = leg ~= nil and not leg.virtual and not leg.reverse and leg.mode == "tool" and leg.kind ~= "link" and self.toolCmd ~= "down"
+        and a ~= nil and b ~= nil and self.an.down[from] == true and not b.reverse and not F.isManeuverPoint(a) and not F.isManeuverPoint(b)
+        and a.kind ~= "link" and b.kind ~= "link"
+    if not work then
+        if self.skipFrom ~= nil and self.toolCmd ~= "down" then
+            local k = math.min(self.skipTo or self.skipFrom, #self.wps)
+            log("%s : ATTENTION outil jamais revenu sur la ligne : points %d à %d (%.0f m) roulés outil levé, reste à faire", self:name(),
+                self.skipFrom, k, self.skipLen or 0)
+        end
+        self.skipFrom, self.skipTo, self.skipLen = nil, nil, nil
+        if self.toolCmd ~= "down" and not (leg ~= nil and leg.virtual) then
+            self.missedLower = nil -- fin du morceau de travail sans retour sur la ligne : la baisse suivante du plan reprend la main
+        end
+        return false
+    end
+    if self.state ~= "rang" then
+        return false
+    end
+    if self.skipFrom == nil then
+        self.skipFrom, self.skipTo, self.skipLen = from, from, 0
+    elseif from > self.skipTo then
+        for k = self.skipTo + 1, from do
+            self.skipLen = self.skipLen + sqrt((self.wps[k].x - self.wps[k - 1].x) ^ 2 + (self.wps[k].z - self.wps[k - 1].z) ^ 2)
+        end
+        self.skipTo = from
+    end
+    local dx, dz = F.norm(b.x - a.x, b.z - a.z)
+    local lx, lz = F.left(dx, dz)
+    local ox, oz, ux, uz = self.io:toolPose()
+    local side = abs((ox - a.x) * lx + (oz - a.z) * lz)
+    local head = abs(F.angle(dx, dz, ux, uz))
+    local sideMax = max(FieldWorkTask.LOWER_SIDE, (self.geo.width or 0) * FieldWorkTask.LOWER_SIDE_K)
+    local headMax = FieldWorkTask.CATCHUP_ANGLE
+    -- (22/11, Big X champ 27 : baisse manquée au point 352 après une reprise en biais, 35 points roulés coupe levée dans
+    -- le maïs) récolte (ensileuse, moissonneuse) : coupe large, rattrapage à une demi-largeur et 30° de cap
+    local prof = self.geo.profile
+    if prof ~= nil and prof.kind == "recolte" then
+        sideMax = max(sideMax, (self.geo.width or 0) / 2)
+        headMax = max(headMax, FieldWorkTask.CATCHUP_ANGLE_HARVEST)
+    end
+    if side > sideMax or head > headMax then
+        local now = g_time or 0
+        if (self.catchUpLogAt or -1e9) + 5000 <= now then
+            self.catchUpLogAt = now
+            log("%s : rattrapage refusé au point %d : outil à %.1f m de la ligne (max %.1f), cap %.0f° (max %.0f°)", self:name(), from,
+                side, sideMax, math.deg(head), math.deg(headMax))
+        end
+        return false
+    end
+    -- morceau sauté : du premier point roulé outil levé jusqu'à l'outil
+    local skipped = self.skipLen + max(0, (ox - a.x) * dx + (oz - a.z) * dz)
+    log("%s : baisse de rattrapage au point %d : outil revenu sur la ligne (%.1f m de côté, cap %.0f°) ; morceau roulé outil levé du point %d jusqu'ici (%.0f m) : reste à faire",
+        self:name(), from, side, math.deg(head), self.skipFrom, skipped)
+    self.stats.catchUps = (self.stats.catchUps or 0) + 1
+    self.stats.skippedM = (self.stats.skippedM or 0) + skipped
+    self.skipFrom, self.skipTo, self.skipLen = nil, nil, nil
+    self.lowerTarget = nil
+    self.loweredAt = nil -- pas d'arrêt « outil pas prêt » en plein rang : il baisse en roulant
+    self.forceLower = nil
+    self.toolTimeoutLogged = false
+    if self.geo.isPlough then
+        self:ploughSide(from)
+    end
+    self:toolDown("rattrapage, outil revenu sur la ligne", from)
+    self:startRowStats(from)
+    return true
+end
+
+-- charrue : côté travaillé = celui du rang précédent (sinon à l'opposé du rang suivant)
+function FieldWorkTask:ploughSide(i)
+    local w = self.wps[i]
+    local dx, dz = F.moveDir(self.wps, i)
+    local lx, lz = F.left(dx, dz)
+    local prev, nxt = nil, nil
+    for k = i - 1, 1, -1 do
+        local p = self.wps[k]
+        if p.row ~= nil and p.row ~= w.row and (p.kind == "row" or p.kind == "headland") then
+            prev = p
+            break
+        end
+    end
+    local leftWorked
+    if prev ~= nil then
+        leftWorked = (prev.x - w.x) * lx + (prev.z - w.z) * lz > 0
+    else
+        for k = i + 1, #self.wps do
+            local p = self.wps[k]
+            if p.row ~= nil and p.row ~= w.row and (p.kind == "row" or p.kind == "headland") then
+                nxt = p
+                break
+            end
+        end
+        leftWorked = nxt ~= nil and (nxt.x - w.x) * lx + (nxt.z - w.z) * lz < 0 or false
+    end
+    log("%s : charrue : rang %s, côté travaillé à %s", self:name(), tostring(w.row), leftWorked and "gauche" or "droite")
+    self.io:setPloughSide(leftWorked)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Journal des rangs
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:startRowStats(i)
+    self.rowStats = { row = (self.wps[i + 1] or self.wps[i]).row, i = i, n = 0, sum = 0, max = 0, maxSettled = 0, dist = 0, start = self.io:now(), kmh = 0,
+        kind = self.wps[i].kind }
+end
+
+function FieldWorkTask:recordLateral(e, ds, kmh)
+    local st = self.rowStats
+    if st == nil or self.toolCmd ~= "down" then
+        return
+    end
+    st.dist = st.dist + ds
+    st.kmh = st.kmh + kmh * ds
+    local a = abs(e)
+    st.n, st.sum, st.max = st.n + 1, st.sum + a, max(st.max, a)
+    if st.dist >= FieldWorkTask.SETTLE then
+        st.maxSettled = max(st.maxSettled, a)
+    end
+end
+
+function FieldWorkTask:endRowStats(i)
+    local st = self.rowStats
+    if st == nil then
+        return
+    end
+    self.rowStats = nil
+    self.stats.rows = self.stats.rows + 1
+    self.stats.workM = self.stats.workM + st.dist
+    self.stats.maxLateral = max(self.stats.maxLateral or 0, st.maxSettled)
+    self.lastRow = st
+    log("%s : %s %s fini au point %s : %.0f m en %.0f s, écart de l'outil max %.2f m (établi %.2f m), moyen %.2f m, %.1f km/h", self:name(),
+        st.kind == "headland" and "tour de fourrière" or "rang", tostring(st.row), tostring(i), st.dist, (self.io:now() - st.start) / 1000, st.max,
+        st.maxSettled, st.n > 0 and st.sum / st.n or 0, st.dist > 0 and st.kmh / st.dist or 0)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Conduite d'un tronçon
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:legSpeed(leg, s)
+    local g = self.geo
+    local speed
+    if leg.virtual then
+        speed = leg.speed or F.TRANSIT_SPEED
+    elseif leg.reverse then
+        speed = g.trailed and F.REVERSE_SPEED_TRAILED or F.REVERSE_SPEED
+    elseif leg.mode == "tool" then
+        if self.toolCmd == "down" then
+            speed = self:workSpeed() -- (17/11) limite de l'outil, régulateur s'il est plus bas, sinon WORK_SPEED : FieldWorkTaskSpeed.lua
+        else
+            speed = F.APPROACH_SPEED
+        end
+    elseif leg.kind == "link" then
+        speed = F.TRANSIT_SPEED
+    else
+        speed = F.TURN_SPEED
+    end
+    if leg.virtual and leg.reverse then
+        speed = g.trailed and F.REVERSE_SPEED_TRAILED or F.REVERSE_SPEED
+    end
+    if not leg.reverse then
+        speed = F.curveSpeed(leg.ref, s, max(6, speed / 3.6 * 2), speed)
+    end
+    return speed
+end
+
+function FieldWorkTask:driveLeg(dt)
+    local leg, g, io = self.leg, self.geo, self.io
+    local px, pz, hx, hz = io:tractorPose()
+    local ox, oz, ux, uz = io:toolPose()
+    local kmh = io:speed()
+    local cx, cz = px, pz
+    if leg.mode == "tool" then
+        cx, cz = ox, oz
+    end
+    local s, e = F.Ref.project(leg.ref, cx, cz, leg.sHint, F.WINDOW)
+    leg.sHint = s
+    local ds = leg.lastS ~= nil and abs(s - leg.lastS) or 0
+    leg.lastS = s
+    local sEnd = leg.ref.sEnd
+
+    -- garde-fou des manœuvres et reculs (pas des rangs en avant, ni du chemin du chercheur qui a ses propres règles) :
+    -- jamais hors du champ (et de sa bordure permise), jamais loin du tracé en recul ou en détour
+    local guarded = leg.reverse or leg.maneuver ~= nil or leg.label == "détour" or leg.label == "dégagement"
+    if guarded and leg.label ~= "chemin" and leg.label ~= "approche" then
+        local onField = io.onField
+        local why = nil
+        -- seulement au passage du bord (un tronçon commencé dehors, par ex. au bout d'un rang du plan, peut y revenir)
+        local inT = onField == nil or onField(io, px, pz)
+        local inO = onField == nil or not self:toolWatched() or onField(io, ox, oz) -- (17/11) coupe devant : voir toolWatched
+        local wasT, wasO = leg.inT, leg.inO
+        leg.inT, leg.inO = inT, inO
+        -- recul du carré d'entrée prolongé hors du champ par l'entrée (plan, points entryBack) : sortie voulue
+        local entryBack = leg.entryBack == true or (leg.reverse and not leg.virtual and leg.k1 ~= nil and self.wps[leg.k1] ~= nil and self.wps[leg.k1].entryBack == true)
+        if entryBack then
+            -- rien : le tracteur sort par l'entrée, la coupe reste au bord
+        elseif wasT == true and not inT then
+            why = string.format("tracteur hors du champ en (%.1f, %.1f)", px, pz)
+        elseif wasO == true and not inO then
+            why = string.format("outil hors du champ en (%.1f, %.1f)", ox, oz)
+        elseif (leg.reverse or leg.virtual) and abs(e) > FieldWorkTask.MAX_DEVIATION and s > 0 and s < sEnd then
+            why = string.format("%.1f m d'écart au tracé", abs(e))
+        end
+        if why ~= nil then
+            io:hold(dt)
+            self:onLeaveGuard(why)
+            return
+        end
+    end
+
+    -- (18/11, champ 52 : bout de fourrière du plan à l'envers après une boucle, outil parti à 105 m de la ligne) :
+    -- tronçon du plan en avant perdu, jamais de conduite à l'aveugle
+    if not leg.virtual and not leg.reverse and abs(e) > FieldWorkTask.OFF_PLAN and s < sEnd then
+        io:hold(dt)
+        self:onLeaveGuard(string.format("%.1f m d'écart au plan", abs(e)))
+        return
+    end
+
+    if self:pathGuard(leg, px, pz, ox, oz) then io:hold(dt) return end -- (17/11) chemin / approche : jamais hors du champ + bordure, voir FieldWorkTaskApproach.lua
+
+    -- point visé du plan (sauvegarde)
+    if not leg.virtual then
+        local k = leg.k1
+        for i = leg.k0, leg.k1 do
+            if F.legS(leg, i) > s + 0.01 then
+                k = i
+                break
+            end
+        end
+        self.idx = k
+        if leg.maneuverAt ~= nil and k >= leg.maneuverAt then
+            self:noteManeuver(leg)
+        end
+        -- levée au point de levée (outil sur la ligne)
+        if leg.mode == "tool" and self.toolCmd == "down" then
+            for i = math.max(1, leg.k0 - 1), leg.k1 do
+                if self.wps[i].raise and self.raisedAt ~= i and F.legS(leg, i) <= s + F.CUSP_TOL then
+                    self.raisedAt = i
+                    self:toolUp("fin du rang", i)
+                    break
+                end
+            end
+        end
+        if leg.mode == "tool" and not leg.reverse and self.toolCmd == "down" then
+            self:recordLateral(e, ds, kmh)
+        end
+    end
+
+    -- recherche d'alignement : finie dès que tracteur et outil sont dans le même axe
+    if leg.untilAligned and not leg.stopped then
+        local gamma = abs(F.wrap(F.heading(hx, hz) - F.heading(ux, uz)))
+        if gamma <= FieldWorkTask.ALIGN_HITCH then
+            log("%s : aligné (attelage %.1f°) après %.1f m", self:name(), math.deg(gamma), max(0, s))
+            leg.stopped = true
+        end
+    end
+
+    -- bout du tronçon
+    if leg.cusp then
+        if s >= sEnd - F.CUSP_TOL or leg.stopped then
+            leg.stopped = true
+            io:hold(dt)
+            if abs(kmh) <= FieldWorkTask.STOPPED_KMH then
+                -- jamais de recul outil baissé
+                local nextRev = self:nextLegReverse(leg)
+                if nextRev and self.toolCmd == "down" then
+                    self:toolUp("avant un recul", self.idx)
+                end
+                if nextRev and not self:toolRaised() then
+                    self:setState("outil")
+                    self:noteWait("outil pas relevé avant le recul")
+                    return
+                end
+                self:endLeg()
+            end
+            return
+        end
+    elseif s >= sEnd then
+        self:endLeg()
+        return
+    end
+
+    local speed = self:legSpeed(leg, s)
+    if leg.cusp then
+        speed = F.stopSpeed(sEnd - s, speed)
+    end
+    local cap = self:handleLower(kmh)
+    if cap ~= nil then
+        speed = min(speed, cap)
+        if cap <= 0 then
+            io:hold(dt)
+            self:setState("outil")
+            self:noteWait("outil pas encore baissé au début du rang")
+            return
+        end
+    end
+    if self.state == "outil" then
+        self:startLegState(leg)
+    end
+
+    local frac
+    local W, maxSteer = g.wheelBase, g.maxSteer
+    if leg.reverse and leg.mode == "tool" then
+        -- outil traîné en recul : angle d'attelage
+        local look = max(F.LOOK_REVERSE_TOOL, 1.2 * ((g.L or 0) + 1))
+        local gx, gz = F.Ref.point(leg.ref, s + look)
+        local gamma
+        local kappa = F.curvature(leg.ref, s, look)
+        frac, gamma = F.steerReverseTrailed(ox, oz, ux, uz, hx, hz, gx, gz, max(g.L or 0, 0.5), look, W, maxSteer, kappa, g.h or 0)
+        if abs(gamma) > F.HITCH_STOP then
+            log("%s : ATTENTION angle d'attelage %.0f° en recul (mise en portefeuille) : arrêt, avance pour se réaligner", self:name(),
+                math.deg(gamma))
+            io:hold(dt)
+            self:straighten()
+            return
+        end
+        if abs(gamma) > math.rad(20) then
+            speed = min(speed, 1.5)
+        end
+    elseif leg.reverse then
+        local tx, tz = F.Ref.point(leg.ref, s + F.LOOK_REVERSE)
+        frac = F.steerReverse(px, pz, hx, hz, tx, tz, W, maxSteer)
+    elseif leg.mode == "tool" and g.trailed then
+        frac = self:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, hx, hz) -- (17/11) sans oscillation, voir FieldWorkTaskFollow.lua
+    elseif leg.mode == "tool" and leg.tref ~= nil then
+        -- (1.2.1.3) outil porté baissé dans une manœuvre : le tracteur suit ses points (FieldWorkTaskFollow.buildLeg)
+        local st = F.Ref.project(leg.tref, px, pz, leg.tsHint, F.WINDOW)
+        leg.tsHint = st
+        local tx, tz = F.Ref.point(leg.tref, st + F.LOOK_TURN)
+        frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+    elseif leg.mode == "tool" then
+        -- l'outil suit la ligne : point visé décalé de la distance tracteur -> outil et de l'écart de l'outil
+        local look = F.clamp(abs(kmh) / 3.6 * F.LOOK_TIME, F.LOOK_MIN, F.LOOK_MAX)
+        local sT = s + look
+        local lx0, lz0 = F.Ref.point(leg.ref, sT)
+        local tdx, tdz = F.Ref.tangent(leg.ref, sT, 1.5)
+        local lx, lz = F.left(tdx, tdz)
+        local tpx, tpz = F.Ref.tangent(leg.ref, s, 1.5)
+        local fb = 0
+        if abs(F.angle(tpx, tpz, ux, uz)) <= math.rad(F.FB_HEADING_MAX) then
+            leg.fbInt = F.clamp(leg.fbInt - F.FB_INTEGRAL * e * ds, -F.FB_MAX, F.FB_MAX)
+            fb = F.clamp(-F.FB_GAIN * e + leg.fbInt, -F.FB_MAX, F.FB_MAX)
+        end
+        local tx = lx0 + tdx * g.behind - lx * g.gx + lx * fb
+        local tz = lz0 + tdz * g.behind - lz * g.gx + lz * fb
+        frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+    else
+        local look = F.LOOK_TURN
+        -- (23/11, 1.2.5.0) manœuvre du catalogue recalculée (demi-tour sur place, détour d'obstacle) : suivie comme une
+        -- manœuvre du plan (visée courte), sinon elle coupe les courbes et dépasse au bout (essai : 1,6 m de trop)
+        if (leg.virtual and not leg.catalog) or leg.kind == "link" then
+            look = F.clamp(abs(kmh) / 3.6 * F.LOOK_TIME, F.LOOK_MIN, F.LOOK_MAX)
+        end
+        local tx, tz = F.Ref.point(leg.ref, s + look)
+        frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+    end
+    io:drive(dt, frac, speed, not leg.reverse)
+
+    -- bloqué (sans arrêt demandé) : traité comme un obstacle
+    if abs(kmh) < FieldWorkTask.STOPPED_KMH and speed > 1 then
+        self.stuck = (self.stuck or 0) + dt
+        if self.stuck >= FieldWorkTask.STUCK_TIME then
+            self.stuck = 0
+            log("%s : bloqué %.0f s sans avancer", self:name(), FieldWorkTask.STUCK_TIME / 1000)
+            self:onObstacle(io:stuckObstacle(leg.reverse))
+        end
+    else
+        self.stuck = 0
+    end
+end
+
+-- outil traîné en avant sur sa ligne (F.steerForwardTrailed) : point visé selon la vitesse, part lente seulement
+-- outil dans l'axe de la ligne
+FieldWorkTask.FOLLOW_LOG_MS = 1000 -- trace de suivi de l'outil traîné, une par seconde
+FieldWorkTask.NEAR_HITCH_LOOK = 5 -- m : point visé devant le tracteur (au moins), zone de travail près de l'attelage
+function FieldWorkTask:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, hx, hz)
+    local g = self.geo
+    leg.sTool = s
+    -- zone de travail plus près de l'attelage que de l'essieu de l'outil (broyeur traîné : rouleaux juste derrière
+    -- le tracteur, roues loin derrière) : elle suit le tracteur, pas l'essieu. Piloter l'essieu sur la ligne la
+    -- faisait onduler (en jeu ±1 m, une vague toutes les 16 s) : le tracteur suit la ligne lui-même.
+    if (g.behind or 0) - (g.h or 0) < (g.L or 0) / 2 then
+        local look = F.clamp(abs(kmh) / 3.6 * F.LOOK_TIME, FieldWorkTask.NEAR_HITCH_LOOK, F.LOOK_MAX)
+        local px, pz = self.io:tractorPose()
+        local frac = self:followOwnLine(leg, px, pz, hx, hz, look, g.wheelBase or 2.8, g.maxSteer or math.rad(40))
+        local now = self.io.now ~= nil and self.io:now() or 0
+        if self.toolCmd == "down" and now - (leg.followLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+            leg.followLogAt = now
+            log("%s : suivi traîné (zone de travail près de l'attelage) point %d : écart %.2f m, %.1f km/h, braquage %.2f, visée %.1f m",
+                self:name(), self.idx or 0, e, kmh, frac, look)
+        end
+        return frac
+    end
+    local look = max(F.LOOK_MIN, F.LOOK_TRAILED * ((g.h or 0) + (g.L or 0)), abs(kmh) / 3.6 * F.LOOK_TIME)
+    local tpx, tpz = F.Ref.tangent(leg.ref, s, 1.5)
+    if abs(F.angle(tpx, tpz, ux, uz)) <= math.rad(F.FB_HEADING_MAX) and abs(e) < 2 * F.FB_MAX then
+        leg.fbInt = F.clamp(leg.fbInt - F.FB_INTEGRAL_TRAILED * e * ds, -F.FB_MAX, F.FB_MAX)
+    end
+    local frac, gamma, gammaD, sA = F.steerForwardTrailed(leg.ref, leg.sHintA or s, ox, oz, ux, uz, hx, hz, g, look, leg.fbInt)
+    leg.sHintA = sA
+    -- trace de suivi (versions privées) : une ligne par seconde, outil baissé
+    local now = self.io.now ~= nil and self.io:now() or 0
+    if self.toolCmd == "down" and now - (leg.followLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+        leg.followLogAt = now
+        log("%s : suivi traîné point %d : écart %.2f m, %.1f km/h, braquage %.2f, attelage %.1f° (voulu %.1f°), part lente %.2f m, visée %.1f m",
+            self:name(), self.idx or 0, e, kmh, frac, math.deg(gamma or 0), math.deg(gammaD or 0), leg.fbInt or 0, look)
+    end
+    return self:keepTractorInside(leg, frac, hx, hz, look)
+end
+
+-- (24/11, champ 27 : broyeur traîné pas aligné au départ, 3 m à côté de sa ligne ; pour le ramener, le tracteur est
+-- parti vers l'extérieur, dans les arbres) le tracteur ne quitte jamais le champ et sa bordure permise, ni ne va
+-- dans un obstacle fixe (arbre, haie, poteau) pour ramener l'outil traîné sur sa ligne : si le point devant lui
+-- (avec ce braquage) n'est pas permis, il suit SA ligne (le tracteur sur le tracé) et l'outil se réaligne petit à
+-- petit, quitte à mordre un peu à l'intérieur. Contrôle tous les INSIDE_CHECK_MS ms (petits PC).
+FieldWorkTask.INSIDE_AHEAD = 4        -- m devant le tracteur contrôlés
+FieldWorkTask.INSIDE_OBST_HALF = 1.5  -- m autour du point contrôlé (obstacles fixes)
+FieldWorkTask.INSIDE_CHECK_MS = 250
+function FieldWorkTask:keepTractorInside(leg, frac, hx, hz, look)
+    local g, io = self.geo, self.io
+    if io == nil or io.tractorPose == nil or io.onField == nil then
+        return frac
+    end
+    local now = io.now ~= nil and io:now() or 0
+    local c = leg.inside
+    local px, pz = io:tractorPose()
+    local maxSteer = g.maxSteer or math.rad(40)
+    local W = g.wheelBase or 2.8
+    if c ~= nil and now - c.t < FieldWorkTask.INSIDE_CHECK_MS then
+        if c.hold then
+            -- braquage vers la ligne recalculé à chaque image (une valeur figée entre deux contrôles fait onduler)
+            return self:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
+        end
+        return frac
+    end
+    local d = FieldWorkTask.INSIDE_AHEAD
+    -- point devant le tracteur sur l'arc de ce braquage
+    local delta = frac * maxSteer
+    local turn = d * math.tan(delta) / W
+    local ch, sh = math.cos(turn / 2), math.sin(turn / 2)
+    local dx, dz = hx * ch - hz * sh, hz * ch + hx * sh
+    local qx, qz = px + dx * d, pz + dz * d
+    local bad = io:onField(qx, qz) ~= true
+    if not bad and FPPlanBorder ~= nil and FPPlanBorder.obstacleAt ~= nil and io:onField(px, pz) == true then
+        local ok, what = pcall(FPPlanBorder.obstacleAt, qx, qz, FieldWorkTask.INSIDE_OBST_HALF)
+        bad = ok and what ~= nil
+    end
+    local out = frac
+    if bad then
+        -- le tracteur suit la ligne elle-même (point devant lui sur le tracé)
+        out = self:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
+        if not (c ~= nil and c.hold) then
+            log("%s : outil traîné : le tracteur sortirait du champ ou irait dans un obstacle pour ramener l'outil : il suit sa ligne, l'outil se réaligne peu à peu", self:name())
+        end
+    end
+    leg.inside = { t = now, hold = bad }
+    return out
+end
+
+-- braquage du tracteur vers un point devant lui sur la ligne elle-même
+-- Abscisse du tracteur = celle de l'outil (leg.sTool, tenue par le suivi du tronçon) + la distance tracteur -> outil.
+-- Pas de recherche du tracteur sur la ligne : sans repère elle peut tomber sur un autre passage de la même ligne
+-- (tour de fourrière voisin, fin du tour près de son début) et le tracteur suivrait ce passage-là.
+function FieldWorkTask:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
+    local sP = (leg.sTool or leg.sHint or 0) + max(self.geo.behind or 0, 0)
+    local tx, tz = F.Ref.point(leg.ref, sP + max(look, F.LOOK_MIN))
+    return F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+end
+
+-- manœuvre du plan (points de manœuvre du tronçon et toute la suite de la manœuvre) : marquée invalide, ou un
+-- point (outil ou tracteur) hors du champ et de sa bordure permise ; true si elle est remplacée
+function FieldWorkTask:checkManeuver(leg)
+    local wps = self.wps
+    local first = nil
+    for i = leg.k0, leg.k1 do
+        if F.isManeuverPoint(wps[i]) then
+            first = i
+            break
+        end
+    end
+    if first == nil then
+        return false
+    end
+    local b0 = first
+    while b0 > 2 and F.isManeuverPoint(wps[b0 - 1]) do
+        b0 = b0 - 1
+    end
+    if self.maneuverChecked[b0] then
+        return false
+    end
+    self.maneuverChecked[b0] = true
+    local b1 = first
+    while b1 < #wps and F.isManeuverPoint(wps[b1 + 1]) do
+        b1 = b1 + 1
+    end
+    -- (23/11, 1.2.5.0) demi-tour du plan à calculer sur place (FieldPlanOrder.lua, O.LIVE_TURNS) : on finit d'abord
+    -- la partie du tronçon avant le repère, puis la manœuvre est calculée depuis la vraie pose du tracteur et de l'outil
+    if wps[first].liveTurn then
+        if b0 > leg.k0 then
+            local short = F.buildLeg(wps, self.an, leg.k0, self.geo, b0 - 1)
+            if short ~= nil and short.k1 < b0 then
+                self.maneuverChecked[b0] = nil
+                return false, short
+            end
+        end
+        self:onLiveTurn(b0, b1, wps[first].maneuver)
+        return true
+    end
+    local why = nil
+    local onField = self.io.onField
+    for i = b0, b1 do
+        local w = wps[i]
+        if w.invalid then
+            why = string.format("marquée invalide au point %d", i)
+            break
+        end
+        if onField ~= nil then
+            if (w.tx == nil or self:toolWatched()) and not onField(self.io, w.x, w.z) then
+                why = string.format("outil hors du champ au point %d (%.1f, %.1f)", i, w.x, w.z)
+                break
+            end
+            if w.tx ~= nil and not onField(self.io, w.tx, w.tz) then
+                why = string.format("tracteur hors du champ au point %d (%.1f, %.1f)", i, w.tx, w.tz)
+                break
+            end
+        end
+    end
+    if why == nil then
+        return false
+    end
+    -- (21/11, 1.1.9.3, Lexion champ 56) récolte, coupe au travail : le coin invalide est au bout de la passe en
+    -- cours. Avant, toute la passe était abandonnée (coupe levée au point de reprise, virage recalculé tout de
+    -- suite : la machine « tournait dès qu'elle touchait la culture »). Maintenant la partie droite de la passe est
+    -- récoltée jusqu'au coin, puis seul le coin est recalculé (contrôlé de nouveau en arrivant au point b0)
+    if self.harvest ~= nil and leg.mode == "tool" and not leg.reverse and b0 > leg.k0 then
+        local short = F.buildLeg(wps, self.an, leg.k0, self.geo, b0 - 1)
+        if short ~= nil and short.k1 < b0 then
+            self.maneuverChecked[b0] = nil
+            log("%s : manœuvre %s du plan (points %d à %d) %s : passe récoltée jusqu'au point %d, le coin sera recalculé là",
+                self:name(), tostring(wps[first].maneuver or wps[first].kind), b0, b1, why, b0 - 1)
+            return false, short
+        end
+    end
+    self:onInvalidManeuver(b0, b1, wps[first].maneuver or wps[first].kind, why)
+    return true
+end
+
+-- état affiché d'après le tronçon
+function FieldWorkTask:startLegState(leg)
+    if leg.reverse then
+        self:setState("recul")
+    elseif leg.virtual then
+        self:setState(leg.label == "chemin" and "chemin" or (leg.label == "approche" and "approche" or "manoeuvre"))
+    elseif leg.mode == "tool" then
+        self:setState("rang")
+    elseif leg.kind == "link" then
+        self:setState("liaison")
+    else
+        self:setState("manoeuvre")
+    end
+end
+
+-- le tronçon qui suit celui-ci est-il en recul
+function FieldWorkTask:nextLegReverse(leg)
+    if leg.virtual then
+        local nxt = self.queue[1]
+        if nxt ~= nil then
+            return nxt.reverse == true
+        end
+        local k = self.joinIdx or self.idx
+        return self.wps[k] ~= nil and self.wps[k].reverse == true
+    end
+    local w = self.wps[leg.k1 + 1]
+    return w ~= nil and w.reverse == true
+end
+
+-- outil traîné en portefeuille pendant un recul : arrêt, avance pour se réaligner, puis le recul reprend
+function FieldWorkTask:straighten()
+    local leg = self.leg
+    self.leg = nil
+    if not leg.virtual then
+        -- le tronçon du plan est rejoué depuis la file : il garde ses indices
+        leg.virtualReplay = true
+    end
+    if not self:alignBefore(leg, "mise en portefeuille") then
+        -- pas de place devant : le recul reprend tel quel (angle borné par la consigne)
+        self:startLeg(leg)
+    end
+end
+
+-- recherche d'alignement : avance droite (tracteur dans son axe) jusqu'à ce que l'outil traîné soit dans l'axe du
+-- tracteur (ALIGN_HITCH), au plus ALIGN_K x (h + L) m, sans sortir du champ ; puis le tronçon leg (le recul).
+-- Renvoie false si l'attelage est déjà droit ou s'il n'y a pas la place
+-- (17/11) outil surveillé contre la bordure permise : derrière le tracteur (traîné ou porté à l'arrière) ; un outil
+-- devant (coupe, behind < 0) dépasse au-dessus du sol comme le générateur l'accepte au bout des passes : seul le
+-- tracteur compte (le chercheur de chemin ne contrôle aussi que le véhicule et les côtés du train)
+function FieldWorkTask:toolWatched()
+    return (self.geo.behind or 0) > 0
+end
+
+-- point libre devant pour s'aligner (FieldWorkTaskStuck.lua y ajoute les obstacles mémorisés)
+function FieldWorkTask:aheadFree(x, z)
+    return self.io:pointAllowed(x, z)
+end
+
+function FieldWorkTask:alignBefore(leg, why)
+    local g = self.geo
+    local x, z, hx, hz = self.io:tractorPose()
+    local _, _, ux, uz = self.io:toolPose()
+    local gamma = abs(F.wrap(F.heading(hx, hz) - F.heading(ux, uz)))
+    if gamma <= FieldWorkTask.ALIGN_HITCH then
+        return false
+    end
+    local maxLen = max(FieldWorkTask.ALIGN_MIN * 2, FieldWorkTask.ALIGN_K * ((g.h or 0) + (g.L or 0)))
+    local len = 0
+    while len + 1 <= maxLen do
+        local d = len + 1 + FieldWorkTask.ALIGN_FRONT
+        if not self:aheadFree(x + hx * d, z + hz * d) then -- (17/11) loin des obstacles mémorisés aussi : FieldWorkTaskStuck.lua
+            break
+        end
+        len = len + 1
+    end
+    if len < FieldWorkTask.ALIGN_MIN then
+        log("%s : attelage à %.0f° %s : pas de place devant pour s'aligner, recul tel quel", self:name(), math.deg(gamma), why)
+        return false
+    end
+    local fwd = self:virtualLeg({ { x = x, z = z }, { x = x + hx * len, z = z + hz * len } }, false, "tractor", "alignement", F.ALIGN_SPEED, true)
+    fwd.untilAligned = true
+    table.insert(self.queue, 1, leg)
+    table.insert(self.queue, 1, fwd)
+    self.stats.aligns = self.stats.aligns + 1
+    log("%s : recherche d'alignement %s : attelage à %.0f°, avance droite (%.0f m au plus)", self:name(), why, math.deg(gamma), len)
+    self:startLeg(table.remove(self.queue, 1))
+    return true
+end
+
+-- fin d'un recul : écart du point suivi (outil traîné, sinon tracteur) au point visé
+function FieldWorkTask:logReverseEnd(leg)
+    local sT = leg.ref.sEnd
+    if not leg.virtual and leg.sAt ~= nil and leg.sAt[leg.k1] ~= nil then
+        sT = leg.sAt[leg.k1]
+    end
+    local tx, tz = F.Ref.point(leg.ref, sT)
+    local dx, dz = F.Ref.tangent(leg.ref, sT, 1.5)
+    local cx, cz
+    if leg.mode == "tool" then
+        cx, cz = self.io:toolPose()
+    else
+        cx, cz = self.io:tractorPose()
+    end
+    local lx, lz = F.left(dx, dz)
+    local along = (cx - tx) * dx + (cz - tz) * dz
+    local side = (cx - tx) * lx + (cz - tz) * lz
+    local d = sqrt(along * along + side * side)
+    local r = self.stats.reverseEnds
+    r[#r + 1] = { d = d, along = along, side = side, mode = leg.mode, label = leg.label or leg.maneuver }
+    log("%s : fin de recul (%s, %s) : %s à %.2f m du point visé (côté %.2f m, en long %.2f m)", self:name(), tostring(leg.label or leg.maneuver or "plan"),
+        leg.mode == "tool" and "outil traîné" or "tracteur", leg.mode == "tool" and "outil" or "tracteur", d, side, along)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Fin du plan
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:finishPlan()
+    self:setState("fin")
+end
+
+function FieldWorkTask:updateEnd(dt)
+    self.io:hold(dt)
+    if self.toolCmd == "down" then
+        self:toolUp("fin du plan", #self.wps)
+    end
+    if not self:toolRaised() then
+        self:noteWait("fin du plan : levée de l'outil")
+        return
+    end
+    self:setState("fini")
+    self.idx = #self.wps
+    local st = self.stats
+    log("%s : plan fini en %.0f s : %d rang(s) (%.0f m travaillés, écart établi max %.2f m), %d manœuvre(s) (%.0f m en recul), %d baisse(s), %d levée(s), %d obstacle(s)",
+        self:name(), (self.io:now() - (st.startTime or 0)) / 1000, st.rows, st.workM, st.maxLateral or 0, st.maneuvers, st.reverseM, st.lowers, st.raises,
+        st.obstacles)
+    self.io:finishTool()
+    -- rappel en dernier : le mode peut arrêter la tâche (abort) depuis ce rappel
+    if self.opts.onFinished ~= nil and not self.finishedCalled then
+        self.finishedCalled = true
+        self.opts.onFinished(self.vehicle)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Carburant
+-- ------------------------------------------------------------------------------------------------------------
+-- en manœuvre (ou en recul) : on attend la fin de la manœuvre
+function FieldWorkTask:inManeuver()
+    local leg = self.leg or self.queue[1]
+    if leg == nil then
+        -- entre deux tronçons : le prochain point du plan dit si l'on est dans une manœuvre
+        local w = self.wps[self.idx]
+        return w ~= nil and (w.reverse == true or (F.isManeuverPoint(w) and not self.an.down[self.idx - 1]))
+    end
+    if leg.reverse then
+        return true
+    end
+    if leg.virtual then
+        return leg.label ~= "chemin" and leg.label ~= "approche"
+    end
+    return leg.mode ~= "tool" and leg.kind ~= "link"
+end
+
+-- checkFuel / updateFuel : FieldWorkTaskFuel.lua
+
+-- cuve vide : hors manœuvre, arrêt au point (outil levé), puis rappel une fois véhicule arrêté
+function FieldWorkTask:checkEmpty(dt)
+    if self.emptyCalled or self.io.tankEmpty == nil then
+        return false
+    end
+    self.tankTimer = (self.tankTimer or 0) + dt
+    if self.tankTimer < FieldWorkTask.FUEL_CHECK and not self.emptyPending then
+        return false
+    end
+    self.tankTimer = 0
+    local empty, what = self.io:tankEmpty()
+    if not empty then
+        return false
+    end
+    if self:inManeuver() then
+        if not self.emptyPending then
+            -- pas de baisse en attendant : arrêt avant le début de la ligne suivante
+            self.emptyPending = true
+            log("%s : cuve vide (%s) pendant une manœuvre : arrêt après la manœuvre", self:name(), tostring(what))
+        end
+        return false
+    end
+    self.emptyAt = math.min(self.idx, #self.wps)
+    log("%s : cuve vide (%s) : arrêt au point %d, outil levé", self:name(), tostring(what), self.emptyAt)
+    if self.toolCmd == "down" then
+        self:toolUp("cuve vide", self.idx)
+    end
+    self.leg = nil
+    self.queue = {}
+    self:setState("vide")
+    self.io:hold(dt)
+    return true
+end
+
+function FieldWorkTask:updateEmpty(dt)
+    self.io:hold(dt)
+    if self.emptyCalled then
+        return
+    end
+    if abs(self.io:speed()) > FieldWorkTask.STOPPED_KMH or not self:toolRaised() then
+        return
+    end
+    self.emptyCalled = true
+    self.idx = self.emptyAt or self.idx
+    log("%s : arrêté, outil levé : cuve vide signalée, reprise au point %d", self:name(), self:getProgress())
+    -- rappel en dernier : le mode arrête la tâche (abort) depuis ce rappel
+    if self.opts.onEmpty ~= nil then
+        self.opts.onEmpty(self.vehicle)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- À chaque image
+-- ------------------------------------------------------------------------------------------------------------
+function FieldWorkTask:update(dt)
+    if FieldWorkTaskDraw ~= nil then FieldWorkTaskDraw.track(self) end -- (17/11) trajet dessiné devant le véhicule, voir FieldWorkTaskDraw.lua
+    if self.aborted then
+        return
+    end
+    if self.geo == nil then
+        self:setUp()
+    end
+    local st = self.state
+    if st == "vide" then
+        self:updateEmpty(dt)
+        return
+    end
+    if st == "carburant" and self.updateFuel ~= nil then self:updateFuel(dt) return end -- (17/11) arrêt pour le plein, voir FieldWorkTaskFuel.lua
+    if st == "pause" or st == "carburant" or st == "fini" then
+        self.io:hold(dt)
+        return
+    end
+    if st == "fin" then
+        self:updateEnd(dt)
+        return
+    end
+    if st == "calcul" then
+        self:updatePlanning(dt)
+        return
+    end
+    if st == "depli" and self.updateUnfold ~= nil then self:updateUnfold(dt) return end -- (18/11) dépli de l'outil au départ, voir FieldWorkTaskUnfold.lua
+    if st == "obstacle" or st == "obstacle_demi_tour" or st == "bloque" then
+        self:updateObstacle(dt)
+        return
+    end
+    if self:checkFuel(dt) then
+        return
+    end
+    if self:checkEmpty(dt) then
+        return
+    end
+    if self.leg == nil then
+        if #self.queue > 0 then
+            self:startLeg(table.remove(self.queue, 1))
+        elseif self.idx > #self.wps then
+            self:finishPlan()
+            self.io:hold(dt)
+            return
+        else
+            local leg = F.buildLeg(self.wps, self.an, self.idx, self.geo)
+            if leg == nil then
+                self:finishPlan()
+                self.io:hold(dt)
+                return
+            end
+            if self:replaceLink(leg) then return end -- (17/11) liaison vers une ligne, outil traîné : chemin + ligne d'approche, voir FieldWorkTaskApproach.lua
+            -- manœuvre du plan invalide ou hors du champ : jamais conduite telle quelle
+            local replaced, short = self:checkManeuver(leg)
+            if replaced then
+                self.io:hold(dt)
+                return
+            end
+            if short ~= nil then
+                leg = short -- (21/11, 1.1.9.3) passe récoltée jusqu'au coin invalide
+            end
+            self:startLeg(leg)
+        end
+    end
+    -- obstacle devant (ou derrière en recul)
+    local o = self.io:obstacle(self.leg.reverse)
+    if o ~= nil then
+        self.io:hold(dt)
+        self:onObstacle(o)
+        return
+    end
+    self:driveLeg(dt)
+end
+
+return FieldWorkTask

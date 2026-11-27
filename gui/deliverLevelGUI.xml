@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!--
+  FarmPilot : fenêtre « Niveau souhaité » d'une tâche Charger et livrer (ouverte par la fenêtre d'une tâche,
+  deliverTaskGUI.xml) : onglets Livrer / Vider / Vider tout le stock à gauche, menu déroulant du seuil à droite,
+  résumé, boutons OK et Retour. Tout est dessiné par scripts/Gui/DeliverLevelGUI.lua dans la case contentArea.
+-->
+<GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
+    <GuiElement profile="newLayer"/>
+    <Bitmap profile="dialogFullscreenBg" />
+    <GuiElement profile="fs25_dialogBg" size="760px 640px">
+        <GuiElement profile="fp_deliverLevelArea" position="30px 0px" id="contentArea"/>
+    </GuiElement>
+</GUI>

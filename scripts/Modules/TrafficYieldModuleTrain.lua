@@ -281,7 +281,7 @@ end
 
 -- reverse distance of the standard manoeuvre: the AutoDrive setting, at least REVERSE_SEARCH_MAX (28/10)
 function ADTrafficYieldModule.getMaxReverse()
-    return math.max(AutoDrive.getSetting("trafficYieldMaxReverse") or 50, ADTrafficYieldModule.REVERSE_SEARCH_MAX)
+    return math.max(ADTrafficYieldModule.MAX_REVERSE, ADTrafficYieldModule.REVERSE_SEARCH_MAX)
 end
 
 -- 28/10 (the one that manoeuvres the least reverses, even if its reverse is longer): the reverse a vehicle would have to

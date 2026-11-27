@@ -1,0 +1,317 @@
+-- ============================================================================================================
+-- FarmPilot : FieldPlanBorder.lua
+-- Bordure permise autour d'un champ (herbe, chemin) pour le plan, ses manœuvres et la conduite au champ.
+-- 17/11/2026
+--
+-- Règles appliquées (décidées) :
+-- - jamais sur le champ voisin, jamais sur une culture debout ; bordure d'herbe ou de chemin permise ;
+-- - bordure = bande de BAND m autour du contour du champ (même largeur que ctx.outsideBand du catalogue), et dans
+--   cette bande : pas un autre champ (gestionnaire de champs du jeu, à défaut ADAutonomousManager.fieldAt), pas de
+--   culture debout (ADFieldPark.hasGrowingCrop), pas d'eau, pas d'obstacle fixe (arbre, haie, clôture, bâtiment :
+--   boîte de 0,6 à 3,2 m au-dessus du sol, formes réelles, comme TrafficYieldModuleObstacles) ;
+-- - léger pour les petits PC : réponse gardée par case de CELL m (les lectures du jeu une seule fois par case,
+--   seulement quand on la demande), distance au contour exacte seulement près de la limite de la bande ;
+-- - rien de lisible (pas de contour, pas de jeu) : aucune bordure, seul le champ est permis ;
+-- - zone de conduite (area) : dans le contour du champ, ou sur sa bordure permise ; elle limite aussi le chercheur
+--   de chemin pendant le travail (voir PathFinderModuleField.lua, accroche fpArea) ;
+-- - traces privées « [FP-Plan] » (ADTraces) : création de la bordure, premier refus de chaque sorte.
+--
+-- Branché par : register.lua (liste FieldPlan, après FieldPlanPreview : remplace FPPlanPreview.makeOutside, utilisé
+-- par l'aperçu, le mode Autonome, l'équipe et le reste à faire) ; FieldWorkTaskGame.lua (planPath : zone du chercheur
+-- de chemin). Testé hors jeu : tools/tests/fieldplan/test_champ7.lua.
+-- ============================================================================================================
+
+FPPlanBorder = {}
+local B = FPPlanBorder
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglages
+-- ------------------------------------------------------------------------------------------------------------
+B.BAND = 6.0          -- m : largeur de la bordure permise hors du contour (ctx.outsideBand du catalogue)
+B.CELL = 2.0          -- m : case du cache
+B.BOX_LOW = 0.6       -- m : bas de la boîte d'obstacle au-dessus du sol (les bordures basses ne comptent pas)
+B.BOX_HIGH = 3.2      -- m : haut de la boîte
+B.WATER_MARGIN = 0.2  -- m : eau à moins de ça sous le sol = eau
+
+local floor = math.floor
+
+local function trace(fmt, ...)
+    local ok, s = pcall(string.format, fmt, ...)
+    local text = "[FP-Plan] " .. (ok and s or tostring(fmt))
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(text)
+    end
+    if B.ECHO then
+        print(text)
+    end
+end
+
+local function call(f, ...)
+    if FarmPilotCall ~= nil then
+        return FarmPilotCall(f, ...)
+    end
+    return pcall(f, ...)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Lectures du jeu (remplaçables par les essais hors jeu)
+-- ------------------------------------------------------------------------------------------------------------
+-- champ du jeu en (x, z), nil hors de tout champ
+function B.fieldAt(x, z)
+    if g_fieldManager ~= nil and g_fieldManager.getFieldAtWorldPosition ~= nil then
+        local ok, f = call(g_fieldManager.getFieldAtWorldPosition, g_fieldManager, x, z)
+        if ok then
+            return f
+        end
+    end
+    if ADAutonomousManager ~= nil and ADAutonomousManager.fieldAt ~= nil then
+        local ok, f = call(ADAutonomousManager.fieldAt, x, z)
+        if ok then
+            return f
+        end
+    end
+    return nil
+end
+
+function B.hasCrop(x, z)
+    if ADFieldPark == nil or ADFieldPark.hasGrowingCrop == nil then
+        return false
+    end
+    local ok, crop = call(ADFieldPark.hasGrowingCrop, x, z)
+    return ok and crop == true
+end
+
+local function terrainY(x, z)
+    if getTerrainHeightAtWorldPos == nil or g_currentMission == nil or g_currentMission.terrainRootNode == nil then
+        return nil
+    end
+    local ok, y = call(getTerrainHeightAtWorldPos, g_currentMission.terrainRootNode, x, 0, z)
+    return ok and y or nil
+end
+
+function B.isWater(x, z)
+    local eas = g_currentMission ~= nil and g_currentMission.environmentAreaSystem or nil
+    if eas == nil or eas.getWaterYAtWorldPosition == nil then
+        return false
+    end
+    local y = terrainY(x, z)
+    if y == nil then
+        return false
+    end
+    local ok, wy = call(eas.getWaterYAtWorldPosition, eas, x, y, z)
+    return ok and wy ~= nil and wy > y - B.WATER_MARGIN
+end
+
+-- obstacle fixe (arbre, haie, clôture, bâtiment) dans le carré de demi-côté half centré en (x, z) ; nom ou nil
+B.hit = { count = 0, name = nil }
+function B.hit:overlapCallback(transformId)
+    if transformId == nil or transformId == 0 or (g_currentMission ~= nil and transformId == g_currentMission.terrainRootNode) then
+        return true
+    end
+    local object = g_currentMission ~= nil and g_currentMission.getNodeObject ~= nil and g_currentMission:getNodeObject(transformId) or nil
+    if object ~= nil and object.getRootVehicle ~= nil then
+        return true -- véhicule : obstacle mobile, vu par les capteurs pendant la conduite
+    end
+    if object == nil then
+        local ignored = ADTrafficYieldModule ~= nil and ADTrafficYieldModule.IGNORED_SHAPE_NAMES or nil
+        if ignored ~= nil and getName ~= nil and ignored[getName(transformId)] then
+            return true -- bordure de champ
+        end
+        if ADSensor ~= nil and ADSensor.isElementBlockingVehicle ~= nil then
+            local ok, blocking = call(ADSensor.isElementBlockingVehicle, ADSensor, transformId)
+            if ok and blocking == false then
+                return true -- panneau, déco sans collision
+            end
+        end
+    end
+    self.count = self.count + 1
+    self.name = object ~= nil and object.getName ~= nil and object:getName() or (getName ~= nil and getName(transformId) or "?")
+    return false
+end
+
+-- (27/11) hauteur de l'attelage : la plus haute de la machine et de ses outils (taille du jeu, vehicle.size.height) ;
+-- nil si inconnue
+function B.heightOf(vehicle)
+    if vehicle == nil then
+        return nil
+    end
+    local list = { vehicle }
+    if vehicle.getChildVehicles ~= nil then
+        local ok, kids = call(vehicle.getChildVehicles, vehicle)
+        if ok and type(kids) == "table" then
+            list = kids
+        end
+    end
+    local best = nil
+    for _, v in ipairs(list) do
+        local h = type(v) == "table" and type(v.size) == "table" and tonumber(v.size.height) or nil
+        if h ~= nil and h > 0.5 and h < 15 and (best == nil or h > best) then
+            best = h
+        end
+    end
+    return best
+end
+
+-- high (facultatif) : haut de la boîte en m au-dessus du sol (défaut BOX_HIGH)
+function B.obstacleAt(x, z, half, high)
+    if overlapBox == nil or CollisionFlag == nil then
+        return nil
+    end
+    local y = terrainY(x, z)
+    if y == nil then
+        return nil
+    end
+    local hy = (math.max(tonumber(high) or B.BOX_HIGH, B.BOX_LOW + 0.2) - B.BOX_LOW) / 2
+    local mask = (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.TREE or 0) + (CollisionFlag.BUILDING or 0)
+    B.hit.count, B.hit.name = 0, nil
+    local ok = call(overlapBox, x, y + B.BOX_LOW + hy, z, 0, 0, 0, half, hy, half, "overlapCallback", B.hit, mask, true, true, true, true)
+    if ok and B.hit.count > 0 then
+        return tostring(B.hit.name)
+    end
+    return nil
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Contour du champ du jeu (gardé par champ)
+-- ------------------------------------------------------------------------------------------------------------
+B.boundaries = setmetatable({}, { __mode = "k" })
+function B.fieldBoundary(field)
+    if field == nil then
+        return nil
+    end
+    local b = B.boundaries[field]
+    if b ~= nil then
+        return b
+    end
+    local ok, pts
+    if FPFieldGround ~= nil and FPFieldGround.boundaryOf ~= nil then
+        ok, pts = call(FPFieldGround.boundaryOf, field) -- (18/11) même contour que le plan (sol continu)
+    elseif FieldPointGenerator == nil or FieldPointGenerator.getFieldWorldPoints == nil then
+        return nil
+    else
+        ok, pts = call(FieldPointGenerator.getFieldWorldPoints, FieldPointGenerator, field)
+    end
+    if not ok or type(pts) ~= "table" or #pts < 3 then
+        return nil
+    end
+    b = {}
+    for i, p in ipairs(pts) do
+        b[i] = { x = p.x, z = p.z }
+    end
+    B.boundaries[field] = b
+    return b
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Fonctions principales
+-- ------------------------------------------------------------------------------------------------------------
+-- bordure permise du champ `field` (contour `boundary`, lu sur le champ s'il manque) : fonction (x, z) -> bool,
+-- true si l'on peut rouler en (x, z) HORS du contour ; opts.band (défaut BAND), opts.name (journal)
+function B.make(field, boundary, opts)
+    opts = opts or {}
+    boundary = boundary or B.fieldBoundary(field)
+    local G = FPPlanGeometry
+    if boundary == nil or #boundary < 3 or G == nil then
+        trace("bordure permise : contour du champ illisible, aucune bordure (seul le champ est permis)")
+        return function()
+            return false
+        end
+    end
+    local band = opts.band or B.BAND
+    local cell = B.CELL
+    local hd = cell * 0.7072
+    local cache = {}
+    local refusals = {}
+    local name = opts.name or "champ"
+    local function refuse(kind, x, z, what)
+        if not refusals[kind] then
+            refusals[kind] = true
+            trace("bordure permise (%s) : première case refusée, %s en (%.0f, %.0f)%s", name, kind, x, z, what and (" : " .. what) or "")
+        end
+    end
+    -- case (ix, iz) : { d = distance du centre au contour, ok = sol permis (champ voisin, culture, eau, obstacle) }
+    local function cellInfo(ix, iz)
+        local key = ix * 100003 + iz
+        local c = cache[key]
+        if c ~= nil then
+            return c
+        end
+        local cx, cz = (ix + 0.5) * cell, (iz + 0.5) * cell
+        c = { d = G.distToPoly(boundary, cx, cz, true), ok = false }
+        cache[key] = c
+        if c.d - hd > band then
+            return c -- hors de la bande : rien à lire
+        end
+        -- points lus : coins et centre de la case, hors du contour (une case à cheval sur le bord est jugée côté herbe)
+        local q = cell / 2
+        local pts = {}
+        for _, o in ipairs({ { 0, 0 }, { -q, -q }, { q, -q }, { -q, q }, { q, q } }) do
+            local x, z = cx + o[1], cz + o[2]
+            if not G.inside(boundary, x, z) then
+                pts[#pts + 1] = { x, z }
+            end
+        end
+        if #pts == 0 then
+            pts[1] = { cx, cz }
+        end
+        for _, p in ipairs(pts) do
+            local f = B.fieldAt(p[1], p[2])
+            if f ~= nil and f ~= field and not (FPFieldGround ~= nil and FPFieldGround.sameGround ~= nil and FPFieldGround.sameGround(field, f)) then -- (18/11) champs du même sol : pas voisins
+                refuse("champ voisin", p[1], p[2])
+                return c
+            end
+            if B.hasCrop(p[1], p[2]) then
+                refuse("culture debout", p[1], p[2])
+                return c
+            end
+        end
+        if B.isWater(cx, cz) then
+            refuse("eau", cx, cz)
+            return c
+        end
+        local what = B.obstacleAt(cx, cz, cell / 2)
+        if what ~= nil then
+            refuse("obstacle", cx, cz, what)
+            return c
+        end
+        c.ok = true
+        return c
+    end
+    trace("bordure permise (%s) : bande de %.1f m autour de %d points de contour, sans champ voisin, culture, eau ni obstacle (cases de %.0f m)",
+        name, band, #boundary, cell)
+    return function(x, z)
+        local c = cellInfo(floor(x / cell), floor(z / cell))
+        if not c.ok then
+            return false
+        end
+        if c.d + hd <= band then
+            return true
+        end
+        return G.distToPoly(boundary, x, z, true) <= band
+    end
+end
+
+-- zone de conduite : dans le contour, ou sur la bordure permise (outside) ; fonction (x, z) -> bool
+function B.area(boundary, outside)
+    local G = FPPlanGeometry
+    return function(x, z)
+        if boundary == nil or G == nil or G.inside(boundary, x, z) then
+            return true
+        end
+        return outside ~= nil and outside(x, z) == true
+    end
+end
+
+-- remplace la bordure de l'aperçu (tout terrain hors champ accepté sans limite) : même appel, bande limitée
+if FPPlanPreview ~= nil then
+    function FPPlanPreview.makeOutside(field, boundary)
+        local num = nil
+        if ADAutonomousManager ~= nil and ADAutonomousManager.fieldNumber ~= nil and field ~= nil then
+            local ok, n = call(ADAutonomousManager.fieldNumber, field)
+            num = ok and n or nil
+        end
+        return B.make(field, boundary, { name = "champ " .. tostring(num or "?") })
+    end
+end
+
+return B

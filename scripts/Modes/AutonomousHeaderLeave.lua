@@ -30,6 +30,10 @@
 --   elle va à son champ dès que le tracteur a dégagé (AutonomousHeaderClear.lua, job.deliveredGo). Avant, le
 --   garde-fou rappelait le tracteur pour reposer la coupe et elle attendait (« Attendre l'autre machine »).
 --
+-- - (21/11, 1.1.9.9, Big X 1180 + KRONE X-Collect 900-3, champ 13 -> « Champ 27 ») L'ensileuse (ad.isChopper) n'est
+--   pas une moissonneuse : la règle ne s'applique pas à elle, elle part avec sa coupe montée (repliée par le
+--   garde-fou de pliage). Avant : « aucune remorque porte-barre pour KRONE X-Collect 900-3 », départ refusé.
+--
 -- Branché par : Modes/AutonomousHeader.lua (onStart : departCarry) ; enveloppes posées au chargement sur
 -- DriveToDestinationTask:setUp/:update et ExitFieldTask:setUp/:update. Chargé par register.lua après
 -- AutonomousHeaderNextField.lua.
@@ -93,6 +97,9 @@ end
 function ADHeaderFlow.leavesField(v, destId)
     if v == nil or v.ad == nil or not ADHeaderFlow.isCombine(v) then
         return false
+    end
+    if v.ad.isChopper == true then
+        return false -- (21/11) une ensileuse n'est pas une moissonneuse : elle part avec sa coupe
     end
     local header = ADHeaderFlow.attachedHeader(v)
     if header == nil then

@@ -204,6 +204,13 @@ function ADTrafficYieldModule:overlapCallback(transformId)
 
     self.overlapHitCount = self.overlapHitCount + 1
     self.overlapHitName = object ~= nil and object.getName ~= nil and object:getName() or getName(transformId)
+    if object == nil then
+        -- a bare shape name ("LOD0", "col") says nothing: the name of what it belongs to is added
+        local parent = getParent(transformId)
+        if parent ~= nil and parent ~= 0 and (getRootNode == nil or parent ~= getRootNode()) then
+            self.overlapHitName = string.format("%s (%s)", tostring(self.overlapHitName), tostring(getName(parent)))
+        end
+    end
     self.overlapHitVehicle = object ~= nil and object.getRootVehicle ~= nil
     return false -- blocked, no need to look further
 end

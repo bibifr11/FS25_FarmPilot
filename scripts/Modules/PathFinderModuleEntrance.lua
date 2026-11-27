@@ -124,16 +124,100 @@ function PathFinderModule.isOtherFieldCrop(x, z)
     return true
 end
 
+-- (26/11) Dernier recours de la remorque porte-barre : posée dans le champ à récolter (AutonomousHeaderYard.lua,
+-- places dans le champ). La culture DE CE CHAMP ne compte plus pour le tracteur de la remorque (entrée, puis sortie
+-- du champ) ni pour la moissonneuse qui vient prendre sa barre. Posé par l'appelant : pf.cropFree = fonction
+-- (x, z) -> bool après pf:reset() pour un trajet, ou vehicle.ad.fpCropFree = { fn = fonction } pour tous les trajets
+-- du véhicule jusqu'à ce qu'il soit ressorti du champ, ou jusqu'à untilTime (ms du jeu) ; retiré ici.
+PathFinderModule.cropFreeFn = nil
+
+function PathFinderModule.cropFreeOf(vehicle, pf)
+    if type(pf) == "table" and type(pf.cropFree) == "function" then
+        return pf.cropFree
+    end
+    local hold = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.fpCropFree or nil
+    if type(hold) ~= "table" or type(hold.fn) ~= "function" then
+        return nil
+    end
+    if (hold.untilTime ~= nil and (g_time or 0) > hold.untilTime) or (type(hold.job) == "table" and hold.job.cancelled) then
+        vehicle.ad.fpCropFree = nil -- délai passé ou travail annulé : la règle habituelle
+        return nil
+    end
+    if vehicle.components ~= nil and vehicle.components[1] ~= nil and vehicle.components[1].node ~= nil then
+        local x, _, z = getWorldTranslation(vehicle.components[1].node)
+        local ok, inside = pcall(hold.fn, x, z)
+        if ok and inside == true then
+            hold.entered = true
+        elseif hold.entered and not AutoDrive.checkIsOnField(x, 0, z) then
+            vehicle.ad.fpCropFree = nil -- ressorti du champ : la règle habituelle
+            return nil
+        end
+    end
+    return hold.fn
+end
+
+local function isCropFree(x, z)
+    local fn = PathFinderModule.cropFreeFn
+    if fn == nil then
+        return false
+    end
+    local ok, free = pcall(fn, x, z)
+    return ok and free == true
+end
+
+-- (27/11, essai 19:56, réglages stricts) la culture d'un champ voisin n'est ignorée que parce que le trajet n'y va
+-- jamais ; mais le champ du départ et celui de l'arrivée sont permis au trajet (PathFinderModuleField.lua,
+-- allowedAreas) : la benne sortie sur le champ 89 a roulé dans sa luzerne. Leur culture compte donc aussi.
+PathFinderModule.tripAreasPrinted = setmetatable({}, { __mode = "k" })
+function PathFinderModule.withTripAreas(vehicle, pf, areas)
+    if areas == nil or type(pf) ~= "table" then
+        return areas
+    end
+    local added = 0
+    for _, p in ipairs({ pf.start, pf.target }) do
+        if type(p) == "table" and p.x ~= nil and p.z ~= nil and AutoDrive.checkIsOnField(p.x, 0, p.z) then
+            local inside = false
+            for area, _ in pairs(areas) do
+                if PathFinderModule.isInFieldArea(area, p.x, p.z) then
+                    inside = true
+                    break
+                end
+            end
+            if not inside then
+                local area = PathFinderModule.getConnectedFieldArea(p.x, p.z)
+                if area ~= nil and not areas[area] then
+                    local copy = {}
+                    for a, v in pairs(areas) do
+                        copy[a] = v
+                    end
+                    copy[area] = true
+                    areas = copy
+                    added = added + 1
+                end
+            end
+        end
+    end
+    if added > 0 and PathFinderModule.tripAreasPrinted[vehicle] ~= added then
+        PathFinderModule.tripAreasPrinted[vehicle] = added
+        local name = vehicle ~= nil and vehicle.getName ~= nil and vehicle:getName() or "?"
+        print(string.format("[AD-Entree] %s: depart ou arrivee sur un autre champ que celui de la moissonneuse : sa culture compte aussi (%d champ(s))", tostring(name), added))
+    end
+    return areas
+end
+
 -- appelle fn avec les carrés du véhicule posés, les retire ensuite (même en cas d'erreur, l'erreur est relancée)
 function PathFinderModule.withEntranceSquares(vehicle, fn, ...)
     local saved = PathFinderModule.entranceSquares
     local savedAreas = PathFinderModule.cropOwnAreas
     local savedIsolated = PathFinderModule.ignoreIsolatedCrop
+    local savedFree = PathFinderModule.cropFreeFn
+    PathFinderModule.cropFreeFn = PathFinderModule.cropFreeOf(vehicle, (select(1, ...)))
     PathFinderModule.entranceSquares = PathFinderModule.getEntranceSquares(vehicle)
     local first = select(1, ...)
     if PathFinderModule.entranceSquares ~= nil then
         local combine = type(first) == "table" and first.pipeCombine or nil
-        PathFinderModule.cropOwnAreas = PathFinderModule.getCropOwnAreas(vehicle, PathFinderModule.entranceSquares, combine)
+        PathFinderModule.cropOwnAreas = PathFinderModule.withTripAreas(vehicle, first,
+            PathFinderModule.getCropOwnAreas(vehicle, PathFinderModule.entranceSquares, combine))
         PathFinderModule.ignoreIsolatedCrop = true
     elseif type(first) == "table" and first.cropCombine ~= nil then
         -- (15/11) tracteur de la remorque porte-barre qui entre dans le champ jusqu'à la moissonneuse : mêmes règles
@@ -147,6 +231,7 @@ function PathFinderModule.withEntranceSquares(vehicle, fn, ...)
     PathFinderModule.entranceSquares = saved
     PathFinderModule.cropOwnAreas = savedAreas
     PathFinderModule.ignoreIsolatedCrop = savedIsolated
+    PathFinderModule.cropFreeFn = savedFree
     if not results[1] then
         error(results[2], 0)
     end
@@ -165,6 +250,9 @@ PathFinderModule.getMapCropAt = function(x, z)
     if crop ~= 0 and PathFinderModule.cropOwnAreas ~= nil and PathFinderModule.isOtherFieldCrop(x, z) then
         return 0
     end
+    if crop ~= 0 and isCropFree(x, z) then
+        return 0 -- (26/11) remorque porte-barre posée dans le champ à récolter
+    end
     return crop
 end
 
@@ -178,6 +266,9 @@ if ADFieldPark ~= nil and ADFieldPark.hasGrowingCrop ~= nil then
             return false
         end
         local crop, fruit = hasGrowingCrop(x, z)
+        if crop and isCropFree(x, z) then
+            return false -- (26/11) remorque porte-barre posée dans le champ à récolter
+        end
         -- (15/11) îlots oubliés ignorés (remorque porte-barre en fin de champ, AutonomousHeaderCollect.lua)
         if crop and PathFinderModule.cropIgnoreIslands and PathFinderModule.isIsolatedCrop ~= nil and PathFinderModule.isIsolatedCrop(x, z) then
             return false

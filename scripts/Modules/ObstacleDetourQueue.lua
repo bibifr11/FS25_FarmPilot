@@ -65,6 +65,10 @@ local function directionOf(object)
     if object == nil or object.components == nil or object.components[1] == nil or object.components[1].node == nil then
         return nil, nil
     end
+    -- véhicule vendu/retiré pendant le trajet : nœud supprimé, pas de direction (sinon erreur du jeu)
+    if entityExists ~= nil and not entityExists(object.components[1].node) then
+        return nil, nil
+    end
     local dx, _, dz = localDirectionToWorld(object.components[1].node, 0, 0, 1)
     local length = MathUtil.vector2Length(dx or 0, dz or 0)
     if length < 0.0001 then

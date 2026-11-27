@@ -36,11 +36,14 @@ function PathFinderModule:getFieldExitWayPoint(destinationId)
     end
     local function leadsToDestination(wayPointId)
         local wayPoint = wayPointId ~= nil and ADGraphManager:getWayPointById(wayPointId) or nil
-        if wayPoint == nil or wayPointId == destinationId then
+        if wayPoint == nil then
             return nil
         end
         local distance = MathUtil.vector2Length(wayPoint.x - x, wayPoint.z - z)
         if distance > PathFinderModule.FIELD_EXIT_MAX_DISTANCE then
+            return nil
+        end
+        if wayPointId == destinationId then
             return nil
         end
         local route = ADGraphManager:pathFromTo(wayPointId, destinationId, nil, self.vehicle)
@@ -54,6 +57,23 @@ function PathFinderModule:getFieldExitWayPoint(destinationId)
         local fieldWayPointId = stateModule:getFirstWayPoint()
         if leadsToDestination(fieldWayPointId) ~= nil then
             return fieldWayPointId
+        end
+        -- (27/11, benne sortie sur le champ 89 à côté de la moissonneuse, trajet vers « Champ 80 ») la destination est
+        -- le point du champ lui-même : il était écarté et la benne partait par « Champ 103 », 190 m à travers les
+        -- champs voisins, puis revenait par la route. Sortie par le point du réseau juste avant lui (dernier bout de
+        -- route vers le point du champ), le plus près du véhicule
+        if fieldWayPointId ~= nil and fieldWayPointId == destinationId then
+            local target = ADGraphManager:getWayPointById(destinationId)
+            local best, bestDistance = nil, math.huge
+            for _, inId in pairs(target ~= nil and target.incoming or {}) do
+                local distance = leadsToDestination(inId)
+                if distance ~= nil and distance < bestDistance then
+                    best, bestDistance = inId, distance
+                end
+            end
+            if best ~= nil then
+                return best
+            end
         end
     end
     -- closest destinations first, the route search only runs until one leads to the target
@@ -354,6 +374,10 @@ function PathFinderModule:isFieldPositionAllowed(x, z, isOnField)
         -- forage harvester, full unloader parking aside: the grass beside the field is allowed (obstacles checked)
         return true
     end
+    -- (24/11) appelée aussi avec une simple table de règles (FieldParkModulePath.lua, chemin vers une place) : pas de méthode sur self
+    if not isOnField and PathFinderModule.isOffOwnFieldBorder(self, x, z) then
+        return false -- (22/11) benne vers la moissonneuse : jamais au-delà de 3 m du champ de la moissonneuse (haie)
+    end
     if not isOnField then
         -- (15/11) strict = partout sauf sur un autre champ : l'herbe, les chemins de terre et les bas-côtés autour du
         -- champ restent permis sur tout le trajet (les obstacles sont contrôlés comme ailleurs). Plus de cercle de
@@ -364,6 +388,14 @@ function PathFinderModule:isFieldPositionAllowed(x, z, isOnField)
     -- stands are never refused for another field
     if self.startX ~= nil and MathUtil.vector2Length(x - self.startX, z - self.startZ) < PathFinderModule.OFF_FIELD_NEAR_ENDS then
         return true
+    end
+    -- (22/11) numéro de champ du jeu : un sol d'un autre numéro que celui de la moissonneuse (benne) ou du départ et
+    -- de l'arrivée est toujours refusé, même si les sols se touchent
+    if self.allowedFieldIds ~= nil and next(self.allowedFieldIds) ~= nil and ADUnloaderOtherField ~= nil then
+        local id = ADUnloaderOtherField.fieldIdAt(x, z)
+        if id ~= nil and not self.allowedFieldIds[id] then
+            return false
+        end
     end
     if self.allowedAreas ~= nil and next(self.allowedAreas) ~= nil then
         local capped = false
@@ -387,6 +419,38 @@ function PathFinderModule:isFieldPositionAllowed(x, z, isOnField)
     return self.allowedFarmlands ~= nil and self.allowedFarmlands[g_farmlandManager:getFarmlandIdAtWorldPosition(x, z)] == true
 end
 
+-- (22/11) champ 56 : en allant à la moissonneuse, la benne est sortie dans la haie et s'y est coincée. Trajet vers la
+-- moissonneuse (goingToPipe / goingToCombine), champ de la moissonneuse connu par son numéro : un point hors du sol de
+-- champ n'est permis qu'à BORDER_GRASS m au plus de ce champ (comme la place sous la goulotte), sauf près du départ.
+-- (23/11, champ 27) 3 -> 6 m : la bande d'herbe entre la haie et le maïs était coupée à 3 m, plus assez large pour le
+-- train ; 6 m comme la bordure permise du plan (FieldPlanBorder.lua), les obstacles restent contrôlés
+PathFinderModule.OWN_FIELD_BORDER_GRASS = 6 -- m
+PathFinderModule.OWN_FIELD_NEAR_START = 30 -- m autour du départ : règle levée (virages d'entrée, train de 20 m)
+function PathFinderModule:isOffOwnFieldBorder(x, z)
+    if not (self.goingToPipe or self.goingToCombine) or self.combineFieldId == nil or ADUnloaderOtherField == nil then
+        return false
+    end
+    -- (22/11 16h57, champ 27) benne partie de l'herbe de l'entrée : la règle bloquait ses virages pour entrer dans le
+    -- champ (« pas de trajet »). Elle ne vaut que pour une benne qui part du champ (poursuite, haie du champ 56)
+    if self.startIsOnField ~= true then
+        return false
+    end
+    -- (22/11 16h57) tracteur au bord, remorque encore sur l'herbe de l'entrée : 30 m autour du départ toujours permis
+    if self.startX ~= nil and MathUtil.vector2Length(x - self.startX, z - self.startZ) < PathFinderModule.OWN_FIELD_NEAR_START then
+        return false
+    end
+    for d = 1, PathFinderModule.OWN_FIELD_BORDER_GRASS do
+        for k = 0, 7 do
+            local a = k * math.pi / 4
+            local px, pz = x + math.cos(a) * d, z + math.sin(a) * d
+            if AutoDrive.checkIsOnField(px, 0, pz) and ADUnloaderOtherField.fieldIdAt(px, pz) == self.combineFieldId then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- side of the train along the field border (strict): the grass beside the field is allowed, only the ground of another field is refused,
 -- the centre line of the route is checked by isFieldPositionAllowed. Returns allowed, onOtherField
 function PathFinderModule:isTrainSideAllowed(x, z)
@@ -398,7 +462,7 @@ function PathFinderModule:isTrainSideAllowed(x, z)
         return false, false -- (16/11) sortie de la benne : pas de côté du train sur l'herbe en tournant
     end
     if self.strictField and not isOnField then
-        return true, false
+        return not self:isOffOwnFieldBorder(x, z), false -- (22/11) benne vers la moissonneuse : 3 m d'herbe au plus
     end
     return self:isFieldPositionAllowed(x, z, isOnField), isOnField
 end
@@ -410,6 +474,7 @@ end
 function PathFinderModule:setupStrictChecks(vehicleWorldX, vehicleWorldZ, targetX, targetZ)
     -- strict settings are never dropped by the fallback modes, whatever the trip
     self.strictField = AutoDrive.getSetting("restrictToField", self.vehicle) == "strict"
+    self.combineFieldId = nil -- (22/11) posé plus bas en strict, benne de moissonneuse
     self.strictFruit = self.avoidFruitSetting == "strict"
     if self.allowCrop then
         -- crop avoided first, crossed only by the fallback (the caller lifts noFallback)
@@ -428,6 +493,31 @@ function PathFinderModule:setupStrictChecks(vehicleWorldX, vehicleWorldZ, target
                     self.allowedFields[field] = true
                 end
                 self.allowedFarmlands[g_farmlandManager:getFarmlandIdAtWorldPosition(pos.x, pos.z)] = true
+            end
+        end
+        -- (22/11) numéros de champ du jeu permis : benne de moissonneuse = le champ de la moissonneuse seul ;
+        -- sinon ceux du départ et de l'arrivée
+        self.allowedFieldIds = {}
+        if ADUnloaderOtherField ~= nil and ADUnloaderOtherField.fieldIdAt ~= nil then
+            local mode = self.vehicle ~= nil and self.vehicle.ad ~= nil and self.vehicle.ad.modes ~= nil and self.vehicle.ad.modes[AutoDrive.MODE_UNLOAD] or nil
+            local combine = mode ~= nil and self.vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD and mode.combine or nil
+            local cid = nil
+            if combine ~= nil and combine.components ~= nil then
+                local cx, _, cz = getWorldTranslation(combine.components[1].node)
+                cid = ADUnloaderOtherField.fieldIdAt(cx, cz)
+            end
+            self.combineFieldId = cid
+            if cid ~= nil then
+                self.allowedFieldIds[cid] = true
+            else
+                for _, pos in ipairs({{x = vehicleWorldX, z = vehicleWorldZ, onField = self.startIsOnField}, {x = targetX, z = targetZ, onField = self.endIsOnField}}) do
+                    if pos.onField then
+                        local id = ADUnloaderOtherField.fieldIdAt(pos.x, pos.z)
+                        if id ~= nil then
+                            self.allowedFieldIds[id] = true
+                        end
+                    end
+                end
             end
         end
         -- the field ground actually connected to the start and to the target, outlines and farmlands do not always match the worked field
@@ -459,7 +549,7 @@ end
 -- accroche de smoothResultingPPPath_Refined (restrictToField) : true = le raccourci sort du champ
 function PathFinderModule:isShortcutOffField(node, vectorX, vectorZ, leftAngle)
     local hasCollision = false
-    local halfWidth = (self.trainHalfWidth or 3) - PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN
+    local halfWidth = (self.trainHalfWidth or 3) - self:getTrainMargin()
     local sideX, sideZ = math.cos(leftAngle) * halfWidth, -math.sin(leftAngle) * halfWidth
     for _, t in ipairs({0, 0.5, 1}) do
         local px, pz = node.x + vectorX * t, node.z + vectorZ * t

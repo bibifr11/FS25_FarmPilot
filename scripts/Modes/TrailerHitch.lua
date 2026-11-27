@@ -271,7 +271,7 @@ function ADTrailerHitch.beforeStart(mode, user)
     if ADTrailerHitch.isDriveMode(vehicle) and not ADTrailerHitch.driveFetchAllowed(vehicle, user) then
         return false
     end
-    if ADLoadPoint ~= nil and ADLoadPoint.beforeStart(mode, user) then return true end -- remorque adaptée aux produits choisis, voir HudLoadPoint.lua
+    if ADLoadPoint ~= nil and not (ADDeliverJobs ~= nil and ADDeliverJobs.isOn(vehicle)) and ADLoadPoint.beforeStart(mode, user) then return true end -- remorque adaptée aux produits choisis, voir HudLoadPoint.lua
     local ok, trailer, err, wanted = FarmPilotCall(ADTrailerHitch.trailerToFetch, vehicle)
     if not ok then
         ADTrailerHitch.log("ERREUR remorque à atteler : %s", tostring(trailer))
@@ -392,7 +392,22 @@ function ADTrailerHitch.monitor(mode, dt)
     end
     local ok, ready, distance, reachable = FarmPilotCall(ADFetchToolTask.readyFor, mode.vehicle, h.trailer)
     if not ok or distance == nil then
+        -- (27/11) trace : points d'attelage introuvables, la route va jusqu'au bout sans passer à l'attelage
+        if not h.noJointLogged then
+            h.noJointLogged = true
+            ADTrailerHitch.log("%s : points d'attelage tracteur / « %s » introuvables (%s), pas de passage à l'attelage avant la fin de la route",
+                nameOf(mode.vehicle), ADTrailerHitch.label(h.trailer), ok and "aucun attelage arrière libre du même type" or tostring(ready))
+        end
         return
+    end
+    -- (27/11) trace : à moins de 15 m, une ligne par tranche de 5 m (pourquoi pas encore d'attelage)
+    if distance <= 15 then
+        local band = math.floor(distance / 5)
+        if h.nearBand ~= band then
+            h.nearBand = band
+            ADTrailerHitch.log("%s : route vers « %s », points d'attelage à %.1f m, dans l'axe %s, à portée %s, %.1f km/h",
+                nameOf(mode.vehicle), ADTrailerHitch.label(h.trailer), distance, tostring(ready), tostring(reachable), math.abs(mode.vehicle.lastSpeedReal or 0) * 3600)
+        end
     end
     if ready and distance <= AutonomousMode.FETCH_HANDOVER then
         ADTrailerHitch.log("%s : devant la remorque par le réseau (%.1f m), marche arrière", nameOf(mode.vehicle), distance)
@@ -478,6 +493,7 @@ function ADTrailerHitch.handleFinishedTask(mode)
             vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))
             return true
         end
+        ADTrailerHitch.log("%s : fin de la route vers « %s », attelage", nameOf(vehicle), ADTrailerHitch.label(h.trailer))
         ADTrailerHitch.startAttach(mode)
         return true
     end

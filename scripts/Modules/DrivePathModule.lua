@@ -3,6 +3,8 @@ ADDrivePathModule = {}
 ADDrivePathModule.LOOKAHEADDISTANCE = 20
 ADDrivePathModule.MAXLOOKAHEADPOINTS = 20
 ADDrivePathModule.MAX_SPEED_DEVIATION = 6
+ADDrivePathModule.END_RAMP = 35          -- m (27/11) : chemin calculé, freinage de fin de route dès cette distance
+ADDrivePathModule.END_RAMP_SLOPE = 0.4   -- km/h par mètre au-delà de 8 m (30 m : 16,8 km/h ; 15 m : 10,8 km/h)
 ADDrivePathModule.MAX_STEERING_ANGLE = 30
 ADDrivePathModule.PAUSE_TIMEOUT = 3000
 
@@ -305,63 +307,82 @@ function ADDrivePathModule:followWaypoints(dt)
     end
     if perfFrame then
         self.speedLimit = self.vehicle.ad.stateModule:getSpeedLimit()
+        self.fpSpeedWhy = "réglage de vitesse"
         if AutoDrive.checkIsOnField(x, y, z) then
             self.speedLimit = self.vehicle.ad.stateModule:getFieldSpeedLimit() --math.min(self.vehicle.ad.stateModule:getFieldSpeedLimit(), self.speedLimit)
+            self.fpSpeedWhy = "vitesse au champ"
         end
         if self.wayPoints[self:getCurrentWayPointIndex() - 1] ~= nil and self:getNextWayPoint() ~= nil then
             local highestAngle = self:getHighestApproachingAngle()
 
             if self:isOnRoadNetwork() then
                 -- (10/11) angle serré : limite selon la distance à l'angle (elle sautait quand le tracteur ralentissait)
+                local before = self.speedLimit
                 maxSpeedDiff = self:applyAngleSpeedLimit(maxSpeedDiff) -- voir DrivePathModuleCurveSpeed.lua
+                self:fpSpeedWhyIf(before, "angle serré devant")
+                before = self.speedLimit
                 -- (07/11) vitesse proportionnelle au virage : selon le rayon réel du virage
                 maxSpeedDiff = self:applyCurveSpeedLimit(maxSpeedDiff) -- voir DrivePathModuleCurveSpeed.lua
+                self:fpSpeedWhyIf(before, "rayon du virage")
             else
                 -- Let's increase the cornering speed for paths generated with the pathfinder module. There are many 45° angles in there that slow the process down otherwise.
-                self.speedLimit = math.min(self.speedLimit, math.max(12, self:getMaxSpeedForAngle(highestAngle) * 2))
+                self:fpCap(math.max(12, self:getMaxSpeedForAngle(highestAngle) * 2), "angle du chemin calculé")
             end
         end
 
         self.distanceToTarget = self:getDistanceToLastWaypoint(40)
+        -- (27/11, benne vers la buse d'une moissonneuse arrêtée) chemin calculé hors du réseau : le freinage de fin de
+        -- route ne commençait qu'à 8 m ; arrivée à 18,8 km/h pour une limite de 8 avec 18 t derrière. Freinage progressif
+        -- dès END_RAMP m : 8 km/h + END_RAMP_SLOPE km/h par mètre au-delà de 8 m
+        if not self:isOnRoadNetwork() and self.distanceToTarget < ADDrivePathModule.END_RAMP and self.distanceToTarget >= self.distanceToLookAhead then
+            local currentTask = self.vehicle.ad.taskModule:getActiveTask()
+            if currentTask == nil or currentTask.taskType ~= "CatchCombinePipeTask" then
+                self:fpCap(8 + (self.distanceToTarget - self.distanceToLookAhead) * ADDrivePathModule.END_RAMP_SLOPE, "fin de la route (chemin calculé)")
+            end
+        end
         if self.distanceToTarget < self.distanceToLookAhead then
             local currentTask = self.vehicle.ad.taskModule:getActiveTask()
             local isCatchingCombine = currentTask.taskType ~= nil and self.vehicle.ad.taskModule:getActiveTask().taskType == "CatchCombinePipeTask"
             if not isCatchingCombine then
                 local min_speed = math.min(8, 2 + self.distanceToTarget)
                 local max_speed = math.max(8, 2 + self.distanceToTarget)
+                local before = self.speedLimit
                 self.speedLimit = math.clamp(self.speedLimit, min_speed, max_speed)
+                self:fpSpeedWhyIf(before, "fin de la route")
             end
         end
 
         if self:isOnRoadNetwork() then
-            self.speedLimit = math.min(self.speedLimit, self:getSpeedLimitBySteeringAngle())
+            self:fpCap(self:getSpeedLimitBySteeringAngle(), "braquage")
         else
             -- Let's increase the cornering speed for paths generated with the pathfinder module. There are many 45° angles in there that slow the process down otherwise.
-            self.speedLimit = math.min(self.speedLimit, self:getSpeedLimitBySteeringAngle() * 1.5)
+            self:fpCap(self:getSpeedLimitBySteeringAngle() * 1.5, "braquage (chemin calculé)")
         end
 
         -- portion Intersection devant : on ralentit pour regarder / s'arrêter avant
-        self.speedLimit = math.min(self.speedLimit, ADIntersectionModule.getSpeedLimit(self.vehicle))
+        self:fpCap(ADIntersectionModule.getSpeedLimit(self.vehicle), "intersection devant")
         -- chemin de terre : vitesse maxi du chemin, dès 30 m avant d'y entrer (DirtRoadManager.lua)
-        if ADDirtRoads ~= nil then self.speedLimit = math.min(self.speedLimit, ADDirtRoads.getSpeedLimit(self)) end
+        if ADDirtRoads ~= nil then self:fpCap(ADDirtRoads.getSpeedLimit(self), "chemin de terre") end
         -- route secondaire : vitesse maxi des secondaires, dès 30 m avant d'y entrer (RoadSpeedManager.lua)
-        if ADRoadSpeeds ~= nil then self.speedLimit = math.min(self.speedLimit, ADRoadSpeeds.getSpeedLimit(self)) end
+        if ADRoadSpeeds ~= nil then self:fpCap(ADRoadSpeeds.getSpeedLimit(self), "type de route") end
+        -- sol (et taille des roues) : au choix « Selon le sol », dès 30 m avant (GroundSpeedManager.lua)
+        if ADGroundSpeeds ~= nil then self:fpCap(ADGroundSpeeds.getSpeedLimit(self, x, y, z), "sol") end
         -- portail fermé devant : ralentir, s'arrêter tant qu'il n'est pas ouvert (GateManager.lua)
-        if ADGates ~= nil then self.speedLimit = math.min(self.speedLimit, ADGates.getSpeedLimit(self)) end
+        if ADGates ~= nil then self:fpCap(ADGates.getSpeedLimit(self), "portail devant") end
 
         if self.vehicle.ad.trailerModule:isUnloadingToBunkerSilo() then
             -- drive through bunker silo
-            self.speedLimit = math.min(self.vehicle.ad.trailerModule:getBunkerSiloSpeed(), self.speedLimit)
+            self:fpCap(self.vehicle.ad.trailerModule:getBunkerSiloSpeed(), "traversée du silo couloir")
             maxSpeedDiff = 1
         else
             if self.distanceToTarget < (ADTriggerManager.getMaxBunkerSiloLength() + AutoDrive.getMaxTriggerDistance(self.vehicle)) and AutoDrive.isVehicleInBunkerSiloArea(self.vehicle) then
                 -- vehicle enters drive through bunker silo
-                self.speedLimit = math.min(12, self.speedLimit)
+                self:fpCap(12, "entrée du silo couloir")
                 maxSpeedDiff = 3
             else
                 local isInRangeToLoadUnloadTarget = AutoDrive.isInRangeToLoadUnloadTarget(self.vehicle) and self.distanceToTarget <= AutoDrive.getMaxTriggerDistance(self.vehicle)
                 if isInRangeToLoadUnloadTarget == true then
-                    self.speedLimit = math.min(5, self.speedLimit)
+                    self:fpCap(5, "près du point de chargement / déchargement")
                 end
             end
         end
@@ -370,7 +391,14 @@ function ADDrivePathModule:followWaypoints(dt)
         self.heldSpeedLimitPath = self.wayPoints
     end
 
+    local beforeModules = self.speedLimit
     self:applyDrivingModulesSpeedLimit(dt) -- FarmPilot : approche d'un obstacle, écart, voir DrivePathModuleObstacles.lua
+    if self.speedLimit < beforeModules - 0.01 then
+        self.fpSpeedWhyNow = "obstacle, croisement ou écart (modules de conduite)"
+    else
+        self.fpSpeedWhyNow = self.fpSpeedWhy
+    end
+    self:fpTraceSlow()
 
     local maxAngle = 60
     if self.vehicle.maxRotation then
@@ -455,6 +483,7 @@ function ADDrivePathModule:reachedTarget()
         AutoDrive.debugPrint(self.vehicle, AutoDrive.DC_PATHINFO, "ADDrivePathModule:reachedTarget")
     end
     if ADGraphManager.noteArrival ~= nil then FarmPilotCall(ADGraphManager.noteArrival, self.vehicle, self:getLastWayPointId()) end -- FarmPilot (15/11) : point d'arrivée, départ de la route suivante, voir GraphManagerStart.lua
+    if FPPlanDirection ~= nil and FPPlanDirection.noteRoute ~= nil then FarmPilotCall(FPPlanDirection.noteRoute, self.vehicle, self.wayPoints) end -- FarmPilot (18/11) : route suivie jusqu'au champ, sens des tours AUTO, voir FieldPlanDirection.lua
     if self:getIsReversing() then
         -- while driving reverse the lastUsedWayPoint might be far away or not feasable to continue, so do not use it
         self.lastUsedWayPoint = nil
@@ -900,4 +929,45 @@ function ADDrivePathModule:checkForReverseSection()
         , tostring(isReverse), tostring(isLastForwardSection), tostring(isLastReverseSection))
     end
     return isReverse, isLastForwardSection, isLastReverseSection
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Trace « qui freine » (versions privées) : sous SLOW_KMH en marche avant, la limite qui a gagné, une ligne par
+-- changement de cause (et au plus toutes les SLOW_EVERY ms)
+-- ------------------------------------------------------------------------------------------------------------
+ADDrivePathModule.SLOW_KMH = 10
+ADDrivePathModule.SLOW_EVERY = 5000
+
+function ADDrivePathModule:fpCap(limit, why)
+    if type(limit) == "number" and limit < self.speedLimit - 0.01 then
+        self.speedLimit = limit
+        self.fpSpeedWhy = why
+    end
+end
+
+function ADDrivePathModule:fpSpeedWhyIf(before, why)
+    if type(before) == "number" and self.speedLimit < before - 0.01 then
+        self.fpSpeedWhy = why
+    end
+end
+
+function ADDrivePathModule:fpTraceSlow()
+    local v = self.vehicle
+    if type(self.speedLimit) ~= "number" or self.speedLimit >= ADDrivePathModule.SLOW_KMH or v.lastSpeedReal == nil then
+        self.fpSlowLast = nil
+        return
+    end
+    local why = tostring(self.fpSpeedWhyNow or "?")
+    local now = g_time or 0
+    if self.fpSlowLast == why and (self.fpSlowAt or 0) + ADDrivePathModule.SLOW_EVERY > now then
+        return
+    end
+    if self.fpSlowLast == why then
+        return -- même cause : une seule ligne
+    end
+    self.fpSlowLast, self.fpSlowAt = why, now
+    local task = v.ad.taskModule ~= nil and v.ad.taskModule:getActiveTask() or nil
+    print(string.format("[AD-Vitesse] %s : limite %.1f km/h (roule à %.1f km/h) : %s, point %s/%s, tâche %s",
+        tostring(v.ad.stateModule:getName()), self.speedLimit, v.lastSpeedReal * 3600, why,
+        tostring(self:getCurrentWayPointIndex()), tostring(#(self.wayPoints or {})), tostring(task ~= nil and task.taskType or "?")))
 end

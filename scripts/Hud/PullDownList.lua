@@ -98,17 +98,30 @@ end
 -- FarmPilot mode Autonome : la 2e liste (destination de déchargement des autres modes) devient « Champ suivant »
 function ADPullDownList:isFpNextField(vehicle)
     return self.type == ADPullDownList.TYPE_UNLOAD and vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil
-        and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS and vehicle.ad.stateModule.getFpNextField ~= nil
+        and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS and vehicle.ad.stateModule.getFpNextField ~= nil
 end
 
 -- FarmPilot mode Autonome : la 3e liste (types de produit des autres modes) devient « Outil » à aller atteler
+-- Chargement et livraison : ligne du produit devenue « Attente » (voir DeliverJobs.lua)
+function ADPullDownList:fpDeliverRow(vehicle)
+    return self.type == ADPullDownList.TYPE_FILLTYPE and not self.fpTrailer and not self.fpNext and not self.fpFront and not self.fpHeader and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn(vehicle)
+end
+
+-- modes avec benne : ligne « Outil avant » réduite à « aucun / Masse auto », voir Modes/MassAutoModes.lua
+function ADPullDownList:fpModesFront(vehicle)
+    return self.fpFront == true and not self.fpNext and not self.fpHeader and ADMassAutoModes ~= nil and ADMassAutoModes.rowOn(vehicle)
+end
+
 function ADPullDownList:isFpTool(vehicle)
     if self.fpTrailer then
         -- (09/11) ligne « Remorque » des modes avec benne : même liste, remorques dételées, voir TrailerHitch.lua
         return ADTrailerHitch ~= nil and ADTrailerHitch.isTrailerMode(vehicle)
     end
+    if self:fpModesFront(vehicle) then
+        return true
+    end
     return self.type == ADPullDownList.TYPE_FILLTYPE and vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil
-        and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS and vehicle.ad.stateModule.getFpTool ~= nil
+        and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS and vehicle.ad.stateModule.getFpTool ~= nil
 end
 
 -- (07/11) 4e ligne « Outil suivant » (fpNext, mode Autonome seulement) : même liste, pour le champ suivant
@@ -117,6 +130,9 @@ function ADPullDownList:fpGetTool(vehicle)
         return vehicle.ad.stateModule.getFpTrailer ~= nil and vehicle.ad.stateModule:getFpTrailer() or nil
     end
     if self.fpFront then
+        if self:fpModesFront(vehicle) then
+            return nil -- modes avec benne : pas d'outil avant à aller atteler, seulement « Masse auto »
+        end
         -- (10/11) lignes « Outil avant » / « Outil avant suivant », voir AutonomousManagerFront.lua
         if vehicle.ad.stateModule.getFpFrontTool == nil then
             return nil
@@ -148,6 +164,8 @@ function ADPullDownList:createSelection_FpTool(vehicle)
     if self.fpTrailer then
         ok, list = FarmPilotCall(ADTrailerHitch.fetchableTrailers, vehicle)
         if ok and ADLoadPoint ~= nil then local okF, fit = FarmPilotCall(ADLoadPoint.trailerOptions, vehicle); if okF and fit ~= nil then list = fit end end -- remorques adaptées seulement, voir HudLoadPoint.lua
+    elseif self:fpModesFront(vehicle) then
+        ok, list = true, {}
     elseif self.fpFront then
         ok, list = FarmPilotCall(ADAutonomousManager.fetchableFrontTools, vehicle)
     else
@@ -190,7 +208,7 @@ function ADPullDownList:onDraw(vehicle, uiScale)
     if (self.fpNext or self.fpFront) and not self:isFpTool(vehicle) then
         return
     end
-    if not (self.type ~= ADPullDownList.TYPE_FILLTYPE or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or self:isFpTool(vehicle)) then
+    if not (self.type ~= ADPullDownList.TYPE_FILLTYPE or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or self:isFpTool(vehicle)) then
         -- do not show fruit pulldownlist in modes where it makes no sense
         return
     end
@@ -488,7 +506,7 @@ end
 function ADPullDownList:updateVisibility(vehicle)
     local newVisibility = self.isVisible
     if self.type == ADPullDownList.TYPE_UNLOAD then
-        if (vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD) then
+        if (vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD) then
             newVisibility = true
         elseif self:isFpNextField(vehicle) then
             newVisibility = true
@@ -497,7 +515,7 @@ function ADPullDownList:updateVisibility(vehicle)
         end
     end
     if self.type == ADPullDownList.TYPE_TARGET then
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_BGA then
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_BGA then
             newVisibility = false
         else
             newVisibility = true
@@ -665,7 +683,8 @@ function ADPullDownList:getNewState_Target(vehicle)
         else
             self.text = ""
         end
-        if ADStateModule ~= nil and ADStateModule.fieldLineText ~= nil then self.text = ADStateModule.fieldLineText(vehicle) or self.text end -- (14/11) garé après son dernier champ : « Champ : aucun », voir StateModuleFieldClear.lua
+        if ADStateModule ~= nil and ADStateModule.fieldLineText ~= nil then self.text = ADStateModule.fieldLineText(vehicle) or self.text end
+        if ADDeliverJobs ~= nil and ADDeliverJobs.hudRowText ~= nil then self.text = ADDeliverJobs.hudRowText(vehicle, "load") or self.text end -- Chargement et livraison : « Charger : … », voir DeliverJobs.lua -- (14/11) garé après son dernier champ : « Champ : aucun », voir StateModuleFieldClear.lua
     end
     return newState, newSelection
 end
@@ -687,6 +706,7 @@ function ADPullDownList:getNewState_Unload(vehicle)
         else
             self.text = ""
         end
+        if ADDeliverJobs ~= nil and ADDeliverJobs.hudRowText ~= nil then self.text = ADDeliverJobs.hudRowText(vehicle, "deliver") or self.text end -- Chargement et livraison : « Livrer : … », voir DeliverJobs.lua
     end
     return newState, newSelection
 end
@@ -694,6 +714,10 @@ end
 function ADPullDownList:getNewState_FillType(vehicle)
     local newState = self.state
     local newSelection = self.selected
+    if self:fpDeliverRow(vehicle) then -- Chargement et livraison : « Attente : … », voir DeliverJobs.lua
+        if self.state == ADPullDownList.STATE_COLLAPSED then self.text = ADDeliverJobs.hudRowText(vehicle, "wait") or self.text end
+        return newState, newSelection
+    end
     if self:isFpTool(vehicle) then
         if self.state == ADPullDownList.STATE_COLLAPSED and self.fpTrailer then
             local trailer = self:fpGetTool(vehicle)
@@ -758,7 +782,8 @@ function ADPullDownList:act(vehicle, posX, posY, isDown, isUp, button)
     if (self.fpNext or self.fpFront) and not self:isFpTool(vehicle) then
         return false
     end
-    if (self.type ~= ADPullDownList.TYPE_FILLTYPE or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or self:isFpTool(vehicle)) and (self.type ~= ADPullDownList.TYPE_UNLOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD or self:isFpNextField(vehicle)) then
+    if self:fpDeliverRow(vehicle) or (self.type ~= ADPullDownList.TYPE_FILLTYPE and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn(vehicle)) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end -- Chargement et livraison : clic = fenêtre « Charger et livrer », voir DeliverJobs.lua
+    if (self.type ~= ADPullDownList.TYPE_FILLTYPE or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or self:isFpTool(vehicle)) and (self.type ~= ADPullDownList.TYPE_UNLOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD or self:isFpNextField(vehicle)) then
         local hitElement, hitIndex, hitIcon = self:getElementAt(vehicle, posX, posY)
         if button == 1 and isUp then
             -- left mouse button
@@ -892,7 +917,7 @@ function ADPullDownList:expand(vehicle)
         self:createSelection_FpTool(vehicle)
     elseif self.type == ADPullDownList.TYPE_FILLTYPE then
         self:restoreFillTypeOptions()
-        if ADLoadPoint ~= nil and vehicle ~= nil and ADLoadPoint.MODES[vehicle.ad.stateModule:getMode()] then self:createSelection_FillType(); self:sortFillTypes() end -- produits du point de chargement, voir HudLoadPoint.lua
+        if ADLoadPoint ~= nil and vehicle ~= nil and ADLoadPoint.MODES[vehicle.ad.stateModule:getHudMode()] then self:createSelection_FillType(); self:sortFillTypes() end -- produits du point de chargement, voir HudLoadPoint.lua
     end
     local itemCount = self:getItemCount()
     if itemCount > 0 then

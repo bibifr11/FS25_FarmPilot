@@ -606,6 +606,7 @@ function AutoDrive:saveSavegame()
 		if ADBaleLoaderManager ~= nil then ADBaleLoaderManager:saveToXml() end -- réglages des remorques à balles, voir BaleLoaderManager.lua
 		if ADBalerManager ~= nil and ADBalerManager.saveToXml ~= nil then ADBalerManager:saveToXml() end -- (15/11) réglages des presses (zone de recharge), voir BalerManager.lua
 		if ADMassZone ~= nil then ADMassZone:saveToXml() end -- (17/11) zones des masses, voir MassZoneManager.lua
+		if FPPlanStore ~= nil then FPPlanStore.saveToXml() end -- (17/11) plans de champ FarmPilot (FarmPilot_Plans.xml), voir FieldPlanStore.lua
 		--        Logging.info("[AD] AutoDrive:saveSavegame g_server ~= nil end")
 	end
 	--    Logging.info("[AD] AutoDrive:saveSavegame end")
@@ -783,11 +784,13 @@ function AutoDrive:update(dt)
 		ADHarvestManager:update(dt)
 		ADScheduler:update(dt)
 		ADUnloadManager:update(dt)
+		if ADLevelWatch ~= nil then FarmPilotCall(ADLevelWatch.update, dt) end -- niveaux de la ferme (Charger et livrer autonome), voir LevelWatch.lua
 	end
 
 	ADMessagesManager:update(dt)
 	ADTriggerManager:update(dt)
 	ADRoutesManager:update(dt)
+	if ADGroundSpeeds ~= nil then FarmPilotCall(ADGroundSpeeds.update, dt) end -- sol des points du réseau, traces du sol, voir GroundSpeedManager.lua
 	if ADTraces ~= nil then ADTraces.update(dt) end -- traces privées et journal : lignes en attente écrites, voir FarmPilotTraces.lua
 	PathFinderModule.refreshFieldMap()
 	PathFinderModule.updateFieldScan()

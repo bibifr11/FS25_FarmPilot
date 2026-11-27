@@ -25,13 +25,15 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_a2_2_title"/>
-                <image filename="help/fp_help_c03.dds" size="1024 1024" uvs="0px 0px 1015px 1024px" aspectRatio="1.009"/>
                 <text text="$l10n_fp_help_a2_2_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_a2_3_title"/>
-                <image filename="help/fp_help_c04.dds" size="1024 1024" uvs="0px 0px 963px 1024px" aspectRatio="1.063"/>
                 <text text="$l10n_fp_help_a2_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_a2_4_title"/>
+                <text text="$l10n_fp_help_a2_4_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_a3_title" iconSliceId="ad_gui.input_start_stop_2">
@@ -120,6 +122,10 @@
                 <title text="$l10n_fp_help_b1_2_title"/>
                 <text text="$l10n_fp_help_b1_2_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b1_3_title"/>
+                <text text="$l10n_fp_help_b1_3_text"/>
+            </paragraph>
         </page>
         <page title="$l10n_fp_help_b2_title" iconSliceId="ad_gui.input_silomode_2">
             <paragraph>
@@ -143,6 +149,14 @@
             <paragraph>
                 <title text="$l10n_fp_help_b3_4_title"/>
                 <text text="$l10n_fp_help_b3_4_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b3_5_title"/>
+                <text text="$l10n_fp_help_b3_5_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b3_6_title"/>
+                <text text="$l10n_fp_help_b3_6_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_b4_title" iconSliceId="ad_gui.input_silomode_4">
@@ -177,6 +191,14 @@
                 <title text="$l10n_fp_help_b5_6_title"/>
                 <text text="$l10n_fp_help_b5_6_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b5_7_title"/>
+                <text text="$l10n_fp_help_b5_7_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b5_8_title"/>
+                <text text="$l10n_fp_help_b5_8_text"/>
+            </paragraph>
         </page>
         <page title="$l10n_fp_help_b6_title" iconSliceId="ad_gui.input_silomode_5">
             <paragraph>
@@ -197,30 +219,29 @@
                 <text text="$l10n_fp_help_b6_4_text"/>
             </paragraph>
         </page>
-        <page title="$l10n_fp_help_b7_title" iconSliceId="ad_gui.input_bunkerUnloadType_1">
+        <page title="$l10n_fp_help_b7_title" iconSliceId="ad_gui.input_silomode_9">
             <paragraph>
                 <title text="$l10n_fp_help_b7_1_title"/>
                 <text text="$l10n_fp_help_b7_1_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b7_2_title"/>
+                <text text="$l10n_fp_help_b7_2_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b7_3_title"/>
+                <text text="$l10n_fp_help_b7_3_text"/>
+            </paragraph>
         </page>
-        <page title="$l10n_fp_help_b8_title" iconSliceId="ad_gui.tipper_load">
+        <page title="$l10n_fp_help_b8_title" iconSliceId="ad_gui.input_silomode_11">
             <paragraph>
                 <title text="$l10n_fp_help_b8_1_title"/>
                 <text text="$l10n_fp_help_b8_1_text"/>
             </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_b8_2_title"/>
-                <text text="$l10n_fp_help_b8_2_text"/>
-            </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_b8_3_title"/>
-                <text text="$l10n_fp_help_b8_3_text"/>
-            </paragraph>
         </page>
-        <page title="$l10n_fp_help_b9_title" iconSliceId="ad_gui.tipper_overlay">
+        <page title="$l10n_fp_help_b9_title" iconSliceId="ad_gui.tipper_load">
             <paragraph>
                 <title text="$l10n_fp_help_b9_1_title"/>
-                <image filename="help/fp_help_s04.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_b9_1_text"/>
             </paragraph>
             <paragraph>
@@ -229,16 +250,31 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_b9_3_title"/>
-                <image filename="help/fp_help_c13.dds" size="1024 1024" uvs="0px 0px 1024px 605px" aspectRatio="0.591"/>
                 <text text="$l10n_fp_help_b9_3_text"/>
             </paragraph>
+        </page>
+        <page title="$l10n_fp_help_b10_title" iconSliceId="ad_gui.tipper_overlay">
             <paragraph>
-                <title text="$l10n_fp_help_b9_4_title"/>
-                <text text="$l10n_fp_help_b9_4_text"/>
+                <title text="$l10n_fp_help_b10_1_title"/>
+                <image filename="help/fp_help_s04.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
+                <text text="$l10n_fp_help_b10_1_text"/>
             </paragraph>
             <paragraph>
-                <title text="$l10n_fp_help_b9_5_title"/>
-                <text text="$l10n_fp_help_b9_5_text"/>
+                <title text="$l10n_fp_help_b10_2_title"/>
+                <text text="$l10n_fp_help_b10_2_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b10_3_title"/>
+                <image filename="help/fp_help_c13.dds" size="1024 1024" uvs="0px 0px 1024px 605px" aspectRatio="0.591"/>
+                <text text="$l10n_fp_help_b10_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b10_4_title"/>
+                <text text="$l10n_fp_help_b10_4_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b10_5_title"/>
+                <text text="$l10n_fp_help_b10_5_text"/>
             </paragraph>
         </page>
     </category>
@@ -256,6 +292,10 @@
             <paragraph>
                 <title text="$l10n_fp_help_c1_3_title"/>
                 <text text="$l10n_fp_help_c1_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c1_4_title"/>
+                <text text="$l10n_fp_help_c1_4_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_c2_title" iconSliceId="ad_gui.input_silomode_7">
@@ -293,15 +333,13 @@
                 <text text="$l10n_fp_help_c3_4_text"/>
             </paragraph>
         </page>
-        <page title="$l10n_fp_help_c4_title" iconSliceId="ad_gui.input_silomode_7">
+        <page title="$l10n_fp_help_c4_title" iconSliceId="ad_gui.input_fpPlanSettings_1">
             <paragraph>
                 <title text="$l10n_fp_help_c4_1_title"/>
-                <image filename="help/fp_help_s05.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_c4_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c4_2_title"/>
-                <image filename="help/fp_help_s12.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_c4_2_text"/>
             </paragraph>
             <paragraph>
@@ -312,23 +350,16 @@
                 <title text="$l10n_fp_help_c4_4_title"/>
                 <text text="$l10n_fp_help_c4_4_text"/>
             </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_c4_5_title"/>
-                <image filename="help/fp_help_c17.dds" size="1024 1024" uvs="0px 0px 1024px 652px" aspectRatio="0.637"/>
-                <text text="$l10n_fp_help_c4_5_text"/>
-            </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_c4_6_title"/>
-                <text text="$l10n_fp_help_c4_6_text"/>
-            </paragraph>
         </page>
         <page title="$l10n_fp_help_c5_title" iconSliceId="ad_gui.input_silomode_7">
             <paragraph>
                 <title text="$l10n_fp_help_c5_1_title"/>
+                <image filename="help/fp_help_s05.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_c5_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c5_2_title"/>
+                <image filename="help/fp_help_s12.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_c5_2_text"/>
             </paragraph>
             <paragraph>
@@ -339,31 +370,51 @@
                 <title text="$l10n_fp_help_c5_4_title"/>
                 <text text="$l10n_fp_help_c5_4_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c5_5_title"/>
+                <text text="$l10n_fp_help_c5_5_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c5_6_title"/>
+                <text text="$l10n_fp_help_c5_6_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c5_7_title"/>
+                <image filename="help/fp_help_c17.dds" size="1024 1024" uvs="0px 0px 1024px 652px" aspectRatio="0.637"/>
+                <text text="$l10n_fp_help_c5_7_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c5_8_title"/>
+                <text text="$l10n_fp_help_c5_8_text"/>
+            </paragraph>
         </page>
-        <page title="$l10n_fp_help_c6_title" iconSliceId="ad_gui.input_fpSeederSettings_2">
+        <page title="$l10n_fp_help_c6_title" iconSliceId="ad_gui.input_silomode_7">
             <paragraph>
                 <title text="$l10n_fp_help_c6_1_title"/>
-                <image filename="help/fp_help_c19.dds" size="1024 1024" uvs="0px 0px 1024px 634px" aspectRatio="0.619"/>
                 <text text="$l10n_fp_help_c6_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c6_2_title"/>
-                <image filename="help/fp_help_c20.dds" size="1024 1024" uvs="0px 0px 1024px 985px" aspectRatio="0.962"/>
                 <text text="$l10n_fp_help_c6_2_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c6_3_title"/>
                 <text text="$l10n_fp_help_c6_3_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c6_4_title"/>
+                <text text="$l10n_fp_help_c6_4_text"/>
+            </paragraph>
         </page>
-        <page title="$l10n_fp_help_c7_title" iconSliceId="ad_gui.input_fpSeederSettings_1">
+        <page title="$l10n_fp_help_c7_title" iconSliceId="ad_gui.input_fpSeederSettings_2">
             <paragraph>
                 <title text="$l10n_fp_help_c7_1_title"/>
-                <image filename="help/fp_help_c21.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
+                <image filename="help/fp_help_c19.dds" size="1024 1024" uvs="0px 0px 1024px 634px" aspectRatio="0.619"/>
                 <text text="$l10n_fp_help_c7_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c7_2_title"/>
+                <image filename="help/fp_help_c20.dds" size="1024 1024" uvs="0px 0px 1024px 985px" aspectRatio="0.962"/>
                 <text text="$l10n_fp_help_c7_2_text"/>
             </paragraph>
             <paragraph>
@@ -371,21 +422,25 @@
                 <text text="$l10n_fp_help_c7_3_text"/>
             </paragraph>
         </page>
-        <page title="$l10n_fp_help_c8_title" iconSliceId="ad_gui.input_silomode_7">
+        <page title="$l10n_fp_help_c8_title" iconSliceId="ad_gui.input_fpSeederSettings_1">
             <paragraph>
                 <title text="$l10n_fp_help_c8_1_title"/>
-                <image filename="help/fp_help_s06.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
+                <image filename="help/fp_help_c21.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
                 <text text="$l10n_fp_help_c8_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c8_2_title"/>
                 <text text="$l10n_fp_help_c8_2_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c8_3_title"/>
+                <text text="$l10n_fp_help_c8_3_text"/>
+            </paragraph>
         </page>
         <page title="$l10n_fp_help_c9_title" iconSliceId="ad_gui.input_silomode_7">
             <paragraph>
                 <title text="$l10n_fp_help_c9_1_title"/>
-                <image filename="help/fp_help_c22.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
+                <image filename="help/fp_help_s06.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_c9_1_text"/>
             </paragraph>
             <paragraph>
@@ -396,25 +451,19 @@
                 <title text="$l10n_fp_help_c9_3_title"/>
                 <text text="$l10n_fp_help_c9_3_text"/>
             </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_c9_4_title"/>
-                <text text="$l10n_fp_help_c9_4_text"/>
-            </paragraph>
         </page>
-        <page title="$l10n_fp_help_c10_title" iconSliceId="ad_gui.combine">
+        <page title="$l10n_fp_help_c10_title" iconSliceId="ad_gui.input_silomode_7">
             <paragraph>
                 <title text="$l10n_fp_help_c10_1_title"/>
-                <image filename="help/fp_help_c38.dds" size="1024 1024" uvs="0px 0px 1015px 1024px" aspectRatio="1.009"/>
+                <image filename="help/fp_help_c22.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
                 <text text="$l10n_fp_help_c10_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c10_2_title"/>
-                <image filename="help/fp_help_c39.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
                 <text text="$l10n_fp_help_c10_2_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c10_3_title"/>
-                <image filename="help/fp_help_c40.dds" size="1024 1024" uvs="0px 0px 1024px 723px" aspectRatio="0.706"/>
                 <text text="$l10n_fp_help_c10_3_text"/>
             </paragraph>
             <paragraph>
@@ -425,23 +474,52 @@
                 <title text="$l10n_fp_help_c10_5_title"/>
                 <text text="$l10n_fp_help_c10_5_text"/>
             </paragraph>
-            <paragraph>
-                <title text="$l10n_fp_help_c10_6_title"/>
-                <text text="$l10n_fp_help_c10_6_text"/>
-            </paragraph>
         </page>
-        <page title="$l10n_fp_help_c11_title" iconSliceId="ad_gui.input_continue_1">
+        <page title="$l10n_fp_help_c11_title" iconSliceId="ad_gui.combine">
             <paragraph>
                 <title text="$l10n_fp_help_c11_1_title"/>
+                <image filename="help/fp_help_c38.dds" size="1024 1024" uvs="0px 0px 1015px 1024px" aspectRatio="1.009"/>
                 <text text="$l10n_fp_help_c11_1_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c11_2_title"/>
+                <image filename="help/fp_help_c39.dds" size="1024 1024" uvs="0px 0px 1024px 586px" aspectRatio="0.572"/>
                 <text text="$l10n_fp_help_c11_2_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c11_3_title"/>
+                <image filename="help/fp_help_c40.dds" size="1024 1024" uvs="0px 0px 1024px 723px" aspectRatio="0.706"/>
                 <text text="$l10n_fp_help_c11_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c11_4_title"/>
+                <text text="$l10n_fp_help_c11_4_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c11_5_title"/>
+                <text text="$l10n_fp_help_c11_5_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c11_6_title"/>
+                <text text="$l10n_fp_help_c11_6_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c11_7_title"/>
+                <text text="$l10n_fp_help_c11_7_text"/>
+            </paragraph>
+        </page>
+        <page title="$l10n_fp_help_c12_title" iconSliceId="ad_gui.input_continue_1">
+            <paragraph>
+                <title text="$l10n_fp_help_c12_1_title"/>
+                <text text="$l10n_fp_help_c12_1_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c12_2_title"/>
+                <text text="$l10n_fp_help_c12_2_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c12_3_title"/>
+                <text text="$l10n_fp_help_c12_3_text"/>
             </paragraph>
         </page>
     </category>
@@ -485,8 +563,12 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_d2_5_title"/>
-                <image filename="help/fp_help_s08.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
                 <text text="$l10n_fp_help_d2_5_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_d2_6_title"/>
+                <image filename="help/fp_help_s08.dds" size="1024 1024" uvs="0px 0px 1024px 683px" aspectRatio="0.667"/>
+                <text text="$l10n_fp_help_d2_6_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_d3_title" iconSliceId="ad_gui.input_parkVehicle_1">
@@ -562,6 +644,10 @@
             <paragraph>
                 <title text="$l10n_fp_help_d7_3_title"/>
                 <text text="$l10n_fp_help_d7_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_d7_4_title"/>
+                <text text="$l10n_fp_help_d7_4_text"/>
             </paragraph>
         </page>
     </category>
@@ -717,6 +803,10 @@
             <paragraph>
                 <title text="$l10n_fp_help_f6_1_title"/>
                 <text text="$l10n_fp_help_f6_1_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_f6_2_title"/>
+                <text text="$l10n_fp_help_f6_2_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_f7_title" iconSliceId="ad_gui.input_openGUI_1">

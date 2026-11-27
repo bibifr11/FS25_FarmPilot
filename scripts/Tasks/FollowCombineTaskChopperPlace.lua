@@ -50,6 +50,7 @@ FollowCombineTask.BACK_SPEED = 6 -- km/h
 FollowCombineTask.BACK_COOLDOWN = 20000 -- ms before another one
 FollowCombineTask.BACK_MIN_SIDE = 2 -- m aside at least for a place ahead to count as out of reach
 FollowCombineTask.BACK_ASIDE_RATIO = 1.0 -- place less far ahead than this times its side offset (45 deg or more aside): back up first
+FollowCombineTask.BACK_FORWARD_REACH = 20 -- m : place ahead and this far or more: reached driving forward, no backing up (24/11)
 -- l'ensileuse vient-elle vers nous ? (isChopperComingAtUs)
 FollowCombineTask.COMING_MIN_SPEED = 1 -- km/h
 FollowCombineTask.COMING_LANE_MARGIN = 2 -- m beside the harvester and the train
@@ -82,6 +83,18 @@ function FollowCombineTask:checkChopperChase(wrongChopperHeading)
     local mode = self.vehicle.ad.modes[AutoDrive.MODE_UNLOAD]
     -- whatever its speed (13:26:03: slowed under 2 km/h, the old timer backed off 16 m)
     local waitingPassForJog = self.combine.ad.isChopper and mode ~= nil and mode:isRearChaseHeld() and not wrongChopperHeading
+    -- (21/11, 1.1.7.7 champ 13 : « décrochement, j'attends qu'elle me dépasse » pendant que l'ensileuse l'attend) ensileuse
+    -- de notre plan arrêtée qui attend sa benne : elle ne passera pas, la benne ne l'attend pas
+    if waitingPassForJog and ADFpChopperSignals ~= nil and ADFpChopperSignals.isWaiting ~= nil then
+        local ok, w = pcall(ADFpChopperSignals.isWaiting, self.combine)
+        if ok and w == true then
+            waitingPassForJog = false
+            if not self.jogWaitSkipLogged then
+                self.jogWaitSkipLogged = true
+                print(string.format("[AD-Poursuite] %s: decrochement, mais l'ensileuse m'attend arretee : je ne l'attends pas, je viens sous la goulotte", tostring(self.vehicle:getName())))
+            end
+        end
+    end
     if waitingPassForJog then
         self.infoJogWaitAt = g_time or 0 -- status text
     end
@@ -238,6 +251,18 @@ function FollowCombineTask:tryBackToPlace(dt)
     if lz > -FollowCombineTask.BACK_MIN_BEHIND and not aside then
         return false
     end
+    -- (24/11, champ 27 : trajet fini 27 m derrière l'ensileuse, tracteur tourné de 39 deg, place « 12 m devant, 20 m
+    -- de côté » : 16 m de recul en courbe, puis face au champ voisin, 3 blocages et un recalcul) place devant et
+    -- encore loin (BACK_FORWARD_REACH m ou plus) : elle se rejoint en marche avant, en courbe, pas de recul
+    if lz > 0 and math.sqrt(lx * lx + lz * lz) >= FollowCombineTask.BACK_FORWARD_REACH then
+        if not self.backForwardLogged then
+            self.backForwardLogged = true
+            print(string.format("[AD-Poursuite] %s: ensileuse arretee, place %.1f m devant, %.0f m de cote, encore a %.0f m : pas de recul, j'y vais en marche avant",
+                FollowCombineTask.getLogName(self.vehicle), lz, math.abs(lx), math.sqrt(lx * lx + lz * lz)))
+        end
+        return false
+    end
+    self.backForwardLogged = nil
     local where = lz < 0 and string.format("%.0f m derriere moi", -lz) or string.format("%.1f m devant moi seulement, %.0f m de cote", lz, math.abs(lx))
     local now = g_time or 0
     if self.backToPlaceLast ~= nil and now - self.backToPlaceLast < FollowCombineTask.BACK_COOLDOWN then

@@ -111,12 +111,14 @@ function ADFieldPark.hasGrowingCrop(x, z)
     if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS then
         return false
     end
-    -- (14/11) luzerne, trèfle, prairie temporaire : sol de prairie, comme l'herbe (PathFinderModuleCropMap.lua)
-    if PathFinderModule ~= nil and PathFinderModule.isMeadowGround ~= nil and PathFinderModule.isMeadowGround(x, z) then
-        return false
-    end
     local fruit = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
     if fruit == nil then
+        return false
+    end
+    -- (14/11) luzerne, trèfle, prairie temporaire : sol de prairie, comme l'herbe (PathFinderModuleCropMap.lua)
+    -- (26/11) sauf debout, prêts à récolter (isStandingMeadowCrop)
+    if PathFinderModule ~= nil and PathFinderModule.isMeadowGround ~= nil and PathFinderModule.isMeadowGround(x, z)
+        and not (PathFinderModule.isStandingMeadowCrop ~= nil and PathFinderModule.isStandingMeadowCrop(fruit, growthState)) then
         return false
     end
     if fruit:getIsCut(growthState) or fruit:getIsWithered(growthState) then
@@ -135,7 +137,8 @@ end
 -- quand elles existent, sinon par les numéros d'état du fruit. D'abord pour la place de la benne et le chemin
 -- jusqu'à elle (FieldParkModule*.lua).
 -- (16/11) Même fonction pour la carte des cultures des bennes de moissonneuse (PathFinderModule.isCrushedFruitState,
--- PathFinderModuleCropMap.lua) : chemins, reculs, poursuite et sortie après le déchargement. Pas pour l'ensileuse.
+-- PathFinderModuleCropMap.lua) : chemins, reculs, poursuite et sortie après le déchargement.
+-- (23/11) Pour les bennes de l'ensileuse aussi (champ 27 : maïs écrasé compté debout, benne bloquée à l'entrée).
 ADFieldPark.crushedCache = {}
 
 local function callState(fruit, names, state)
@@ -189,7 +192,7 @@ function ADFieldPark.isCrushedState(fruit, state)
         crushed = ok and r == true
         cache[state] = crushed
         if crushed then
-            print(string.format("[AD-Place] %s état %s : écrasé par les roues (%s), compté sans culture pour la place et les trajets des bennes de moissonneuse",
+            print(string.format("[AD-Place] %s état %s : écrasé par les roues (%s), compté sans culture pour la place et les trajets des bennes",
                 tostring(fruit.name), tostring(state), tostring(how)))
         end
     end

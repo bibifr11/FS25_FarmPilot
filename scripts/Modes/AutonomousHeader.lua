@@ -167,8 +167,23 @@ ADHeaderFlow.stopHere = stopHere
 -- ------------------------------------------------------------------------------------------------------------
 -- Moissonneuse, barre, remorque porte-barre, tracteur
 -- ------------------------------------------------------------------------------------------------------------
+-- (24/11, 1.2.7.6 champ fini : Big X 1180 « aucune remorque porte-barre vide ») une ensileuse (récolteuse sans
+-- trémie) n'a pas de remorque porte-barre : pas dans la gestion des barres, sauf si son bec a une place de parking
+-- attribuée (il y est alors reposé)
 function ADHeaderFlow.isCombine(v)
-    return v ~= nil and v.spec_combine ~= nil and v.spec_attacherJoints ~= nil and v.ad ~= nil
+    if v == nil or v.spec_combine == nil or v.spec_attacherJoints == nil or v.ad == nil then
+        return false
+    end
+    if v.spec_combine.isBufferCombine == true then
+        return ADHeaderFlow.headerHasParking(ADHeaderFlow.attachedHeader(v))
+    end
+    return true
+end
+
+-- (24/11) la barre (le bec) a une place de parking attribuée
+function ADHeaderFlow.headerHasParking(header)
+    local park = header ~= nil and header.advd ~= nil and header.advd.parkDestination or -1
+    return type(park) == "number" and park >= 1 and ADGraphManager ~= nil and ADGraphManager:getMapMarkerById(park) ~= nil
 end
 
 function ADHeaderFlow.isHeader(o)
@@ -1490,6 +1505,12 @@ function AutonomousMode:startFetchAttach()
         -- traverse (pas de chemin = la remorque est déplacée, AutonomousHeaderFollow.lua : onFetchFailed)
         if trailer ~= nil then
             task.noFallback = true
+            -- (26/11) jamais sur un autre champ que celui à récolter ; remorque posée dans le champ à récolter : sa
+            -- culture ne compte pas (AutonomousHeaderYard.lua)
+            local fetchJob = self.vehicle.ad.fpHeaderJob
+            if fetchJob ~= nil and fetchJob.combine == self.vehicle and ADHeaderFlow.fetchRules ~= nil then
+                FarmPilotCall(ADHeaderFlow.fetchRules, task, fetchJob)
+            end
         end
         -- (12/11) remorque reculée dans l'entrée du champ : une courbe calculée du chemin jusqu'au cadre, pas de
         -- recherche de chemin (AutonomousHeaderBackIn.lua)

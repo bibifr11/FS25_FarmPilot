@@ -651,50 +651,10 @@ AutoDrive.settings.enableTrafficDetection = {
     isVehicleSpecific = false
 }
 
-AutoDrive.settings.trafficYieldEnabled = {
-    values = {false, true},
-    texts = {"gui_ad_no", "gui_ad_yes"},
-    default = 2,
-    current = 2,
-    text = "gui_ad_trafficYieldEnabled",
-    tooltip = "gui_ad_trafficYieldEnabled_tooltip",
-    translate = true,
-    isVehicleSpecific = false
-}
-
-AutoDrive.settings.trafficYieldDelay = {
-    values = {3, 5, 8, 10, 15, 20, 30},
-    texts = {"3 s", "5 s", "8 s", "10 s", "15 s", "20 s", "30 s"},
-    default = 2,
-    current = 2,
-    text = "gui_ad_trafficYieldDelay",
-    tooltip = "gui_ad_trafficYieldDelay_tooltip",
-    translate = false,
-    isVehicleSpecific = false
-}
-
-AutoDrive.settings.trafficYieldMaxReverse = {
-    values = {20, 30, 40, 50, 60, 80, 100},
-    texts = {"20 m", "30 m", "40 m", "50 m", "60 m", "80 m", "100 m"},
-    default = 4,
-    current = 4,
-    text = "gui_ad_trafficYieldMaxReverse",
-    tooltip = "gui_ad_trafficYieldMaxReverse_tooltip",
-    translate = false,
-    isVehicleSpecific = false
-}
-
-AutoDrive.settings.trafficYieldMargin = {
-    values = {0.3, 0.6, 1.0, 1.5, 2.0},
-    texts = {"0.3 m", "0.6 m", "1.0 m", "1.5 m", "2.0 m"},
-    default = 2,
-    current = 2,
-    text = "gui_ad_trafficYieldMargin",
-    tooltip = "gui_ad_trafficYieldMargin_tooltip",
-    translate = false,
-    isVehicleSpecific = false
-}
-
+-- croisement : marche/arrêt, délai, recul maximum et marge ne sont plus des réglages du joueur (24/11) : valeurs fixes
+-- dans TrafficYieldModule.lua (YIELD_DELAY_S, MAX_REVERSE, LATERAL_MARGIN). Seul le côté de circulation reste au menu.
+-- contournement d'obstacle : marche/arrêt, délai et recul ne sont plus des réglages du joueur (24/11) : valeurs fixes dans
+-- ObstacleDetourModule.lua (DETOUR_DELAY_S, DETOUR_REVERSE).
 AutoDrive.settings.trafficYieldDriveSide = {
     values = {1, 2},
     texts = {"gui_ad_trafficYieldDriveSide_right", "gui_ad_trafficYieldDriveSide_left"},
@@ -702,17 +662,6 @@ AutoDrive.settings.trafficYieldDriveSide = {
     current = 1,
     text = "gui_ad_trafficYieldDriveSide",
     tooltip = "gui_ad_trafficYieldDriveSide_tooltip",
-    translate = true,
-    isVehicleSpecific = false
-}
-
-AutoDrive.settings.obstacleDetourEnabled = {
-    values = {false, true},
-    texts = {"gui_ad_no", "gui_ad_yes"},
-    default = 2,
-    current = 2,
-    text = "gui_ad_obstacleDetourEnabled",
-    tooltip = "gui_ad_obstacleDetourEnabled_tooltip",
     translate = true,
     isVehicleSpecific = false
 }
@@ -739,28 +688,6 @@ AutoDrive.settings.avoidEnabled = {
     isVehicleSpecific = false
 }
 
-AutoDrive.settings.obstacleDetourDelay = {
-    values = {5, 10, 15, 20, 30, 45, 60},
-    texts = {"5 s", "10 s", "15 s", "20 s", "30 s", "45 s", "60 s"},
-    default = 3,
-    current = 3,
-    text = "gui_ad_obstacleDetourDelay",
-    tooltip = "gui_ad_obstacleDetourDelay_tooltip",
-    translate = false,
-    isVehicleSpecific = false
-}
-
-AutoDrive.settings.obstacleDetourReverse = {
-    values = {0, 5, 10, 15, 20},
-    texts = {"0 m", "5 m", "10 m", "15 m", "20 m"},
-    default = 3,
-    current = 3,
-    text = "gui_ad_obstacleDetourReverse",
-    tooltip = "gui_ad_obstacleDetourReverse_tooltip",
-    translate = false,
-    isVehicleSpecific = false
-}
-
 AutoDrive.settings.fieldParkWhileWaiting = {
     values = {false, true},
     texts = {"gui_ad_no", "gui_ad_yes"},
@@ -780,6 +707,19 @@ AutoDrive.settings.autonomousNoCp = {
     current = 1,
     text = "gui_ad_autonomousNoCp",
     tooltip = "gui_ad_autonomousNoCp_tooltip",
+    translate = true,
+    isVehicleSpecific = false
+}
+
+-- (17/11) travail au champ en mode Autonome (sol, semis, pulvé, engrais, fumier / lisier) : 1 = parcours Courseplay, 2 = plan FarmPilot, 3 = Auto (plan FarmPilot si
+-- Courseplay est absent ou n'a aucun parcours de la largeur de l'outil sur le champ), voir AutonomousFieldWorkSource.lua
+AutoDrive.settings.fieldPlanSource = {
+    values = {1, 2, 3},
+    texts = {"gui_ad_fieldPlanSource_cp", "gui_ad_fieldPlanSource_fp", "gui_ad_fieldPlanSource_auto"},
+    default = 3,
+    current = 3,
+    text = "gui_ad_fieldPlanSource",
+    tooltip = "gui_ad_fieldPlanSource_tooltip",
     translate = true,
     isVehicleSpecific = false
 }
@@ -1111,6 +1051,21 @@ AutoDrive.settings.followOnlyOnField = {
     isCopyPaste = true
 }
 
+-- (19/11) moissonneuse / ensileuse : choix automatique d'un tracteur + benne quand elle récolte sans benne
+-- (Modes/AutonomousUnloaderAutoPick.lua). Réglé sur la machine : HUD (bouton à gauche de la ligne « Barre suivante »,
+-- Hud/HudHarvester.lua) et paramètres « Décharger moissonneuse » (gui/combineUnloadSettingsPage.xml)
+AutoDrive.settings.autoCallUnloaders = {
+    values = {false, true},
+    texts = {"gui_ad_no", "gui_ad_yes"},
+    default = 2,
+    current = 2,
+    text = "gui_ad_autoCallUnloaders",
+    tooltip = "gui_ad_autoCallUnloaders_tooltip",
+    translate = true,
+    isVehicleSpecific = true,
+    isCopyPaste = true
+}
+
 AutoDrive.settings.addSettingsToHUD = {
     values = {false, true},
     texts = {"gui_ad_no", "gui_ad_yes"},
@@ -1237,6 +1192,19 @@ AutoDrive.settings.playSounds = {
     isUserSpecific = true
 }
 
+-- FarmPilot (25/11) : feux de route la nuit sur la route, croisement devant un véhicule, voir Addon/LightsAuto.lua
+AutoDrive.settings.useHighBeamAuto = {
+    values = {false, true},
+    texts = {"gui_ad_no", "gui_ad_yes"},
+    default = 2,
+    current = 2,
+    text = "gui_ad_useHighBeamAuto",
+    tooltip = "gui_ad_useHighBeamAuto_tooltip",
+    translate = true,
+    isVehicleSpecific = true,
+    isUserSpecific = false
+}
+
 AutoDrive.settings.useWorkLightsLoading = {
     values = {false, true},
     texts = {"gui_ad_no", "gui_ad_yes"},
@@ -1320,17 +1288,9 @@ AutoDrive.settings.UMRange = {
     isVehicleSpecific = false
 }
 
-AutoDrive.settings.Pathfinder = {
-    values = {0, 1},
-    texts = {"gui_ad_pathfinder_custom", "gui_ad_pathfinder_astar"},
-    default = 2,
-    current = 2,
-    text = "gui_ad_pathfinder",
-    tooltip = "gui_ad_pathfinder_tooltip",
-    translate = true,
-    isVehicleSpecific = false,
-    isUserSpecific = false
-}
+-- (27/11) réglage « Algorithme de recherche de chemin » supprimé : A-Star + Dubins toujours (les contrôles FarmPilot,
+-- Strict, culture, trajet partiel, ne tournent qu'avec lui ; voir PathFinderModule.lua). L'ancienne valeur sauvegardée
+-- n'est plus relue : XML.lua et UserDataManager.lua ne lisent que les réglages de cette table.
 
 AutoDrive.settings.enableRoutesManagerOnDediServer = {
     values = {false, true},

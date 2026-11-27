@@ -150,6 +150,21 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 	if self.fpFrontRows then
 		pullDownRows = 6
 	end
+	-- modes avec benne : ligne « Outil avant » (« Masse auto ») en plus, tout en bas, voir Modes/MassAutoModes.lua
+	-- (décidé par drawHud avec le véhicule affiché, comme fpForceRowKind)
+	if self.fpForceTrailerFront ~= nil then
+		self.fpTrailerFront = self.fpForceTrailerFront and self.fpRowKind == "trailer"
+	else
+		self.fpTrailerFront = AutoDriveHud.fpTrailerFrontWanted(vehicle, self.fpRowKind)
+	end
+	if self.fpTrailerFront then
+		pullDownRows = 5
+	end
+	if self.fpForceDeliverFront ~= nil then
+		self.fpDeliverFront = self.fpForceDeliverFront and self.fpRowKind == "trailer"
+	else
+		self.fpDeliverFront = AutoDriveHud.fpDeliverFrontWanted(vehicle, self.fpRowKind)
+	end
 	if self.fpRowKind == "silo" then
 		pullDownRows = 4 -- (16/11) mode « Tassage » : Silo / Attente / Outil avant / Outil arrière, voir Hud/HudSilo.lua
 	end
@@ -204,6 +219,19 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 		self.rowFpFront = rowAt(5)
 		self.row4 = rowAt(6)
 		self.rowHeader = rowAt(7)
+	end
+
+	if self.fpTrailerFront then
+		-- de bas en haut : Outil avant / Remorque / produit / 2e destination / 1re destination
+		local function rowAt(i)
+			return self.posY + (self.pullDownRowOffset + i) * self.borderY + (self.pullDownRowOffset + i - 1) * self.buttonHeight
+		end
+		self.rowFpFront = rowAt(1)
+		self.row2 = rowAt(2)
+		self.rowFpNextTool = rowAt(3)
+		self.row3 = rowAt(4)
+		self.row4 = rowAt(5)
+		self.rowHeader = rowAt(6)
 	end
 
 	if self.fpRowKind == "silo" then
@@ -262,6 +290,7 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 	end
 
 	table.insert(self.hudElements, ADHudButton:new(self.posX + self.gapWidth, self.row4, self.iconWidth, self.iconHeight, "input_toggleAutomaticPickupTarget", nil, nil, nil, nil, nil, nil, nil, "input_ADToggleAutomaticPickupTarget", 1, true))
+	table.insert(self.hudElements, ADHudButton:new(self.posX + self.gapWidth, self.row4, self.iconWidth, self.iconHeight, "input_fpPlanSettings", nil, nil, nil, nil, nil, nil, nil, "gui_fpPlan_tooltip", 1, false)) -- (17/11) mode Autonome : roue dentée « Plan du champ » sur la ligne Champ (à la place du bouton ci-dessus), voir Gui/FieldPlanGUI.lua
 
 	-- 1st destination
 	self.targetPullDownList = ADPullDownList:new(self.posX + 2 * self.gapWidth + self.buttonWidth, self.row4, self.iconWidth * 6 + self.gapWidth * 5, self.listItemHeight, ADPullDownList.TYPE_TARGET, 1)
@@ -292,18 +321,32 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 		1
 	)
 	fillList.order = orderFill
+	local deliverWait = ADHudButton:new(self.posX + self.gapWidth, rowFill, self.iconWidth, self.iconHeight, "input_toggleAutomaticPickupTarget", nil, nil, nil, nil, nil, nil, nil, "gui_fp_deliver_tooltip", 1, false) -- Chargement et livraison : marqueur de la ligne « Attente », voir DeliverJobs.lua
+	deliverWait.fpDeliverWait = true
+	table.insert(self.hudElements, deliverWait)
 	if self.fpRowKind ~= "harvester" then table.insert(self.hudElements, fillList) end -- moissonneuse : pas de ligne « Outil », voir HudHarvester.lua
 	table.insert(self.hudElements, HudHarvesterInfo:new(self.posX + 2 * self.gapWidth + self.buttonWidth, rowFill, self.iconWidth * 6 + self.gapWidth * 5, self.listItemHeight))
 	if self.fpRowKind == "trailer" then
 		-- remorque à aller atteler au départ (liste des remorques dételées), voir TrailerHitch.lua
 		local trailerList = ADPullDownList:new(self.posX + 2 * self.gapWidth + self.buttonWidth, rowNextTool, self.iconWidth * 6 + self.gapWidth * 5, self.listItemHeight, ADPullDownList.TYPE_FILLTYPE, 1)
-		trailerList.fpTrailer = true
+		if self.fpDeliverFront then
+			trailerList.fpFront = true -- Chargement et livraison : « Outil AV : Masse auto » à la place de « Remorque »
+		else
+			trailerList.fpTrailer = true
+		end
 		trailerList.order = 4
 		table.insert(self.hudElements, trailerList)
 		-- roue dentée « Échange de bennes » (dossier des places), voir TrailerSwap.lua
 		local swapGear = ADHudButton:new(self.posX + self.gapWidth, rowNextTool, self.iconWidth, self.iconHeight, "input_fpSeederSettings", nil, nil, nil, nil, nil, nil, nil, "gui_ad_trailerSwap_tooltip", 1, false)
 		swapGear.fpTrailer = true
 		table.insert(self.hudElements, swapGear)
+		if self.fpTrailerFront then
+			-- « Outil avant : aucun / Masse auto », comme en mode Autonome, voir Modes/MassAutoModes.lua
+			local frontList = ADPullDownList:new(self.posX + 2 * self.gapWidth + self.buttonWidth, self.rowFpFront, self.iconWidth * 6 + self.gapWidth * 5, self.listItemHeight, ADPullDownList.TYPE_FILLTYPE, 1)
+			frontList.fpFront = true
+			frontList.order = 5
+			table.insert(self.hudElements, frontList)
+		end
 	elseif self.fpRowKind == "drive" then
 		-- (15/11) Conduire : « Atteler : ... » (remorque ou outil, facultatif) sur la ligne du bas, vide dans ce mode
 		local driveList = ADPullDownList:new(self.posX + 2 * self.gapWidth + self.buttonWidth, self.row2, self.iconWidth * 6 + self.gapWidth * 5, self.listItemHeight, ADPullDownList.TYPE_FILLTYPE, 1)
@@ -344,7 +387,7 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 	self:AddButton("input_silomode", "input_previousMode", nil, nil, nil, nil, nil, nil, "input_ADSilomode", 1, true)
 	self:AddButton("input_continue", nil, nil, nil, nil, nil, nil, nil, "input_AD_continue", 1, true)
 	self:AddButton("input_parkVehicle", "input_setParkDestination", nil, nil, nil, "input_setParkDestination", nil, nil, "input_ADParkVehicle", 1, true)
-	if vehicle == nil or vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_BGA then
+	if vehicle == nil or vehicle.ad.stateModule:getHudMode() ~= AutoDrive.MODE_BGA then
 		local loopX = self.posX + (self.cols - 2 + self.buttonCollOffset) * self.borderX + (self.cols - 3 + self.buttonCollOffset) * self.buttonWidth
 		local loopY = self.posY + (1) * self.borderY + (0) * self.buttonHeight
 		table.insert(self.hudElements, ADHudCounterButton:new(loopX, loopY, self.buttonWidth, self.buttonHeight, "loop_counter"))
@@ -415,6 +458,7 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 
 		self:AddButton("input_openGUI", nil, nil, nil, nil, nil, nil, nil, "input_ADOpenGUI", 1, true)
 	end
+	if FPRouteDraw ~= nil and FPRouteDraw.addHudButton ~= nil then FPRouteDraw.addHudButton(self) end -- (18/11) bouton « Plan au sol » (clic gauche affiché/caché, clic droit plan entier), voir FieldPlan/FieldPlanRouteView.lua
 	--------------------------------------------------
 
 	---------- THIRD ROW BUTTONS ---------------------
@@ -494,10 +538,21 @@ end
 -- FarmPilot : la 4e ligne « Outil suivant » n'existe qu'en mode Autonome
 function AutoDriveHud.wantsFpNextToolRow(vehicle)
 	return vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil and vehicle.ad.stateModule.getFpNextTool ~= nil
-		and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS
+		and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS
 end
 
 -- (09/11) quelle ligne de plus : « next » (Outil suivant, Autonome), « trailer » (Remorque, modes avec benne) ou nil
+-- modes avec benne : la ligne « Outil avant » (« Masse auto ») en plus, voir Modes/MassAutoModes.lua
+function AutoDriveHud.fpTrailerFrontWanted(vehicle, kind)
+	return kind == "trailer" and ADMassAutoModes ~= nil and ADMassAutoModes.rowOn(vehicle) == true and not AutoDriveHud.fpDeliverFrontWanted(vehicle, kind)
+end
+
+-- Chargement et livraison : la ligne « Outil avant » (« Masse auto ») prend la place de la ligne « Remorque »
+-- (la roue dentée à gauche ouvre toujours la fenêtre « Charger et livrer »), voir Manager/DeliverJobs.lua
+function AutoDriveHud.fpDeliverFrontWanted(vehicle, kind)
+	return kind == "trailer" and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn ~= nil and ADDeliverJobs.hudOn(vehicle) and ADMassAutoModes ~= nil and ADMassAutoModes.rowOn(vehicle) == true
+end
+
 function AutoDriveHud.fpRowKind(vehicle)
 	if AutoDriveHud.wantsFpNextToolRow(vehicle) then
 		return "next"
@@ -525,9 +580,11 @@ function AutoDriveHud:drawHud(vehicle)
 
 		if self.lastUIScale ~= uiScale then
 			self:createHudAt(self.posX, ADHudAnchor.wanted(self))
-		elseif self.hudElements ~= nil and AutoDrive.pullDownListExpanded == 0 and (self.fpRowKind or false) ~= (AutoDriveHud.fpRowKind(vehicle) or false) then
+		elseif self.hudElements ~= nil and AutoDrive.pullDownListExpanded == 0 and ((self.fpRowKind or false) ~= (AutoDriveHud.fpRowKind(vehicle) or false) or (self.fpTrailerFront or false) ~= AutoDriveHud.fpTrailerFrontWanted(vehicle, AutoDriveHud.fpRowKind(vehicle)) or (self.fpDeliverFront or false) ~= (AutoDriveHud.fpDeliverFrontWanted(vehicle, AutoDriveHud.fpRowKind(vehicle)) or false)) then
 			-- passage en mode Autonome, dans un mode avec benne, ou retour : une ligne de plus ou de moins
 			self.fpForceRowKind = AutoDriveHud.fpRowKind(vehicle) or false
+			self.fpForceTrailerFront = AutoDriveHud.fpTrailerFrontWanted(vehicle, self.fpForceRowKind)
+			self.fpForceDeliverFront = AutoDriveHud.fpDeliverFrontWanted(vehicle, self.fpForceRowKind) or false
 			self:createHudAt(self.posX, ADHudAnchor.wanted(self))
 		end
 		self.lastUIScale = uiScale
@@ -1099,23 +1156,23 @@ function AutoDriveHud:stopMovingHud()
 end
 
 function AutoDriveHud:getModeName(vehicle)
-	if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DRIVETO then
+	if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DRIVETO then
 		return g_i18n:getText("AD_MODE_DRIVETO")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DELIVERTO then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DELIVERTO then
 		return g_i18n:getText("AD_MODE_DELIVERTO")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
 		return g_i18n:getText("AD_MODE_PICKUPANDDELIVER")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
 		return g_i18n:getText("AD_MODE_UNLOAD")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD then
 		return g_i18n:getText("AD_MODE_LOAD")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_BGA then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_BGA then
 		return g_i18n:getText("AD_MODE_BGA")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS then
 		return g_i18n:getText("AD_MODE_AUTONOMOUS")
-	elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_COMPACT then
+	elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_COMPACT then
 		return g_i18n:getText("AD_MODE_COMPACT")
-	elseif AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOADER then
+	elseif AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOADER then
 		return g_i18n:getText("AD_MODE_LOADER")
 	end
 
@@ -1203,7 +1260,7 @@ function AutoDrive:ingameMapElementMouseEvent(superFunc, posX, posY, isDown, isU
                 if hotspotPosX and GuiUtils.checkOverlayOverlap(posX, posY, hotspotPosX, hotspotPosY, hotspot:getWidth(), hotspot:getHeight(), nil) then
                     local targetVehicle = AutoDrive.getADFocusVehicle()
                     if targetVehicle ~= nil and AutoDrive.showMarkersOnMainMenuMap() and AutoDrive.getSetting("switchToMarkersOnMap") then
-                        if targetVehicle.ad ~= nil and targetVehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS then
+                        if targetVehicle.ad ~= nil and targetVehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS then
                             -- FarmPilot mode Autonome : clic droit sur la carte = champ suivant
                             AutoDriveHudInputEventEvent:sendFpNextFieldEvent(targetVehicle, hotspot.markerID)
                         else

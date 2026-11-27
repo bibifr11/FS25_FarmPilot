@@ -29,6 +29,7 @@ function AutoDriveUserConnectedEvent:run(connection)
 			AutoDriveExperimentalFeaturesEvent.sendToClient(connection, feature, state)
 		end
         AutoDriveDebugSettingsEvent.sendToClient(connection, AutoDrive.currentDebugChannelMask)
+        if ADFieldWorkMode ~= nil and ADFieldWorkMode.netSendAll ~= nil then ADFieldWorkMode.netSendAll(connection) end -- (17/11) plans d'équipe FarmPilot
 	end
 end
 

@@ -25,6 +25,14 @@
 -- attente, « déjà dans le champ », ou outil allumé et baissé sur un champ. Le garde reste entier pour les départs
 -- sur route. Un repli refusé parce que l'outil est allumé : l'outil est éteint d'abord, puis replié.
 --
+-- (21/11, 1.1.9.6) Machine pleine que le jeu refuse de replier (Lexion 6900, trémie pas vide, lancée vers un autre
+-- champ : « Le pliage n'est pas permis quand l'outil est rempli. », départ retenu sans fin) : elle ne retient plus le
+-- départ, elle part dépliée (une ligne au journal) : on démarre partout sans avoir à refermer la trémie.
+--
+-- (21/11) Pas de repli non plus au silo en mode Tassage (MF 7S.210 + Stego 485 Pro, Silo 1 Ferme BGA : rouleau replié
+-- par ce garde, tassage outil replié) : tâche de tassage (SiloCompactorTask.lua, task.fpSiloCompact) en cours ou en
+-- attente. Elle déplie ses outils elle-même. Le trajet jusqu'au silo garde le repli.
+--
 -- Appelé au début d'AutoDrive:onUpdate (Specialization.lua, une ligne), avant la mise à jour des tâches : il rend
 -- « pas de mise à jour des tâches, arrêter le véhicule » tant qu'il retient le départ.
 -- ============================================================================================================
@@ -189,6 +197,11 @@ function ADFoldGuard.isFieldTask(task)
     return false
 end
 
+-- (21/11) tâche de tassage au silo (SiloCompactorTask.lua) : outils dépliés par la tâche
+function ADFoldGuard.isSiloTask(task)
+    return task ~= nil and task.fpSiloCompact == true
+end
+
 -- outil allumé et baissé (au travail), véhicule sur un champ
 function ADFoldGuard.isToolWorking(vehicle, objects)
     if ADAutonomousManager == nil or ADAutonomousManager.fieldAt == nil or vehicle.components == nil or vehicle.components[1] == nil then
@@ -224,10 +237,16 @@ function ADFoldGuard.fieldResumeReason(vehicle, objects)
         if ADFoldGuard.isFieldTask(tm.activeTask) then
             return "tache de travail au champ en cours"
         end
+        if ADFoldGuard.isSiloTask(tm.activeTask) then
+            return "tassage au silo en cours"
+        end
         if tm.tasks ~= nil and tm.tasks.GetItems ~= nil then
             for _, task in ipairs(tm.tasks:GetItems() or {}) do
                 if ADFoldGuard.isFieldTask(task) then
                     return "tache de travail au champ en attente"
+                end
+                if ADFoldGuard.isSiloTask(task) then
+                    return "tassage au silo en attente"
                 end
             end
         end
@@ -249,6 +268,33 @@ function ADFoldGuard.turnOffIfOn(vehicle, object)
         end
     end
     return done
+end
+
+-- (21/11, 1.1.9.6) le jeu refuse de replier cette machine parce qu'elle est pleine (trémie de moissonneuse pas vide) :
+-- rend true et le contenu en litres. Machine allumée ou baissée : false (le garde l'éteint ou la relève d'abord).
+function ADFoldGuard.filledNoFold(object)
+    local spec = object.spec_foldable
+    if spec == nil or object.getIsFoldAllowed == nil then
+        return false
+    end
+    if object.getIsTurnedOn ~= nil and object:getIsTurnedOn() then
+        return false
+    end
+    if object.getIsLowered ~= nil and object:getIsLowered() then
+        return false
+    end
+    local ok, allowed = FarmPilotCall(object.getIsFoldAllowed, object, -(spec.turnOnFoldDirection or 1), false)
+    if not ok or allowed ~= false then
+        return false
+    end
+    local liters = 0
+    local fu = object.spec_fillUnit
+    if fu ~= nil and fu.fillUnits ~= nil then
+        for _, unit in ipairs(fu.fillUnits) do
+            liters = liters + (unit.fillLevel or 0)
+        end
+    end
+    return liters > 0.5, liters
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -371,7 +417,17 @@ function ADFoldGuard.update(vehicle, dt, allowTaskUpdate, shouldStopVehicle)
             -- presses et ramasseuses : la logique d'AutoDrive (balles à poser d'abord) garde la main
             if not AutoDrive.isVehicleFolded(object) and object.spec_baler == nil and object.spec_baleLoader == nil
                 and (foldOn or (part.sawFolding and ADFoldGuard.isBetween(spec))) then
-                blocking[#blocking + 1] = object
+                -- (21/11, 1.1.9.6) pleine, repli refusé par le jeu : départ dépliée, sans attendre
+                local okF, full, liters = FarmPilotCall(ADFoldGuard.filledNoFold, object)
+                if okF and full then
+                    if not part.fullLogged then
+                        part.fullLogged = true
+                        print(string.format("[AD-Repli] %s: %s pleine (%.0f l), le jeu refuse le repli : depart sans repli",
+                            ADFoldGuard.nameOf(vehicle), ADFoldGuard.nameOf(object), liters or 0))
+                    end
+                else
+                    blocking[#blocking + 1] = object
+                end
             end
         end
     end
@@ -402,6 +458,15 @@ function ADFoldGuard.update(vehicle, dt, allowTaskUpdate, shouldStopVehicle)
         guard.active = false
         if guard.holdLogged or guard.tries > 0 then
             print(string.format("[AD-Repli] %s: outils prets apres %.1f s (%s), depart", ADFoldGuard.nameOf(vehicle), (now - guard.armedAt) / 1000, ADFoldGuard.describe(guard)))
+        end
+        -- (21/11, 1.1.9.6) une machine pleine laissée dépliée : ni les 30 s d'attente ni le repli d'AutoDrive
+        -- (AutoDrive:onUpdate, Specialization.lua), comme pour la reprise au champ
+        for _, part in pairs(guard.parts) do
+            if part.fullLogged then
+                ad.foldStartTime = 0
+                local alDelay = ad.ALDelayStartTime ~= nil and AutoDrive.ALDelayTimeout ~= nil and ad.ALDelayStartTime + AutoDrive.ALDelayTimeout >= now
+                return not alDelay, shouldStopVehicle or alDelay
+            end
         end
         return allowTaskUpdate, shouldStopVehicle
     end

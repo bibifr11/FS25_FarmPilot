@@ -21,6 +21,7 @@ function ADStateModule:resetTrailerState()
     self.fpTrailerUniqueId = nil -- sauvegarde (remorque chargée après le tracteur)
     self.fpTrailerNetId = nil -- client : remorque pas encore reçue
     self.fpSwapFolder = nil
+    self.fpDeliverJobs = "" -- Charger et livrer autonome (texte codé), voir DeliverJobs.lua
 end
 
 function ADStateModule:loadTrailerState(xmlFile, key)
@@ -34,6 +35,7 @@ function ADStateModule:loadTrailerState(xmlFile, key)
     if self.fpSwapFolder == "" then
         self.fpSwapFolder = nil
     end
+    self.fpDeliverJobs = xmlFile:getValue(key .. "#fpDeliverJobs") or ""
 end
 
 function ADStateModule:saveTrailerState(xmlFile, key)
@@ -45,6 +47,9 @@ function ADStateModule:saveTrailerState(xmlFile, key)
     if self.fpSwapFolder ~= nil and self.fpSwapFolder ~= "" then
         xmlFile:setValue(key .. "#fpSwapFolder", self.fpSwapFolder)
     end
+    if self.fpDeliverJobs ~= nil and self.fpDeliverJobs ~= "" then
+        xmlFile:setValue(key .. "#fpDeliverJobs", self.fpDeliverJobs)
+    end
 end
 
 function ADStateModule:writeTrailerState(streamId)
@@ -55,6 +60,7 @@ function ADStateModule:writeTrailerState(streamId)
         NetworkUtil.writeNodeObjectId(streamId, trailerId)
     end
     streamWriteString(streamId, self.fpSwapFolder or "")
+    streamWriteString(streamId, self.fpDeliverJobs or "")
 end
 
 function ADStateModule:readTrailerState(streamId)
@@ -70,6 +76,7 @@ function ADStateModule:readTrailerState(streamId)
     if self.fpSwapFolder == "" then
         self.fpSwapFolder = nil
     end
+    self.fpDeliverJobs = streamReadString(streamId)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -98,6 +105,12 @@ end
 -- dossier des places de l'échange de bennes (nil = pas d'échange)
 function ADStateModule:getFpSwapFolder()
     return self.fpSwapFolder
+end
+
+-- Charger et livrer autonome : réglages codés (DeliverJobs.lua : encode / decode)
+function ADStateModule:setFpDeliverJobs(text)
+    self.fpDeliverJobs = text or ""
+    self:raiseDirtyFlag()
 end
 
 function ADStateModule:setFpSwapFolder(folder)

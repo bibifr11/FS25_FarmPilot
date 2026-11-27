@@ -162,6 +162,7 @@ function ADHudIcon:renderDefaultText(vehicle, fontSize, posX, posY)
     end
 
     local lines = self:splitTextByLength(textToShow, fontSize, self.size.width - 4 * AutoDrive.Hud.gapWidth - 3 * AutoDrive.Hud.headerIconWidth)
+    if ADDeliverJobs ~= nil and ADDeliverJobs.hudHeader ~= nil then local okH, extra = FarmPilotCall(ADDeliverJobs.hudHeader, vehicle) if okH and extra ~= nil then for _, l in ipairs(extra) do lines[#lines + 1] = l end end end -- Chargement et livraison : tâche en cours au-dessus, voir DeliverJobs.lua
 
     if #lines ~= self.lastLineCount and self.ov ~= nil then
         self.ov:setDimension(nil, self.size.height + (textHeight + AutoDrive.Hud.gapHeight) * (#lines - 1))        
@@ -303,7 +304,7 @@ end
 function ADHudIcon:updateVisibility(vehicle)
     local newVisibility = self.isVisible
     if self.name == "unloadOverlay" then
-        if (vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD) then
+        if (vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD) then
             newVisibility = true
         else
             newVisibility = false
@@ -311,7 +312,7 @@ function ADHudIcon:updateVisibility(vehicle)
     end
 
     if self.name == "fruitOverlay" then
-        if (vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD) then
+        if (vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD) then
             newVisibility = true
         else
             newVisibility = false
@@ -336,19 +337,19 @@ end
 function ADHudIcon:updateIcon(vehicle)
     local newIcon = self.image
     if self.name == "unloadOverlay" then
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD then
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD then
             newIcon = "ad_gui.tipper_load"
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
             newIcon = "ad_gui.tipper_overlay"
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
             newIcon = "ad_gui.tipper_overlay"
         end
     elseif self.name == "destinationOverlay" then
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
             newIcon = "ad_gui.tipper_load"
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DELIVERTO then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DELIVERTO then
             newIcon = "ad_gui.tipper_overlay"
-        elseif vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_BGA then
+        elseif vehicle.ad.stateModule:getHudMode() ~= AutoDrive.MODE_BGA then
             newIcon = "ad_gui.destination"
         end
     end

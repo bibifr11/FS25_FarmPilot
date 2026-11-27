@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!--
+  FarmPilot : profils de la fenêtre « Plan du champ » (gui/fieldPlanGUI.xml, scripts/Gui/FieldPlanGUI.lua),
+  chargés par ADFieldPlanGui.load. Couleurs de la maquette validée : fond bleu nuit, panneau plus clair,
+  titres or, textes gris clair.
+  Aucun élément à image ici : le fond du panneau est peint par le code (FieldPlanGUI.lua, hud/pixel_white.dds) ;
+  un Bitmap avec imageSliceId « noSlice » sans UVs affiche l'atlas entier de l'interface du jeu.
+-->
+<GUIProfiles>
+    <Profile name="fp_planBrand" extends="baseReference" with="anchorTopLeft">
+        <size value="240px 44px"/>
+        <textSize value="30px"/>
+        <textBold value="true"/>
+        <textColor value="1 0.76 0.25 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planSubtitle" extends="baseReference" with="anchorTopLeft">
+        <size value="1000px 44px"/>
+        <textSize value="22px"/>
+        <textColor value="0.72 0.75 0.80 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planCloseButton" extends="fp_settingsGearButton" with="anchorTopRight">
+        <size value="36px 36px"/>
+        <iconSize value="28px 28px"/>
+        <iconSliceId value="ad_gui.input_toggleHud_1"/>
+    </Profile>
+    <Profile name="fp_planArea" extends="emptyPanel" with="anchorTopLeft">
+        <size value="970px 720px"/>
+    </Profile>
+    <Profile name="fp_planPanel" extends="emptyPanel" with="anchorTopLeft">
+        <size value="600px 816px"/>
+    </Profile>
+    <Profile name="fp_planSection" extends="baseReference" with="anchorTopLeft">
+        <size value="540px 36px"/>
+        <textSize value="22px"/>
+        <textBold value="true"/>
+        <textColor value="1 0.76 0.25 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planRowLabel" extends="baseReference" with="anchorTopLeft">
+        <size value="250px 44px"/>
+        <textSize value="18px"/>
+        <textColor value="0.72 0.75 0.80 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planOption" extends="fs25_settingsMultiTextOption" with="anchorTopLeft">
+        <size value="290px 44px"/>
+    </Profile>
+    <Profile name="fp_planVehicleName" extends="baseReference" with="anchorTopLeft">
+        <size value="390px 30px"/>
+        <textSize value="17px"/>
+        <textColor value="0.92 0.93 0.95 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planVehicleWidth" extends="fp_planVehicleName">
+        <size value="90px 30px"/>
+        <textAlignment value="right"/>
+        <textColor value="0.72 0.75 0.80 1"/>
+    </Profile>
+    <Profile name="fp_planCoverage" extends="baseReference" with="anchorTopLeft">
+        <size value="540px 28px"/>
+        <textSize value="15px"/>
+        <textColor value="0.72 0.75 0.80 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_planMessage" extends="fp_planCoverage">
+        <size value="540px 48px"/>
+        <textColor value="1 0.85 0.55 1"/>
+        <textMaxNumLines value="2"/>
+        <textAutoWidth value="false"/>
+    </Profile>
+</GUIProfiles>

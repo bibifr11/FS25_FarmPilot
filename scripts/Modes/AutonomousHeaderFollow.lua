@@ -535,6 +535,10 @@ function ADHeaderFlow.fetchMonitor(mode, dt)
     if v.ad.pathFinderModule ~= nil then
         v.ad.pathFinderModule:reset()
     end
+    -- (27/11) créneau calculé à part avant d'abandonner (Tasks/FetchFrontToolShunt.lua)
+    if task.shuntStart ~= nil and task:shuntStart() then
+        return
+    end
     task:finish("noPath")
 end
 

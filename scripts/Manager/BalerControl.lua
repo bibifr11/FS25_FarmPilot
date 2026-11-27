@@ -23,7 +23,8 @@
 --   ne la prend que pour les presses « non-stop », ici pour toutes : ralentir ne gêne jamais).
 -- - mustStop(baler) : chambre pleine ou porte ouverte (éjection d'une balle ronde) comme le jeu ; presse-enrubanneuse :
 --   balle en cours (prise, enrubannage, balle finie, pose) ; presse demandée au travail (prepare) pas encore en route
---   ou pick-up pas baissé. Balle enrubannée finie que le jeu ne pose pas : on la fait poser (ADBaleWrapper.
+--   ou pick-up pas baissé. (19/11) setPickup(baler, down) : pick-up relevé pendant les manœuvres entre deux andains,
+--   baissé sur la ligne de l'andain (WindrowBaleTask.lua). Balle enrubannée finie que le jeu ne pose pas : on la fait poser (ADBaleWrapper.
 --   dropIfFinished) au bout de FINISH_GRACE ms. Presse pas prête au bout de NOT_READY_WARN ms : journal et message
 --   (une fois), elle reste arrêtée.
 -- - twineEmpty(baler) : plus de ficelle / filet (ADBalerManager.consumable : getConsumableIsAvailable du jeu ; le jeu
@@ -233,11 +234,21 @@ local function stepPrepare(baler, st)
         foldTo(baler, fs ~= nil and (fs.turnOnFoldDirection or 1) or 1)
         return false
     end
-    if not ADBalerControl.isTurnedOn(baler) and baler.setIsTurnedOn ~= nil then
+    if not st.pickupUp and not ADBalerControl.isTurnedOn(baler) and baler.setIsTurnedOn ~= nil then
         local can = baler.getCanBeTurnedOn == nil or safe(baler.getCanBeTurnedOn, baler) == true
         if can then
             FarmPilotCall(baler.setIsTurnedOn, baler, true)
         end
+    end
+    -- (19/11) pick-up relevé voulu (manœuvres entre deux andains : setPickup) : relevé, la presse reste en route
+    if st.pickupUp then
+        if ADBalerControl.isLowered(baler) and (st.raiseTry == nil or now() < st.raiseTry or now() - st.raiseTry >= ADBalerControl.LOWER_RETRY) then
+            st.raiseTry = now()
+            setLowered(baler, false)
+        end
+        -- le jeu refuse la mise en route pick-up relevé (Krone BiG Pack) : prête dès qu'elle est dépliée, mise en
+        -- route une fois le pick-up baissé sur l'andain
+        return ADBalerControl.isUnfolded(baler)
     end
     if not ADBalerControl.isLowered(baler) and (st.lowerTry == nil or now() < st.lowerTry or now() - st.lowerTry >= ADBalerControl.LOWER_RETRY) then
         st.lowerTry = now()
@@ -314,6 +325,25 @@ function ADBalerControl.prepare(baler)
             nameOf(baler), ADBalerControl.stateText(baler), tostring(st.saved.autoDrop))
     end
     return stepPrepare(baler, st)
+end
+
+-- (19/11) pick-up baissé (down = true : sur l'andain) ou relevé (manœuvres, trajets entre deux andains : les andains
+-- croisés ne sont pas ramassés en travers) ; presse au travail (prepare) seulement, appel répété sans risque
+function ADBalerControl.setPickup(baler, down)
+    if baler == nil or baler.isDeleted then
+        return
+    end
+    local st = stateOf(baler)
+    local up = down ~= true
+    if st.pickupUp == up then
+        return
+    end
+    st.pickupUp = up
+    st.lowerTry, st.raiseTry = nil, nil
+    log("presse « %s » : pick-up %s", nameOf(baler), up and "relevé (manœuvre)" or "baissé (andain)")
+    if st.wanted then
+        stepPrepare(baler, st)
+    end
 end
 
 -- (15/11) balle finie encore dans la presse : le jeu refuse alors le repli (Baler:getIsFoldAllowed : balle dans le canal
@@ -405,6 +435,7 @@ function ADBalerControl.release(baler, forRoad, noEmpty)
     end
     local st = stateOf(baler)
     st.wanted = false
+    st.pickupUp = nil
     st.stopReason = nil
     st.finishedSince = nil
     st.emptying = nil

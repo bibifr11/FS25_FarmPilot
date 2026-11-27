@@ -104,6 +104,8 @@ ADHeaderPlaceTask.STATE_PLAN = 1
 ADHeaderPlaceTask.STATE_PLANNING = 2
 ADHeaderPlaceTask.STATE_DRIVING = 3
 ADHeaderPlaceTask.STATE_STOPPING = 4
+ADHeaderPlaceTask.STATE_ALIGN = 5       -- (27/11) place hors de la route : avance tout droit jusqu'à la remorque alignée
+ADHeaderPlaceTask.STATE_ALIGN_STOP = 6
 
 -- spots : endroits à essayer dans l'ordre (Modes/AutonomousHeaderCollect.lua : collectSpots) ; sans liste, l'endroit
 -- entre la moissonneuse et le tracteur (spotFor)
@@ -172,6 +174,9 @@ function ADHeaderPlaceTask:update(dt)
                 return
             end
             which = string.format(", endroit %d/%d%s", self.spotIndex, #self.spots, spot.narrow and " (juste la largeur de la barre)" or "")
+            if self.onSpot ~= nil then
+                self.onSpot(spot)
+            end
         else
             spot = ADHeaderPlaceTask.spotFor(self.vehicle, self.combine, self.header, self.trailer)
             if spot == nil then
@@ -186,7 +191,15 @@ function ADHeaderPlaceTask:update(dt)
         pf.noFallback = true
         -- (15/11) règles de base : culture des champs voisins et îlots oubliés ignorés (PathFinderModuleEntrance.lua)
         pf.cropCombine = self.combine
-        pf:startPathPlanningTo({ x = spot.x, y = 0, z = spot.z }, { x = spot.dirX, z = spot.dirZ })
+        -- (26/11) place dans le champ à récolter : jamais sur un autre champ (zone posée par
+        -- Modes/AutonomousHeaderYard.lua, fieldSpotTry)
+        pf.fpArea = self.area
+        -- (27/11) place hors de la route (Modes/AutonomousHeaderYard.lua, yardStraight) : le chemin vise un point
+        -- spot.straight m avant la place, la fin de la pose est ajoutée en ligne droite : la remorque arrive alignée
+        local straight = spot.straight or 0
+        self.straightSpot = straight > 0 and spot or nil
+        self.curSpot = spot
+        pf:startPathPlanningTo({ x = spot.x - spot.dirX * straight, y = 0, z = spot.z - spot.dirZ * straight }, { x = spot.dirX, z = spot.dirZ })
         -- quiet (essais répétés toutes les minutes) : écrit seulement quand un chemin est trouvé
         -- label : autre trajet que l'entrée dans le champ (place hors de la route, AutonomousHeaderYard.lua)
         self.spotText = string.format("%s : %s (%.0f, %.0f)%s", name, self.label or "entre dans le champ vers la moissonneuse", spot.x, spot.z, which or "")
@@ -200,6 +213,21 @@ function ADHeaderPlaceTask:update(dt)
         if pf:hasFinished() then
             local path = pf:getPath()
             if path == nil or #path == 0 then
+                -- (27/11, essai 1.3.4.1 champ 80) pas de chemin jusqu'au début de la ligne droite (demi-tour sur
+                -- place, virages trop serrés) : la même place visée directement, comme avant, avant tout autre endroit
+                local sp = self.straightSpot
+                if sp ~= nil and self.curSpot == sp then
+                    self.straightSpot = nil
+                    ADHeaderFlow.log("%s : pas de chemin jusqu'au début de la ligne droite, place (%.0f, %.0f) visée directement", name, sp.x, sp.z)
+                    pf:reset()
+                    pf.noFallback = true
+                    pf.cropCombine = self.combine
+                    pf.fpArea = self.area
+                    pf:startPathPlanningTo({ x = sp.x, y = 0, z = sp.z }, { x = sp.dirX, z = sp.dirZ })
+                    self:hold(dt)
+                    self.timer = 0
+                    return
+                end
                 if self.spots ~= nil and self.spotIndex < #self.spots then
                     -- pas de chemin jusqu'à cet endroit : le suivant
                     if not self.quiet then
@@ -215,6 +243,20 @@ function ADHeaderPlaceTask:update(dt)
             end
             if self.quiet and self.spotText ~= nil then
                 ADHeaderFlow.log("%s", self.spotText)
+            end
+            local sp = self.straightSpot
+            if sp ~= nil then
+                local last = path[#path]
+                local len = MathUtil.vector2Length(sp.x - last.x, sp.z - last.z)
+                local n = math.floor(len / 2)
+                for k = 1, n do
+                    local f = k / n
+                    local x, z = last.x + (sp.x - last.x) * f, last.z + (sp.z - last.z) * f
+                    local y = (getTerrainHeightAtWorldPos ~= nil and g_currentMission ~= nil and g_currentMission.terrainRootNode ~= nil)
+                        and getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z) or last.y
+                    table.insert(path, { x = x, y = y, z = z, dirX = sp.dirX, dirZ = sp.dirZ })
+                end
+                ADHeaderFlow.log("%s : fin de pose en ligne droite sur %.0f m jusqu'à (%.0f, %.0f)", name, len, sp.x, sp.z)
             end
             self.vehicle.ad.drivePathModule:setWayPoints(path)
             self.state = ADHeaderPlaceTask.STATE_DRIVING
@@ -234,12 +276,85 @@ function ADHeaderPlaceTask:update(dt)
         else
             dpm:update(dt)
         end
+    elseif self.state == ADHeaderPlaceTask.STATE_ALIGN then
+        local dpm = self.vehicle.ad.drivePathModule
+        if self:trailerAngle() <= ADHeaderFlow.YARD_ALIGN_ANGLE or dpm:isTargetReached() or self.timer > ADHeaderPlaceTask.DRIVE_TIMEOUT then
+            self:hold(dt)
+            self.state = ADHeaderPlaceTask.STATE_ALIGN_STOP
+            self.timer = 0
+        else
+            dpm:update(dt)
+        end
     else
         self:hold(dt)
         if math.abs(self.vehicle.lastSpeedReal or 0) < 0.0015 or self.timer > ADHeaderPlaceTask.STOP_TIMEOUT then
+            if self.state == ADHeaderPlaceTask.STATE_STOPPING and self:startAlign(name) then
+                return
+            end
+            if self.state == ADHeaderPlaceTask.STATE_ALIGN_STOP then
+                local x, _, z = getWorldTranslation(self.vehicle.components[1].node)
+                self.alignMoved = MathUtil.vector2Length(x - self.alignFrom.x, z - self.alignFrom.z)
+                ADHeaderFlow.log("%s : fin de pose alignée : avancé de %.1f m, remorque à %.0f° du tracteur", name, self.alignMoved, self:trailerAngle())
+            end
             self:finish("ok")
         end
     end
+end
+
+-- angle (°) entre le tracteur et la remorque
+function ADHeaderPlaceTask:trailerAngle()
+    local tx, _, tz = localDirectionToWorld(self.vehicle.components[1].node, 0, 0, 1)
+    local rx, _, rz = localDirectionToWorld(self.trailer.components[1].node, 0, 0, 1)
+    local a = math.abs(math.deg(math.atan2(tx, tz) - math.atan2(rx, rz))) % 360
+    return a > 180 and 360 - a or a
+end
+
+-- (27/11, essai 1.3.4.3) place hors de la route seulement (align) : tracteur plié, il avance tout droit si c'est libre
+function ADHeaderPlaceTask:startAlign(name)
+    local maxLen = ADHeaderFlow.YARD_ALIGN_MAX or 0
+    if not self.align or maxLen <= 0 or ADHeaderFlow.yardAheadFree == nil then
+        return false
+    end
+    local angle = self:trailerAngle()
+    if angle <= ADHeaderFlow.YARD_ALIGN_ANGLE then
+        return false
+    end
+    local node = self.vehicle.components[1].node
+    local x, y, z = getWorldTranslation(node)
+    local dx, _, dz = localDirectionToWorld(node, 0, 0, 1)
+    local l = MathUtil.vector2Length(dx, dz)
+    if l < 0.001 then
+        return false
+    end
+    dx, dz = dx / l, dz / l
+    -- (27/11, essai 1.3.4.4 : avancé de 10 m vers la serre) : YARD_ALIGN_KEEP m gardés libres au-delà, la plus
+    -- longue avancée possible
+    local keep = ADHeaderFlow.YARD_ALIGN_KEEP or 0
+    local ok, free, why
+    while maxLen >= 2 do
+        ok, free, why = FarmPilotCall(ADHeaderFlow.yardAheadFree, self.vehicle, self.job or {}, x, z, dx, dz, maxLen + keep)
+        if ok and free then
+            break
+        end
+        maxLen = maxLen - 2
+    end
+    if not ok or not free then
+        ADHeaderFlow.log("%s : remorque à %.0f° du tracteur, pas la place d'avancer tout droit pour l'aligner (%s)", name, angle, tostring(ok and why or free))
+        return false
+    end
+    local path = {}
+    for along = 2, maxLen, 2 do
+        local px, pz = x + dx * along, z + dz * along
+        local py = (getTerrainHeightAtWorldPos ~= nil and g_currentMission ~= nil and g_currentMission.terrainRootNode ~= nil)
+            and getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, px, 0, pz) or y
+        table.insert(path, { x = px, y = py, z = pz, dirX = dx, dirZ = dz })
+    end
+    ADHeaderFlow.log("%s : remorque à %.0f° du tracteur, avance tout droit (%.0f m au plus) pour l'aligner", name, angle, maxLen)
+    self.alignFrom = { x = x, z = z }
+    self.vehicle.ad.drivePathModule:setWayPoints(path)
+    self.state = ADHeaderPlaceTask.STATE_ALIGN
+    self.timer = 0
+    return true
 end
 
 function ADHeaderPlaceTask:finish(result)
@@ -249,6 +364,7 @@ function ADHeaderPlaceTask:finish(result)
     local pf = self.vehicle.ad ~= nil and self.vehicle.ad.pathFinderModule or nil
     if pf ~= nil then
         pf.cropCombine = nil
+        pf.fpArea = nil
     end
     self.result = result
     self.vehicle.ad.taskModule:setCurrentTaskFinished()

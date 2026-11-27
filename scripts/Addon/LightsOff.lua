@@ -3,7 +3,7 @@
 -- Addon : feux du véhicule quand AutoDrive coupe le moteur.
 --
 -- Règle : moteur coupé par AutoDrive : seuls les phares de base restent allumés (s'ils l'étaient déjà), puis les
--- feux sont remis comme avant au redémarrage du moteur. AutoDrive qui s'arrête gère lui-même les feux.
+-- feux sont remis comme avant au redémarrage du moteur. Charger et livrer en attente : tous les feux éteints. AutoDrive qui s'arrête gère lui-même les feux.
 --
 -- Branché par : AutoDriveAddon.lua (install au chargement de la carte : enveloppe AutoDrive.updateAutoDriveLights,
 -- appelée à chaque image ; TurnLightsBends.lua l'enveloppe ensuite à son tour).
@@ -76,16 +76,22 @@ function ADAddonLightsOff.install(autoDrive)
 
         local isActive = vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil and vehicle.ad.stateModule:isActive()
 
-        if isActive and not vehicle:getIsMotorStarted() then
+        -- Charger et livrer en attente (rien à faire) : tous les feux éteints, remis au départ (DeliverJobs.lua)
+        local deliverWait = isActive and vehicle.ad.fpDeliverWaitUntil ~= nil and (g_time or 0) < vehicle.ad.fpDeliverWaitUntil
+
+        if isActive and (not vehicle:getIsMotorStarted() or deliverWait) then
             if vehicle.adAddonSavedLights == nil then
                 vehicle.adAddonSavedLights = getLightsState(vehicle)
                 vehicle.adAddonParkedLights = getParkedState(vehicle.adAddonSavedLights)
+            end
+            if deliverWait then
+                vehicle.adAddonParkedLights.mask = 0
             end
             applyLightsState(vehicle, vehicle.adAddonParkedLights)
             return
         end
 
-        if vehicle.adAddonSavedLights ~= nil and vehicle:getIsMotorStarted() then
+        if vehicle.adAddonSavedLights ~= nil and vehicle:getIsMotorStarted() and not deliverWait then
             applyLightsState(vehicle, vehicle.adAddonSavedLights)
             vehicle.adAddonSavedLights = nil
             vehicle.adAddonParkedLights = nil

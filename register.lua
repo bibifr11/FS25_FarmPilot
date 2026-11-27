@@ -81,6 +81,10 @@ DeckerMMIV
 
 source(Utils.getFilename("scripts/Utils/FarmPilotLogFilter.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Utils/FarmPilotTraces.lua", g_currentModDirectory)) -- traces privées : fichier à part, interrupteur sur le PC
+if fileExists(Utils.getFilename("scripts/TestLogs/TestLogs.lua", g_currentModDirectory)) then -- logs de test par section : version de test seulement
+    source(Utils.getFilename("scripts/TestLogs/TestLogsFunctions.lua", g_currentModDirectory))
+    source(Utils.getFilename("scripts/TestLogs/TestLogs.lua", g_currentModDirectory))
+end
 source(Utils.getFilename("scripts/AutoDrive.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Utils/AutoDriveVehicleData.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Utils/AutoDrivePlaceableData.lua", g_currentModDirectory))
@@ -122,11 +126,15 @@ source(Utils.getFilename("scripts/Events/HudInputEvent.lua", g_currentModDirecto
 source(Utils.getFilename("scripts/Hud/HudModeGuide.lua", g_currentModDirectory)) -- (18/11) guide des modes : colonne des icônes de mode à droite du HUD
 source(Utils.getFilename("scripts/Events/AutonomousToolEvent.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Events/TrailerSwapEvent.lua", g_currentModDirectory)) -- dossier des places de l'échange de bennes
+source(Utils.getFilename("scripts/Events/DeliverJobsEvent.lua", g_currentModDirectory)) -- Charger et livrer autonome : réglages envoyés au serveur
 source(Utils.getFilename("scripts/Events/HeaderTractorEvent.lua", g_currentModDirectory)) -- véhicule de la remorque porte-barre
 source(Utils.getFilename("scripts/Events/SiloCompactEvent.lua", g_currentModDirectory)) -- fenêtre « Tassage du silo » : réglages, Démarrer / Arrêter
 source(Utils.getFilename("scripts/Events/LoaderEvent.lua", g_currentModDirectory)) -- (16/11) mode « Chargeur » : réglages du HUD
 source(Utils.getFilename("scripts/Events/DebugSettingsEvent.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Events/StartStopEvent.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Events/FieldPlanEvent.lua", g_currentModDirectory)) -- (17/11) plan du champ, du serveur aux clients
+source(Utils.getFilename("scripts/Events/FieldTeamEvent.lua", g_currentModDirectory)) -- (17/11) équipe et progression d'un plan, du serveur aux clients
+source(Utils.getFilename("scripts/Events/FieldPlanWindowEvent.lua", g_currentModDirectory)) -- (17/11) fenêtre « Plan du champ » : réglages au serveur, plan au client
 
 source(Utils.getFilename("scripts/Events/Graph/CreateMapMarkerEvent.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Events/Graph/DeleteMapMarkerEvent.lua", g_currentModDirectory))
@@ -175,6 +183,7 @@ source(Utils.getFilename("scripts/Manager/DirtRoadAccessZone.lua", g_currentModD
 source(Utils.getFilename("scripts/Manager/AccessRoadManager.lua", g_currentModDirectory)) -- 4e type « route d'accès », voir AccessRoadManager.lua
 source(Utils.getFilename("scripts/Manager/AccessRoadStart.lua", g_currentModDirectory)) -- pas de départ sur une route d'accès, voir AccessRoadStart.lua
 source(Utils.getFilename("scripts/Manager/RoadSpeedManager.lua", g_currentModDirectory)) -- vitesse par type de route (calcul et conduite), voir RoadSpeedManager.lua
+source(Utils.getFilename("scripts/Manager/GroundSpeedManager.lua", g_currentModDirectory)) -- limitation de vitesse au choix : aucune, sol et roues, routes, voir GroundSpeedManager.lua
 source(Utils.getFilename("scripts/Manager/GateRegistry.lua", g_currentModDirectory)) -- portails et portes animés de la carte, voir GateRegistry.lua
 source(Utils.getFilename("scripts/Manager/GateManager.lua", g_currentModDirectory)) -- portail fermé sur la route : ouvert puis refermé, voir GateManager.lua
 source(Utils.getFilename("scripts/Manager/RoadTypesVehicles.lua", g_currentModDirectory)) -- routes secondaires / tertiaires par type de véhicule, voir RoadTypesVehicles.lua
@@ -197,6 +206,7 @@ source(Utils.getFilename("scripts/Tasks/StopAndDisableADTask.lua", g_currentModD
 source(Utils.getFilename("scripts/Tasks/DetachToolTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FetchToolTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FetchFrontToolTask.lua", g_currentModDirectory)) -- mode Autonome : attelage avant
+source(Utils.getFilename("scripts/Tasks/FetchFrontToolShunt.lua", g_currentModDirectory)) -- mode Autonome : créneau en face de la barre de coupe
 source(Utils.getFilename("scripts/Tasks/FrontPlaceTask.lua", g_currentModDirectory)) -- mode Autonome : outil avant posé à côté
 source(Utils.getFilename("scripts/Tasks/HeaderDropTask.lua", g_currentModDirectory)) -- mode Autonome : barre de coupe reposée sur sa remorque
 source(Utils.getFilename("scripts/Tasks/HeaderBackInTask.lua", g_currentModDirectory)) -- mode Autonome : remorque porte-barre reculée dans l'entrée du champ
@@ -217,13 +227,13 @@ source(Utils.getFilename("scripts/Tasks/EmptyHarvesterTask.lua", g_currentModDir
 source(Utils.getFilename("scripts/Tasks/WaitForCallTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/WaitForCallTaskFieldPark.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/WaitForCallTaskRoadside.lua", g_currentModDirectory))
-source(Utils.getFilename("scripts/Tasks/WaitForCallTaskOffFieldPoint.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/ClearCropTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskClear.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskHandover.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskChopperRoute.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskChopperUTurn.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskBandFirst.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FollowCombineTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FollowCombineTaskChaseLine.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FollowCombineTaskTurn.lua", g_currentModDirectory))
@@ -259,6 +269,7 @@ source(Utils.getFilename("scripts/Modules/TrafficYieldModuleRoute.lua", g_curren
 source(Utils.getFilename("scripts/Modules/TrafficYieldModuleAnticipation.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/TrafficYieldModuleDeadlock.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/TrafficYieldModulePassWatch.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Modules/TrafficYieldModuleOneOrder.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/TrafficYieldModuleEarlyPlan.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/TrafficYieldModuleApproach.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/TrafficYieldModuleSingleTrack.lua", g_currentModDirectory))
@@ -291,6 +302,7 @@ source(Utils.getFilename("scripts/Modules/FieldParkModuleSearch.lua", g_currentM
 source(Utils.getFilename("scripts/Modules/FieldParkModuleSameField.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModulePath.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModuleEntrance.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Tasks/WaitForCallTaskOffFieldPoint.lua", g_currentModDirectory)) -- après FieldParkModule.lua (ADFieldPark)
 source(Utils.getFilename("scripts/Modules/BandTurnModule.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/BandTurnModuleChopperSearch.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/BandTurnModuleDrive.lua", g_currentModDirectory))
@@ -301,6 +313,7 @@ source(Utils.getFilename("scripts/Modules/TaskModule.lua", g_currentModDirectory
 source(Utils.getFilename("scripts/Modules/TrailerModule.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModule.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleField.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Modules/PathFinderModuleArea.lua", g_currentModDirectory)) -- (17/11) zone imposée pour un trajet (travail au champ : champ + bordure)
 source(Utils.getFilename("scripts/Modules/PathFinderModuleCropMap.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleFieldScan.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleCrop.lua", g_currentModDirectory))
@@ -342,6 +355,7 @@ source(Utils.getFilename("scripts/Modes/CombineUnloaderModeCourseplay.lua", g_cu
 source(Utils.getFilename("scripts/Modes/CombineUnloaderModeChopperChase.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modes/CombineUnloaderModeCutLine.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modes/CombineUnloaderModePlaceGuard.lua", g_currentModDirectory)) -- (19/11) place sous la goulotte jamais sur un autre champ
+source(Utils.getFilename("scripts/Modes/CombineUnloaderModeOtherField.lua", g_currentModDirectory)) -- (22/11) benne sur un autre champ : d'abord vers le point du champ par le réseau
 source(Utils.getFilename("scripts/Modes/AutonomousMode.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modes/AutonomousFront.lua", g_currentModDirectory)) -- mode Autonome : attelage avant (outils frontaux, masses)
 source(Utils.getFilename("scripts/Modes/AutonomousNoseIn.lua", g_currentModDirectory)) -- mode Autonome : entrée le nez en avant dans une place prise en marche arrière
@@ -352,6 +366,7 @@ source(Utils.getFilename("scripts/Manager/AutonomousManagerTools.lua", g_current
 source(Utils.getFilename("scripts/Manager/AutonomousManagerFront.lua", g_currentModDirectory)) -- mode Autonome : attelage avant (outils frontaux, masses)
 source(Utils.getFilename("scripts/Manager/AutonomousManagerCourses.lua", g_currentModDirectory)) -- mode Autonome : parcours enregistrés de Courseplay
 source(Utils.getFilename("scripts/Manager/SeederManager.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Manager/LevelWatch.lua", g_currentModDirectory)) -- Charger et livrer autonome : niveaux de la ferme
 source(Utils.getFilename("scripts/Manager/MassZoneManager.lua", g_currentModDirectory)) -- (17/11) zone des masses : carré au sol après une destination
 source(Utils.getFilename("scripts/Manager/BalerManager.lua", g_currentModDirectory)) -- presse : presse attelée, andains, ficelle / filet
 source(Utils.getFilename("scripts/Modes/AutonomousRefill.lua", g_currentModDirectory))
@@ -375,6 +390,8 @@ source(Utils.getFilename("scripts/Modes/AutonomousHeaderNextField.lua", g_curren
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderLeave.lua", g_currentModDirectory)) -- (17/11) une moissonneuse ne quitte jamais un champ avec la coupe montée
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderRoadBack.lua", g_currentModDirectory)) -- remorque porte-barre reculée tout droit jusqu'à la route, barre prise au croisement
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderYard.lua", g_currentModDirectory)) -- remorque porte-barre posée hors de la route près du bout quand rien ne va le long de la route
+source(Utils.getFilename("scripts/Modes/AutonomousHeaderPlanStart.lua", g_currentModDirectory)) -- remorque porte-barre : trajet de la moissonneuse jusqu'au départ du plan contrôlé avant la pose
+source(Utils.getFilename("scripts/Modes/AutonomousHeaderAccess.lua", g_currentModDirectory)) -- barre prise : trajet calculé avant la pose, roulé jusqu'au départ du plan
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderReturn.lua", g_currentModDirectory)) -- fin de champ : moissonneuse et remorque porte-barre gardent leur écart sur la route du retour
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderGate.lua", g_currentModDirectory)) -- la moissonneuse attend en face de l'entrée du champ, la barre est arrêtée devant elle
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderStuck.lua", g_currentModDirectory)) -- (16/11) tracteur de la remorque porte-barre bloqué par un objet fixe : endroit suivant, jamais d'attente sans fin
@@ -397,8 +414,10 @@ source(Utils.getFilename("scripts/Tasks/WindrowBaleTask.lua", g_currentModDirect
 source(Utils.getFilename("scripts/Modes/AutonomousWindrow.lua", g_currentModDirectory)) -- (15/11) presse en Autonome : arrivée, recherche, pressage, recharge, fin de champ
 source(Utils.getFilename("scripts/Modes/AutonomousFuel.lua", g_currentModDirectory)) -- plein de carburant : Courseplay à sec, avant le champ suivant
 source(Utils.getFilename("scripts/Modes/TrailerHitch.lua", g_currentModDirectory)) -- modes avec benne : remorque à atteler, reposée à sa place
+source(Utils.getFilename("scripts/Modes/MassAutoModes.lua", g_currentModDirectory)) -- « Masse auto » dans les modes avec benne (après TrailerHitch.lua)
 source(Utils.getFilename("scripts/Hud/HudLoadPoint.lua", g_currentModDirectory)) -- chargement : produits du point de chargement, remorque adaptée
 source(Utils.getFilename("scripts/Modes/TrailerSwap.lua", g_currentModDirectory)) -- échange de bennes à la livraison
+source(Utils.getFilename("scripts/Manager/DeliverJobs.lua", g_currentModDirectory)) -- Charger et livrer autonome : tâches, choix selon les niveaux, attente
 source(Utils.getFilename("scripts/Modes/AutonomousParkUnload.lua", g_currentModDirectory)) -- bouton parking : benne pas vide, vidée d'abord
 source(Utils.getFilename("scripts/Modes/AutonomousUnloaderReclaim.lua", g_currentModDirectory)) -- (17/11) benne qui rentre au garage reprise par la machine qui cherche une benne
 source(Utils.getFilename("scripts/Modes/AutonomousFieldExit.lua", g_currentModDirectory)) -- mode Autonome : départ depuis un champ, sortie par l'entrée du champ d'abord (enveloppe les tâches de route)
@@ -422,11 +441,15 @@ source(Utils.getFilename("scripts/Gui/SprayerSettingsGUI.lua", g_currentModDirec
 source(Utils.getFilename("scripts/Gui/BaleLoaderSettingsGUI.lua", g_currentModDirectory)) -- fenêtre de la remorque à balles, voir BaleLoaderSettingsGUI.lua
 source(Utils.getFilename("scripts/Gui/BalerSettingsGUI.lua", g_currentModDirectory)) -- (15/11) fenêtre de la presse, voir BalerSettingsGUI.lua
 source(Utils.getFilename("scripts/Gui/TrailerSwapGUI.lua", g_currentModDirectory)) -- fenêtre « Échange de bennes », voir TrailerSwapGUI.lua
+source(Utils.getFilename("scripts/Gui/DeliverJobsGUI.lua", g_currentModDirectory)) -- fenêtre « Charger et livrer » autonome
+source(Utils.getFilename("scripts/Gui/DeliverTaskGUI.lua", g_currentModDirectory)) -- fenêtre « Charger et livrer » : une tâche, marqueur d'attente
+source(Utils.getFilename("scripts/Gui/DeliverLevelGUI.lua", g_currentModDirectory)) -- fenêtre « Niveau souhaité » d'une tâche Charger et livrer
 source(Utils.getFilename("scripts/Gui/HeaderTractorGUI.lua", g_currentModDirectory)) -- fenêtre « Transport de la barre », voir HeaderTractorGUI.lua
 source(Utils.getFilename("scripts/Gui/SiloCompactGUI.lua", g_currentModDirectory)) -- (16/11) fenêtre « Tassage du silo », voir SiloCompactGUI.lua
 
 source(Utils.getFilename("scripts/Gui/EnterDestinationFilterGUI.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Gui/SettingsPage.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Gui/SettingsPageSpeedMode.lua", g_currentModDirectory)) -- réglages affichés selon la limitation de vitesse choisie, voir SettingsPageSpeedMode.lua
 source(Utils.getFilename("scripts/Manager/TireChangeManager.lua", g_currentModDirectory)) -- pneus changés automatiquement (usure d'AutoSwitch)
 source(Utils.getFilename("scripts/Utils/RootHarvester.lua", g_currentModDirectory)) -- bennes des arracheuses : côté de la goulotte, sortie du champ, file du calcul
 source(Utils.getFilename("scripts/Utils/TrailerCoverField.lua", g_currentModDirectory)) -- bâche des remorques : ouverte à l'entrée du champ, fermée à la sortie (15/11 : tous les modes)
@@ -447,6 +470,8 @@ source(Utils.getFilename("scripts/Modes/AutonomousResumeButton.lua", g_currentMo
 source(Utils.getFilename("scripts/Gui/DebugSettingsPage.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Gui/Settings.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Gui/RoadTypesGUI.lua", g_currentModDirectory)) -- fenêtre « types de véhicules » des routes, voir RoadTypesGUI.lua
+source(Utils.getFilename("scripts/Gui/FieldPlanGUI.lua", g_currentModDirectory)) -- (17/11) fenêtre « Plan du champ » (roue dentée du mode Autonome), voir FieldPlanGUI.lua
+source(Utils.getFilename("scripts/Gui/DialogTint.lua", g_currentModDirectory)) -- (22/11) fonds des fenêtres FarmPilot en uni, teinte du HUD
 
 source(Utils.getFilename("scripts/Tasks/Turns/AbstractTurn.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/Turns/ReverseOffsetTurn.lua", g_currentModDirectory))
@@ -458,6 +483,7 @@ source(Utils.getFilename("scripts/Tasks/Turns/SquareTurn.lua", g_currentModDirec
 -- fonctions de l'ancien AutoDrive Addon
 source(Utils.getFilename("scripts/Addon/AutoDriveAddon.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/LightsOff.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Addon/LightsAuto.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/TurnLights.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/TurnLightsOtherMods.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/TurnLightsBends.lua", g_currentModDirectory))
@@ -466,6 +492,48 @@ source(Utils.getFilename("scripts/Addon/EngineStop.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/Weighing.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/SiloEmpty.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Addon/RearTool.lua", g_currentModDirectory))
+
+-- générateur de champ (scripts/FieldPlan, voir l'en-tête de chaque fichier) : calcul du plan, profil d'outil, plans mémorisés, aperçu au sol
+-- catalogue de manœuvres (FieldPlanManeuver*) chargé avant le générateur ; chaque fichier n'est chargé que s'il existe
+local fieldPlanFiles = {"FieldPlanGeometry", "FieldPlanHeadlands", "FieldPlanTreeShift", "FieldPlanRows", "FieldPlanOrder", "FieldPlanCoverage", "FieldPlanGrass"}
+local fieldPlanManeuverFiles = {"FieldPlanManeuverShapes", "FieldPlanManeuverKinematics", "FieldPlanManeuverCheck", "FieldPlanManeuverCatalog"}
+for _, name in ipairs(fieldPlanManeuverFiles) do
+    fieldPlanFiles[#fieldPlanFiles + 1] = name
+end
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanHarvest" -- (17/11) récolte : côté de la goulotte dans le plan
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanChopperCorner" -- (18/11) ensileuse : coins de fourrière à elle
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanAutoCorner" -- (18/11) coins « auto » : coin récolté en avançant, arrondi au plus serré qui passe
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanUnloadSide" -- (18/11) ensileuse : côté de la benne prévu, premier tour
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanDirection" -- (18/11) sens des tours : Auto d'après l'arrivée, horaire, anti-horaire
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanSlit" -- (18/11) contour : petit trou relié au bord (poteau) et fentes de largeur nulle retirés
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanGround" -- (18/11) contour du champ = sol de champ continu (champs labourés d'un seul tenant), le même pour plan, bordure et chemin
+for _, name in ipairs({"FieldPlanGenerator", "FieldPlanRemainder", "FieldPlanToolProfile", "FieldPlanStore", "FieldPlanPreview", "FieldPlanBorder", "FieldPlanTeamPreview", "FieldPlanWindow", "FieldPlanWindowAhead", "FieldPlanWindowDraw", "FieldPlanShown"}) do -- (17/11) fenêtre « Plan du champ » : FieldPlanWindow, FieldPlanWindowDraw ; (18/11) préparée à l'avance : FieldPlanWindowAhead ; bordure permise : FieldPlanBorder ; plan dessiné = plan conduit : FieldPlanShown
+    fieldPlanFiles[#fieldPlanFiles + 1] = name
+end
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanStale" -- (18/11) reprise : plan rangé d'un autre champ ou d'un autre contour jeté, nouveau plan du bon champ
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanRouteDraw" -- (17/11) plan du champ dessiné au sol comme les routes (aperçu fpPlan, fenêtre du plan), voir FieldPlanRouteDraw.lua
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanRouteView" -- (18/11) plan au sol : véhicule du joueur seulement, 30 m / 10 m ou plan entier, bouton du HUD, fpSol, voir FieldPlanRouteView.lua
+fieldPlanFiles[#fieldPlanFiles + 1] = "DrivePathDraw" -- (24/11) trajet d'itinéraire (routes, chercheur de chemin) au sol, même interrupteur que le plan au sol, voir DrivePathDraw.lua
+for _, name in ipairs(fieldPlanFiles) do
+    local file = Utils.getFilename("scripts/FieldPlan/" .. name .. ".lua", g_currentModDirectory)
+    if fileExists(file) then source(file) end
+end
+-- (17/11) tâche de conduite du plan au champ (suivi, outil, obstacles, approche, blocages, liens avec le jeu, vitesse, entrée depuis la route d'accès, dépli au départ, raison de chaque arrêt, trajet dessiné : FieldWorkTaskDraw), avant le mode qui la lance
+for _, name in ipairs({"FieldWorkTaskFollow", "FieldWorkTask", "FieldWorkTaskObstacle", "FieldWorkTaskApproach", "FieldWorkTaskStuck", "FieldWorkTaskFuel", "FieldWorkTaskTool", "FieldWorkTaskGame", "FieldWorkTaskSpeed", "FieldWorkTaskEntry", "FieldWorkTaskUnfold", "FieldWorkTaskWait", "FieldWorkTaskMakeWay", "FieldWorkTaskDraw"}) do
+    local file = Utils.getFilename("scripts/Tasks/" .. name .. ".lua", g_currentModDirectory)
+    if fileExists(file) then source(file) end
+end
+-- (17/11) mode Autonome, travail du sol avec notre plan (après FieldPlan et AutonomousResumeStage.lua) : arrivée, source du parcours, équipe, reprise
+for _, name in ipairs({"AutonomousFieldWork", "AutonomousFieldWorkSource", "AutonomousFieldWorkTeam", "AutonomousFieldWorkShare", "AutonomousFieldWorkTraffic", "AutonomousFieldWorkNet", "AutonomousFieldWorkResume", "AutonomousFieldWorkHeadFirst", "AutonomousFieldWorkStartPoint", "AutonomousFieldWorkStraw", "AutonomousFieldWorkTank", "AutonomousFieldWorkManure", "AutonomousFieldWorkGrass"}) do
+    local file = Utils.getFilename("scripts/Modes/" .. name .. ".lua", g_currentModDirectory)
+    if fileExists(file) then source(file) end
+end
+-- (17/11) récolte avec notre plan (moissonneuse, récolteuses ; jamais l'ensileuse) : trémie et goulotte, mode Autonome, signaux lus par les bennes
+for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketSense", "Tasks/FieldWorkTaskPocket", "Tasks/FieldWorkTaskStartClear", "Tasks/FieldWorkTaskFieldAvoid", "Modes/AutonomousFieldWorkHarvest", "Modes/CombineUnloaderModeFpPlan"}) do -- (18/11) poche de vidage : FieldWorkTaskPocketSense (capteurs), FieldWorkTaskPocket (poche, recul de côté)
+    local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory)
+    if fileExists(file) then source(file) end
+end
+for _, path in ipairs({"Tasks/FieldWorkTaskChopper", "Modes/AutonomousFieldWorkChopper", "Modes/CombineUnloaderModeChopperFpPlan", "Modes/CombineUnloaderModeChopperRelay", "Modes/AutonomousFieldWorkBaler", "Tasks/FieldWorkTaskRearSensor"}) do local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory) if fileExists(file) then source(file) end end -- (17/11) ensileuse avec bec et notre plan : arrêt sans benne, mode Autonome, signaux et parcours lus par les bennes ; (18/11) benne derrière au premier tour, relève : CombineUnloaderModeChopperRelay
 
 AutoDriveRegister = {}
 AutoDriveRegister.version = g_modManager:getModByName(g_currentModName).version

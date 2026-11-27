@@ -370,6 +370,22 @@ function ADTrafficYieldModule.startEarlyPlan(vehicleA, vehicleB)
             waiter = sA.arrival > sB.arrival and vehicleA or vehicleB -- both outside: the later one at the track
         end
         local other = waiter == vehicleA and vehicleB or vehicleA
+        -- 24/11: no spot at all in the track: another way for the one that would wait at its end, when there is one
+        -- taken only when it loses less time than waiting for the other one to come out (as in rule 1)
+        local sW = waiter == vehicleA and sA or sB
+        local otherSpeed = math.max(ADTrafficYieldModule.getSpeedKmh(other) / 3.6, 2)
+        local clearTime = ((sW.otherToEntrance or 0) + ADTrafficYieldModule.getTotalLength(other) + ADTrafficYieldModule.EXIT_ROOM) / otherSpeed
+        local lost = math.max(0, clearTime - (sW.arrival or 0))
+        local roadSpeed = math.max(ADTrafficYieldModule.getSpeedKmh(waiter), ADTrafficYieldModule.DETOUR_ROAD_SPEED) / 3.6
+        local okDetour, extra = false, nil
+        if lost * roadSpeed > 5 then
+            okDetour, extra = waiter.ad.trafficYieldModule:tryDetour(other, lost * roadSpeed)
+        end
+        if okDetour then
+            print(string.format("[AD-Croise] %s et %s : aucune place dans le chemin a double sens : %s prend un autre itineraire (%.0f m de plus), %s passe",
+                nameA, nameB, ADTrafficYieldModule.getName(waiter), extra or 0, ADTrafficYieldModule.getName(other)))
+            return true
+        end
         print(string.format("[AD-Croise] %s et %s : aucune place dans le chemin a double sens : %s attend a son bout (aucune manoeuvre), %s passe",
             nameA, nameB, ADTrafficYieldModule.getName(waiter), ADTrafficYieldModule.getName(other)))
         ADTrafficYieldModule.createEarlyPlan(waiter, other, {exitWait = true})

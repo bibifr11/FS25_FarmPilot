@@ -129,6 +129,7 @@ ADTrafficYieldModule.PLAN_STUCK_M = 2
 ADTrafficYieldModule.S4_MIN_SPEED = 12         -- km/h counted for a slow or stopped vehicle (it restarts)
 ADTrafficYieldModule.S6_LOOK_AHEAD = 400       -- m of the partner's route searched for the entrance point it still has to pass
 ADTrafficYieldModule.SPOT_MOUTH_CLEAR = 25     -- m: no roadside spot this close to the mouth of a single track (28/10)
+ADTrafficYieldModule.HALF_CROSS_MAX = 1.0      -- m a spot may be short of: the one that passes shifts by that much on its own side (24/11)
 ADTrafficYieldModule.SPOT_PASS_MARGIN = 0.5    -- m between a parked train and the other train passing beside it
 -- 30/10 (MF 7S.210 + Cargos 750 parked in a bend, trailer still across the road, the 8510 let through at once):
 -- the trailer follows its hitch (it cuts inside the bend), not the path
@@ -143,7 +144,7 @@ ADTrafficYieldModule.REJOIN_STUCK_MS = 3000     -- ms stopped with an obstacle a
 ADTrafficYieldModule.REJOIN_TIMEOUT = 60000     -- ms at most for backing out along the roadside path
 ADTrafficYieldModule.ENTRY_INSIDE = 3           -- m past the start of the two-way track before a vehicle counts as inside
 -- 28/10, traffic rules of the two-way track:
-ADTrafficYieldModule.EXIT_PRIORITY_DISTANCE = 120 -- m from the one in the two-way track to its exit: closer, the one on the road waits before entering
+ADTrafficYieldModule.EXIT_PRIORITY_DISTANCE = 100 -- m from the one in the two-way track to its exit: closer, the one on the road waits before entering
 ADTrafficYieldModule.REVERSE_SEARCH_MAX = 70      -- m reversed at most while looking for a spot behind (28/10)
 ADTrafficYieldModule.DETOUR_ROAD_SPEED = 25       -- km/h at least counted on a detour (time lost by a detour against time lost waiting)
 ADTrafficYieldModule.RADIUS_TIE = 0.5             -- m: turning radii of both trains closer than this are a tie (the shorter train parks)
@@ -155,6 +156,8 @@ ADTrafficYieldModule.MAX_DETECTION_DISTANCE = 45 -- m between the two vehicle ce
 ADTrafficYieldModule.REVERSE_STEP = 5           -- m between two reverse targets
 ADTrafficYieldModule.REVERSE_SPEED = 7          -- km/h
 ADTrafficYieldModule.PARK_SPEED = 7             -- km/h
+ADTrafficYieldModule.YIELD_DELAY_S = 5        -- s blocked face to face before the plan starts (fixed, no longer a player setting, 24/11)
+ADTrafficYieldModule.MAX_REVERSE = 50         -- m the one that gives way may reverse (fixed, 24/11)
 ADTrafficYieldModule.LATERAL_MARGIN = 0.6       -- m free space between the two vehicles when passing
 ADTrafficYieldModule.MAX_SLOPE_DIFF = 1.2       -- m height difference allowed inside the parking footprint
 -- map collision shapes that never block a vehicle in practice (field border collisions of the maps)
@@ -244,7 +247,7 @@ function ADTrafficYieldModule.getRunOut(trailLength)
 end
 
 function ADTrafficYieldModule.isEnabled()
-    return AutoDrive.getSetting("trafficYieldEnabled") == true or AutoDrive.getSetting("trafficYieldEnabled") == 1
+    return true -- no longer a player setting (24/11)
 end
 
 function ADTrafficYieldModule.getPosition(vehicle)
@@ -367,6 +370,11 @@ function ADTrafficYieldModule:handle(dt, obstacleDetected)
 
     if not self:checkPlanStillValid() then
         return false
+    end
+
+    -- both stopped inside one plan, the one that pulls over does not reach its spot (24/11): it stays, the other passes
+    if self.watchBothStopped ~= nil then
+        self:watchBothStopped(dt)
     end
 
     if self.state == ADTrafficYieldModule.STATE_REVERSER_RETREAT then

@@ -3,9 +3,9 @@
     <GuiElement profile="newLayer"/>
     <Bitmap profile="dialogFullscreenBg"/>
     <GuiElement profile="fs25_dialogBg" size="740px 280px">
-        <ThreePartBitmap profile="fp_dialogBgMiddleSmall"/>
-        <ThreePartBitmap profile="fp_dialogBgTopSmall"/>
-        <ThreePartBitmap profile="fp_dialogBgBottom"/>
+        <ThreePartBitmap profile="fp_dialogBgMiddleSmall" id="fpBgMiddle"/>
+        <ThreePartBitmap profile="fp_dialogBgTopSmall" id="fpBgTop"/>
+        <ThreePartBitmap profile="fp_dialogBgBottom" id="fpBgBottom"/>
 
         <BoxLayout profile="ad_common_dialogContentContainer">
             <Text profile="ad_common_dialogTitle" text="$l10n_gui_ad_scanConfirmationTextTitle" />

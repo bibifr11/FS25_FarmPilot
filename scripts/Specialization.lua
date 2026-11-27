@@ -150,10 +150,14 @@ function AutoDrive.initSpecialization()
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpFrontTool", "FarmPilot Autonome: front tool or weight to attach (unique id)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpNextFrontTool", "FarmPilot Autonome: front tool for the next field (unique id)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpMassReturn", "FarmPilot Autonome: weight left at its place, taken back at the end (unique id)")
+    schemaSavegame:register(XMLValueType.INT, "vehicles.vehicle(?).AutoDrive#fpParkSense", "FarmPilot: sense of the first headland of this harvester (+1 / -1), for the unloaders parking along the border")
+    schemaSavegame:register(XMLValueType.FLOAT, "vehicles.vehicle(?).AutoDrive#fpParkSenseX", "FarmPilot: where that sense was read (x)")
+    schemaSavegame:register(XMLValueType.FLOAT, "vehicles.vehicle(?).AutoDrive#fpParkSenseZ", "FarmPilot: where that sense was read (z)")
     schemaSavegame:register(XMLValueType.BOOL, "vehicles.vehicle(?).AutoDrive#fpFrontAuto", "FarmPilot Autonome: front weight chosen from the tool weight")
     schemaSavegame:register(XMLValueType.BOOL, "vehicles.vehicle(?).AutoDrive#fpFieldCleared", "FarmPilot Autonome: field line cleared once parked (StateModuleFieldClear.lua)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpTrailer", "FarmPilot: trailer to attach in the modes with a trailer (unique id)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpSwapFolder", "FarmPilot: folder of the places for the trailer swap")
+    schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpDeliverJobs", "FarmPilot: autonomous pickup and deliver tasks")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpHeaderTractor", "FarmPilot Autonome: vehicle moving the header trailer of a combine (unique id)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpPickupPhase", "FarmPilot: pickup and deliver phase when saved (load / unload)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpAutoReturn", "FarmPilot Autonome: on the way back to the parking when saved (park), see AutonomousResumeReturn.lua")
@@ -280,6 +284,7 @@ function AutoDrive:onPostLoad(savegame)
             -- print("Trying to load xml keys from: " .. key)
 
             self.ad.stateModule:readFromXMLFile(xmlFile, key)
+            if ADFieldPark ~= nil and ADFieldPark.loadSense ~= nil then FarmPilotCall(ADFieldPark.loadSense, self, xmlFile, key) end -- sens de fourrière gardé, voir FieldParkModuleHarvester.lua
             AutoDrive.readVehicleSettingsFromXML(self, xmlFile, key)
 
             if xmlFile:hasProperty(key) then
@@ -488,11 +493,10 @@ function AutoDrive:onUpdate(dt)
         if allowTaskUpdate then
             -- forage harvester unloader: isolated plants are forgotten by every strict crop check of this update
             PathFinderModule.ignoreIsolatedCrop = AutoDrive.isChopperUnloading(self)
-            -- (16/11) culture écrasée par les roues : libre pour les bennes de moissonneuse, culture pour l'ensileuse (inchangé)
-            PathFinderModule.crushedIsCrop = PathFinderModule.ignoreIsolatedCrop
+            -- (23/11, champ 27) culture écrasée par les roues : sans culture pour toutes les bennes, celles de
+            -- l'ensileuse aussi (règle dans PathFinderModuleCropMap.lua)
             self.ad.taskModule:update(dt)
             PathFinderModule.ignoreIsolatedCrop = false
-            PathFinderModule.crushedIsCrop = false
         else
             if AutoDrive.getSetting("FoldImplements", self) then
                 -- should fold implements
@@ -555,6 +559,7 @@ function AutoDrive:saveToXMLFile(xmlFile, key, usedModNames)
     --end
 
     self.ad.stateModule:saveToXMLFile(xmlFile, adKey)
+    if ADFieldPark ~= nil and ADFieldPark.saveSense ~= nil then FarmPilotCall(ADFieldPark.saveSense, self, xmlFile, adKey) end -- sens de fourrière gardé, voir FieldParkModuleHarvester.lua
     AutoDrive.saveVehicleSettingsToXMLFile(self, xmlFile, adKey)
 
     if self.ad.groups ~= nil then
@@ -1419,6 +1424,7 @@ function AutoDrive:stopAutoDrive()
             if ADBaleCollect ~= nil then ADBaleCollect.afterStop(self) end -- remorque à balles : champ ramassé, champ suivant / parking, voir AutonomousBales.lua
             if ADTrailerHitch ~= nil then ADTrailerHitch.afterStop(self) end -- remorque choisie : à sa place, puis le tracteur, voir TrailerHitch.lua
             if ADParkButton ~= nil then ADParkButton.afterStop(self) end -- dépose au parking finie : mode d'avant rendu, voir AutonomousParkButton.lua
+            if ADMassAutoModes ~= nil then ADMassAutoModes.afterStop(self) end -- échange de masse du départ fini : le mode choisi repart, voir MassAutoModes.lua
             if ADUnloaderReclaim ~= nil then ADUnloaderReclaim.afterStop(self) end -- benne qui rentrait au garage, reprise : vers la machine, voir AutonomousUnloaderReclaim.lua
             if ADParkUnload ~= nil then ADParkUnload.afterStop(self) end -- bouton parking : benne vidée, la suite du bouton, voir AutonomousParkUnload.lua
             if ADFuelRun ~= nil then ADFuelRun.afterStop(self) end -- plein fait avant le champ suivant : on y va, voir AutonomousFuel.lua
@@ -1909,6 +1915,7 @@ function AutoDrive:updateAutoDriveLights(switchOff)
         AutoDrive.errorMsg(self, "AutoDrive:updateAutoDriveLights self.setTurnLightState %s", tostring(self.setTurnLightState))
     end
     if switchOff then
+        if FPLightsAuto ~= nil then FPLightsAuto.stop(self) end -- FarmPilot (25/11) : feux de route éteints, voir Addon/LightsAuto.lua
         if AutoDrive.getSetting("useHazardLightReverse", self) and self.setTurnLightState then
             self:setTurnLightState(Lights.TURNLIGHT_OFF)
         end
@@ -1926,7 +1933,9 @@ function AutoDrive:updateAutoDriveLights(switchOff)
         end
 
         if self.updateAutomaticLights ~= nil then
+            if FPLightsAuto ~= nil then FPLightsAuto.update(self, isOnField or isInRangeToLoadUnloadTarget or isInBunkerSilo, isInRangeToLoadUnloadTarget) else -- FarmPilot (25/11) : feux selon le travail en cours, feux de route, voir Addon/LightsAuto.lua
             self:updateAutomaticLights(not g_currentMission.environment.isSunOn, isOnField or isInRangeToLoadUnloadTarget or isInBunkerSilo)
+            end
         end
 
         if self.setTurnLightState then
@@ -1965,6 +1974,10 @@ function AutoDrive:getIsAIActive(superFunc)
         return false
     end
 
+    -- (22/11) contrôle de destruction de la culture par les roues : FarmPilot ne compte pas comme IA (AutoDriveVehicleData.lua)
+    if AutoDrive.fpIgnoreAIForWheels then
+        return superFunc(self)
+    end
     return superFunc(self) or (self.ad and self.ad.stateModule and self.ad.stateModule:isActive())
 end
 

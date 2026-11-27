@@ -190,6 +190,9 @@ function ADHeaderFlow.nextFieldCarry(mode, header)
     if not ADHeaderFlow.NEXT_FIELD_CARRY or header == nil then
         return nil
     end
+    if v.ad ~= nil and v.ad.isChopper == true then
+        return nil -- (21/11) une ensileuse n'est pas une moissonneuse : elle change de champ avec sa coupe
+    end
     local trailer, how = ADHeaderFlow.servingTrailer(v, header)
     if trailer == nil then
         return nil

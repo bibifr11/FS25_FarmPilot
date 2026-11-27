@@ -204,6 +204,8 @@
 		<text name="gui_ad_useGlobalSetting"							text="Use global setting" />
 		<text name="gui_ad_useBeaconLights"							text="Beacon lights" />
 		<text name="gui_ad_useBeaconLights_tooltip"					text="Yes - Use beacon lights automatic outside of fields / No - beacon lights will not be turned on or off automatically" />
+		<text name="gui_ad_useHighBeamAuto" text="Automatic high beam" />
+		<text name="gui_ad_useHighBeamAuto_tooltip" text="Yes - at night on the road, high beam, dipped as soon as a vehicle is ahead / No - dipped beam only" />
 		<text name="gui_ad_worklightsWhenLoading"						text="Worklight when Loading / Unloading" />
 		<text name="gui_ad_worklightsWhenLoading_tooltip"				text="Yes - Use working lights when loading or unloading at a trigger" />
 		<text name="gui_ad_worklightsWhenSilo"							text="Worklight when in a Silo Bunker" />
@@ -248,6 +250,8 @@
 		<text name="gui_ad_callSecondUnloader_tooltip"					text="Call 2. Unloader when the current unloader reaches the precall fill level" />
 		<text name="gui_ad_followOnlyOnField"							text="Restrict unloader to field" />
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Restrict unloader to field while actively unloading" />
+		<text name="gui_ad_autoCallUnloaders" text="Call unloaders automatically" />
+		<text name="gui_ad_autoCallUnloaders_tooltip" text="Yes: the harvester picks a free tractor and trailer itself when it harvests without an unloader. No: only the unloaders chosen by the player." />
 		<text name="gui_ad_addSettingsToHUD"							text="Add settings to HUD" />
 		<text name="gui_ad_addSettingsToHUD_tooltip"					text="Adds buttons to the HUD to change settings without opening this menu" />
 		<text name="gui_ad_iconSetToUse"								text="Logo personalization" />
@@ -528,7 +532,14 @@
 		<text name="gui_ad_silo_dirFwd" text="Forwards" />
 		<text name="gui_ad_silo_dirRev" text="Reverse" />
 		<text name="gui_ad_silo_width" text="Working width" />
+		<text name="gui_ad_silo_speed" text="Compacting speed" />
 		<text name="gui_ad_silo_auto" text="Auto" />
+		<text name="gui_ad_silo_tools" text="Tools" />
+		<text name="gui_ad_silo_kindBlade" text="blade" />
+		<text name="gui_ad_silo_kindRoller" text="compactor" />
+		<text name="gui_ad_silo_noTools" text="no silo tool (tractor compacts alone)" />
+		<text name="gui_ad_silo_fromTractor" text="tractor" />
+		<text name="gui_ad_silo_fromName" text="read from name" />
 		<text name="gui_ad_silo_blade" text="Blade height" />
 		<text name="gui_ad_silo_hudSilo" text="Silo %d (%d %%)" />
 		<text name="gui_ad_silo_hudSiloNone" text="Silo: none (choose)" />
@@ -570,6 +581,11 @@
 		<text name="gui_ad_autonomousNoCp_tooltip" text="What Autonomous mode does when Courseplay is not installed, or has no course of the tool width on the field: the driver stops and waits, or the base game worker takes the field (classic mode)" />
 		<text name="gui_ad_autonomousNoCp_wait" text="Wait" />
 		<text name="gui_ad_autonomousNoCp_ai" text="Game worker" />
+		<text name="gui_ad_fieldPlanSource" text="Field course source (field work)" />
+		<text name="gui_ad_fieldPlanSource_tooltip" text="Autonomous mode with a soil tillage tool, a seeder, a sprayer or a spreader (fertilizer, manure, slurry): Courseplay course, FarmPilot plan, or Auto (FarmPilot plan when Courseplay is not installed or has no course of the tool width on the field)" />
+		<text name="gui_ad_fieldPlanSource_cp" text="Courseplay" />
+		<text name="gui_ad_fieldPlanSource_fp" text="FarmPilot" />
+		<text name="gui_ad_fieldPlanSource_auto" text="Auto" />
 		<text name="gui_ad_dirtRoads" text="Tertiary roads" />
 		<text name="gui_ad_dirtRoads_tooltip" text="Tertiary road points of the network (pink and purple lines in the editor). Only to reach a destination on them or at their end (or to leave from there), never as a shortcut. Allowed: at limited speed. Never: only when there is no other route. Auto: by vehicle type (gear on the left: Yes / No per type, for all vehicles)" />
 		<text name="gui_ad_dirtRoads_auto" text="Auto (by type)" />
@@ -584,6 +600,17 @@
 		<text name="gui_ad_dirtRoadSpeed_tooltip" text="Maximum speed on tertiary road points. The route search uses it: a tertiary road is taken only when it saves time" />
 		<text name="gui_ad_secondaryRoadSpeed" text="Max speed on secondary roads" />
 		<text name="gui_ad_secondaryRoadSpeed_tooltip" text="Maximum speed on secondary road points. The route search uses it: a secondary road is taken only when it saves time" />
+		<text name="gui_ad_speedLimitMode" text="Speed limit" />
+		<text name="gui_ad_speedLimitMode_tooltip" text="One limit at a time. By ground: vehicle speed x ground percentage, reduced for small wheels (smallest wheel on the ground in the whole combination; tracks = big wheel). Roads: max speeds on secondary and tertiary roads. The route search uses it" />
+		<text name="gui_ad_speedLimitMode_none" text="None" />
+		<text name="gui_ad_speedLimitMode_ground" text="By ground" />
+		<text name="gui_ad_speedLimitMode_roads" text="Secondary and tertiary roads" />
+		<text name="gui_ad_groundSpeedHard" text="Speed on hard ground" />
+		<text name="gui_ad_groundSpeedHard_tooltip" text="Percentage of the vehicle speed on asphalt, concrete, cobbles. Wheel size does not matter on hard ground" />
+		<text name="gui_ad_groundSpeedGravel" text="Speed on gravel" />
+		<text name="gui_ad_groundSpeedGravel_tooltip" text="Percentage of the vehicle speed on gravel, reduced further for small wheels (half at 0.8 m, nothing less from 2 m)" />
+		<text name="gui_ad_groundSpeedSoft" text="Speed on soft ground" />
+		<text name="gui_ad_groundSpeedSoft_tooltip" text="Percentage of the vehicle speed on dirt and grass, reduced further for small wheels (half at 0.8 m, nothing less from 2 m)" />
 		<text name="gui_ad_roadTypes_title_secondary" text="Secondary roads: vehicle types" />
 		<text name="gui_ad_roadTypes_title_tertiary" text="Tertiary roads: vehicle types" />
 		<text name="gui_ad_roadTypes_info_secondary" text="When « Secondary roads » is set to Auto, for all vehicles. Yes: secondary roads taken whenever they save time. No: only when there is no other route." />
@@ -714,7 +741,20 @@
 		<text name="AD_autonomous_balerEmpty" text="baler: out of twine / net, refill at « %s », then back to the field" />
 		<text name="AD_autonomous_windrowStart" text="baler: field %s, %d windrow(s) to bale" />
 		<text name="AD_autonomous_windrowDone" text="baler: field %s done, no windrow left to bale" />
+		<text name="AD_fpField_planning" text="computing the plan... (field %s)" />
+		<text name="AD_fpField_stale" text="stored plan of field %s is out of date (other field or outline): new plan for field %s" />
+		<text name="AD_fpField_start" text="FarmPilot plan, field %s: line %s/%s" />
+		<text name="AD_fpField_done" text="FarmPilot plan: field %s done" />
+		<text name="AD_fpField_noPlan" text="no FarmPilot plan possible on field %s: stopped, waiting" />
+		<text name="AD_fpField_busy" text="field %s already worked by other FarmPilot tractors: waiting" />
+		<text name="AD_fpManure_title" text="Spreading on a crop" />
+		<text name="AD_fpManure_text" text="Field %s has a crop. The spreader will leave damage and tracks in the crop. Spread anyway?" />
+		<text name="AD_fpField_turnObstacle" text="Obstacle in the turn" />
+		<text name="AD_fpField_blocked" text="FarmPilot plan blocked (%s)" />
+		<text name="AD_fpField_empty" text="FarmPilot plan, field %s: tank empty, refill then back to the saved point" />
+		<text name="AD_fpField_noRefill" text="tank empty and no refill possible (set the tool, gear wheel): stopped, the point is kept" />
 		<text name="AD_autonomous_windrowBlocked" text="baler: the windrows of field %s cannot be reached, waiting" />
+		<text name="AD_autonomous_windrowSkip" text="baler: windrows of field %s cannot be reached: next field" />
 		<text name="AD_autonomous_windrowDetached" text="baler detached, waiting" />
 		<text name="AD_autonomous_windrowNoRefill" text="baler: out of twine / net and no refill point found (gear wheel), waiting" />
 		<text name="AD_autonomous_windrowNotReady" text="baler « %s » not ready (unfolding / turning on refused), waiting" />
@@ -782,10 +822,12 @@
 		<text name="AD_autonomous_headerNoTrailer" text="no empty header trailer to put the header on" />
 		<text name="AD_task_autonomous_headerPlace" text="Park the trailer near the combine" />
 		<text name="AD_task_autonomous_headerYard" text="Park the trailer off the road" />
+		<text name="AD_task_autonomous_headerInField" text="Park the trailer inside the field" />
 		<text name="AD_task_autonomous_headerTurn" text="U-turn to free the header side" />
 		<text name="AD_autonomous_headerTurn" text="header side blocked, U-turn through the network" />
 		<text name="AD_autonomous_headerMove" text="header side blocked, going to a clear spot farther away" />
 		<text name="AD_autonomous_headerYard" text="nothing clear along the road, parking the trailer off the road" />
+		<text name="AD_autonomous_headerInField" text="no room beside the field, parking the trailer inside the field to harvest" />
 		<text name="AD_autonomous_headerSideBlocked" text="no clear spot found, waiting at the end of the route" />
 		<text name="AD_autonomous_headerNoWay" text="no way through the field to the harvester, trying again" />
 		<text name="AD_task_autonomous_headerBackIn" text="Back the trailer into the field entrance" />
@@ -1045,6 +1087,7 @@
 		<text name="AD_autonomous_balesContinueEmpty" text="no bales on the trailer: field %s left, moving on" />
 		<text name="AD_autonomous_fuelBack" text="out of fuel: refuelling at « %s », then back to the field" />
 		<text name="AD_autonomous_fuelNext" text="fuel at %s: refuelling at « %s » before the next field" />
+		<text name="AD_autonomous_fuelStart" text="fuel at %s: refuelling at « %s » before starting" />
 		<text name="AD_autonomous_balesBack" text="drop-off done, back to field « %s »" />
 		<text name="AD_autonomous_balesUnloadFailed" text="bales not dropped off at « %s » (see the log), waiting" />
 		<text name="AD_autonomous_balesNoWork" text="the bale loader arm does not come out, waiting" />
@@ -1064,6 +1107,90 @@
 		<text name="AD_task_autonomous_wrap" text="Wrapping bales" />
 		<text name="AD_task_autonomous_windrow" text="Baling windrows" />
 		<text name="AD_task_autonomous_windrowScan" text="Looking for windrows" />
+		<text name="AD_task_fpField_plan" text="Computing the plan..." />
+		<text name="AD_task_fpField_line" text="FarmPilot plan: line" />
+		<text name="gui_fpPlan_tooltip" text="Field plan (settings, preview, save)" />
+		<text name="gui_fpPlan_tooltipNoTool" text="Field plan: choose the tool on the Tool line first" />
+		<text name="AD_autonomous_planNeedsTool" text="choose the tool on the Tool line first, then click the field plan gear" />
+		<text name="AD_autonomous_planNeedsHeader" text="no header found for this field: choose the header on the Header line, then click the gear of the field plan" />
+		<text name="gui_fpGroundPlan_tooltip" text="Left click: ground plan and routes shown/hidden — Right click: whole plan and route" />
+		<text name="gui_fpGroundPlan_off" text="ground plan and routes hidden" />
+		<text name="gui_fpGroundPlan_window" text="30 m ahead / 10 m behind" />
+		<text name="gui_fpGroundPlan_full" text="whole plan" />
+		<text name="gui_fpPlan_brand" text="FarmPilot" />
+		<text name="gui_fpPlan_title" text="Field plan" />
+		<text name="gui_fpPlan_subtitle" text="Field plan · Field %s · %s ha" />
+		<text name="gui_fpPlan_decimal" text="." />
+		<text name="gui_fpPlan_settings" text="Settings" />
+		<text name="gui_fpPlan_vehicles" text="Vehicles" />
+		<text name="gui_fpPlan_tool" text="Tool" />
+		<text name="gui_fpPlan_order" text="Order" />
+		<text name="gui_fpPlan_headlands" text="Headlands" />
+		<text name="gui_fpPlan_angle" text="Pass direction" />
+		<text name="gui_fpPlan_start" text="Start" />
+		<text name="gui_fpPlan_turn" text="Turn" />
+		<text name="gui_fpPlan_corners" text="Corners" />
+		<text name="gui_fpPlan_overlap" text="Overlap" />
+		<text name="gui_fpPlan_outer" text="Outer overlap (1st headland)" />
+		<text name="gui_fpPlan_order_rows" text="Lines → headlands" />
+		<text name="gui_fpPlan_order_headlands" text="Headlands → lines" />
+		<text name="gui_fpPlan_turns_0" text="None" />
+		<text name="gui_fpPlan_turns_1" text="1 round" />
+		<text name="gui_fpPlan_turns_n" text="%s rounds" />
+		<text name="gui_fpPlan_angle_auto" text="Auto" />
+		<text name="gui_fpPlan_angle_autoValue" text="Auto (%s°)" />
+		<text name="gui_fpPlan_angle_value" text="%s°" />
+		<text name="gui_fpPlan_start_entry" text="Near the entrance" />
+		<text name="gui_fpPlan_start_corner" text="North-west corner (entrance unknown)" />
+		<text name="gui_fpPlan_start_here" text="Start here" />
+		<text name="gui_fpPlan_start_hereClick" text="Start here (click the map)" />
+		<text name="gui_fpPlan_end_here" text="Finish here" />
+		<text name="gui_fpPlan_end_hereClick" text="Finish here (click the map)" />
+		<text name="gui_fpPlan_pickHint" text="Click the field drawing to place the point" />
+		<text name="gui_fpPlan_turn_auto" text="Auto (reversing OK)" />
+		<text name="gui_fpPlan_turn_noReverse" text="No reversing" />
+		<text name="gui_fpPlan_corners_auto" text="Auto" />
+		<text name="gui_fpPlan_corners_round" text="Rounded" />
+		<text name="gui_fpPlan_corners_square" text="Square" />
+		<text name="gui_fpPlan_direction" text="Rounds direction" />
+		<text name="gui_fpPlan_dir_auto" text="Auto" />
+		<text name="gui_fpPlan_dir_autoValue" text="Auto (%s)" />
+		<text name="gui_fpPlan_dir_cw" text="Clockwise" />
+		<text name="gui_fpPlan_dir_ccw" text="Counter-clockwise" />
+		<text name="gui_fpPlan_dir_cwLow" text="clockwise" />
+		<text name="gui_fpPlan_dir_ccwLow" text="counter-clockwise" />
+		<text name="gui_fpPlan_startPoint" text="Start point" />
+		<text name="gui_fpPlan_straw" text="Straw" />
+		<text name="gui_fpPlan_straw_chopper" text="Chopper" />
+		<text name="gui_fpPlan_straw_swath" text="Swath" />
+		<text name="gui_fpPlan_sp_first" text="First point" />
+		<text name="gui_fpPlan_sp_nearest" text="Nearest point" />
+		<text name="gui_fpPlan_sp_auto" text="Auto" />
+		<text name="gui_fpPlan_meters" text="%s m" />
+		<text name="gui_fpPlan_coverage" text="Coverage %s · missed %s · double %s" />
+		<text name="gui_fpPlan_preview" text="Preview on the ground" />
+		<text name="gui_fpPlan_save" text="Save the plan" />
+		<text name="gui_fpPlan_calc" text="Calculating the plan…" />
+		<text name="gui_fpPlan_noVehicle" text="Get into a vehicle" />
+		<text name="gui_fpPlan_noField" text="No field: choose the field on the 1st line of the Autonomous HUD" />
+		<text name="gui_fpPlan_noTool" text="No working tool attached or chosen" />
+		<text name="gui_fpPlan_failed" text="No plan possible (%s)" />
+		<text name="gui_fpPlan_saved" text="Plan saved: the Autonomous mode will use it for this field and these tools" />
+		<text name="gui_fpPlan_saving" text="Save requested from the server…" />
+		<text name="gui_fpPlan_busy" text="A tractor is working with this plan: not saved" />
+		<text name="gui_fpPlan_rebuild" text="Recalculate the plan" />
+		<text name="gui_fpPlan_rebuilding" text="Recalculating the plan..." />
+		<text name="gui_fpPlan_rebuilt" text="Plan recalculated and saved: progress reset, start according to « Start point »" />
+		<text name="gui_fpPlan_rebuildBusy" text="A tractor is working with this plan: not recalculated" />
+		<text name="gui_fpPlan_rebuildFailed" text="The plan could not be recalculated" />
+		<text name="gui_fpPlan_outdated" text="Plan from an older version: it will be recalculated" />
+		<text name="gui_fpPlan_pending" text="Settings changed: « Recalculate the plan » to apply them" />
+		<text name="gui_fpPlan_previewOn" text="Ground preview shown (console command fpPlan off to clear it)" />
+		<text name="gui_fpPlan_entry" text="ENTRANCE" />
+		<text name="gui_fpPlan_legendVehicle" text="Vehicle %s" />
+		<text name="gui_fpPlan_legendHeadlands" text="Headlands" />
+		<text name="gui_fpPlan_legendIsland" text="Island" />
+		<text name="gui_fpPlan_legendStart" text="Start + direction" />
 		<text name="AD_task_autonomous_windrowEmpty" text="Dropping the bale before the road" />
 		<text name="AD_task_fpMotorStart" text="Starting" />
 		<text name="AD_task_autonomous_baleUnload" text="Dropping off bales" />
@@ -1092,10 +1219,108 @@
 		<text name="fp_reminder_point_keys" text="Left Ctrl: create a point. Left Alt: delete. Left Shift: road type. Right Shift: reverse line." />
 		<text name="fp_reminder_point_keys2" text="On the 2nd point, Left Ctrl: one-way or two-way." />
 		<text name="fp_unloadImpossible" text="can't unload here (unloading restarted 3 times). See log.txt" />
+		<text name="gui_fp_deliver_title" text="Load and deliver" />
+		<text name="gui_fp_deliver_tooltip" text="Load and deliver: autonomous, tasks and levels" />
+		<text name="gui_fp_deliver_on" text="Autonomous: loads and delivers according to the levels" />
+		<text name="gui_fp_deliver_off" text="Autonomous: no (back and forth as before)" />
+		<text name="gui_fp_deliver_todo" text="Autonomous: add a task with a product" />
+		<text name="fp_deliver_todoStart" text="Load and deliver: no task with a product (gear of the Trailer line)" />
+		<text name="fp_deliver_waiting" text="Load and deliver: waiting, nothing to do" />
+		<text name="gui_fp_deliver_noProduct" text="(choose a product)" />
+		<text name="gui_fp_deliver_auto" text="Auto" />
+		<text name="gui_fp_deliver_prioHigh" text="High" />
+		<text name="gui_fp_deliver_prioNormal" text="Normal" />
+		<text name="gui_fp_deliver_prioLow" text="Low" />
+		<text name="gui_fp_deliver_pickProduct" text="Choose the product of the task." />
+		<text name="gui_fp_deliver_pickWait" text="Choose where to wait when there is nothing to do." />
+		<text name="gui_fp_deliver_pickPlace" text="Choose the marker, or Auto." />
+		<text name="gui_fp_deliver_park" text="Park destination" />
+		<text name="gui_fp_deliver_taskHead" text="Task %d" />
+		<text name="gui_fp_deliver_product" text="Product" />
+		<text name="gui_fp_deliver_load" text="Load at" />
+		<text name="gui_fp_deliver_deliver" text="Deliver to" />
+		<text name="gui_fp_deliver_when" text="When" />
+		<text name="gui_fp_deliver_whenBelow" text="the destination is below the threshold (&lt;)" />
+		<text name="gui_fp_deliver_whenAbove" text="the source is above the threshold (&gt;)" />
+		<text name="gui_fp_deliver_threshold" text="Threshold" />
+		<text name="gui_fp_deliver_prio" text="Priority" />
+		<text name="gui_fp_deliver_delete" text="Delete the task" />
+		<text name="gui_fp_deliver_head" text="It waits, checks the levels every 30 s and goes to load and deliver according to the tasks." />
+		<text name="gui_fp_deliver_autonomous" text="Autonomous" />
+		<text name="gui_fp_deliver_yes" text="Yes" />
+		<text name="gui_fp_deliver_no" text="No" />
+		<text name="gui_fp_deliver_wait" text="Waiting place" />
+		<text name="gui_fp_deliver_places" text="Trailer places" />
+		<text name="gui_fp_deliver_add" text="Add a task" />
+		<text name="gui_fp_deliver_levels" text="Watched levels" />
+		<text name="gui_fp_deliver_in" text="input" />
+		<text name="gui_fp_deliver_stock" text="stock" />
+		<text name="gui_fp_deliver_notSaved" text="not validated yet" />
+		<text name="gui_fp_deliver_needTask" text="At least one task with a product is needed." />
+		<text name="gui_fp_deliver_btnAdd" text="Add" />
+		<text name="gui_fp_deliver_btnDelete" text="Delete" />
+		<text name="gui_fp_deliver_tasksTitle" text="Tasks (highest priority first)" />
+		<text name="gui_fp_deliver_prioShort" text="Prio." />
+		<text name="gui_fp_deliver_noTask" text="No task: Add to create one." />
+		<text name="gui_fp_deliver_autoStock" text="stock" />
+		<text name="gui_fp_deliver_autoNeed" text="need" />
+		<text name="gui_fp_deliver_autoPrice" text="best price" />
+		<text name="gui_fp_deliver_moreTasks" text="+ %d more task(s)" />
+		<text name="gui_fp_deliver_thresholdHelp" text="Threshold: '&lt; 30 %' = deliver when the destination drops below 30 %. '&gt; 80 %' = empty the source when it goes above 80 %." />
+		<text name="gui_fp_deliver_waitDrop" text="drop the trailer, park" />
+		<text name="gui_fp_deliver_placesOn" text="change per task (takes the suitable one)" />
+		<text name="gui_fp_deliver_check" text="Check the levels" />
+		<text name="gui_fp_deliver_every30" text="Every 30 s" />
+		<text name="gui_fp_deliver_levelsLive" text="Watched levels (live)" />
+		<text name="gui_fp_deliver_noLevel" text="No level to watch for these tasks." />
+		<text name="gui_fp_deliver_moreLevels" text="+ %d more" />
+		<text name="gui_fp_deliver_taskWord" text="task" />
+		<text name="gui_fp_deliver_from" text="Loading point" />
+		<text name="gui_fp_deliver_pickFrom" text="Choose the loading point (markers serving a place where you load), or Auto." />
+		<text name="gui_fp_deliver_pickTo" text="Choose the delivery point (markers serving a delivery or selling place), or Auto." />
+		<text name="gui_fp_deliver_noServed" text="No marker within 20 m of a place for this product: choose Auto." />
+		<text name="gui_fp_deliver_to" text="Delivery point" />
+		<text name="gui_fp_deliver_level" text="Wanted level" />
+		<text name="gui_fp_deliver_levelTitle" text="Wanted level — Task %d" />
+		<text name="gui_fp_deliver_whenGo" text="When to go?" />
+		<text name="gui_fp_deliver_tabDeliver" text="Deliver" />
+		<text name="gui_fp_deliver_tabEmpty" text="Empty" />
+		<text name="gui_fp_deliver_tabAll" text="Empty all the stock" />
+		<text name="gui_fp_deliver_summary" text="Summary:" />
+		<text name="gui_fp_deliver_sumDeliver" text="Deliver when the delivery point drops below %d %%." />
+		<text name="gui_fp_deliver_sumEmpty" text="Empty the loading point when it goes above %d %%." />
+		<text name="gui_fp_deliver_sumAll" text="Go as soon as there is stock at the loading point, until it is empty." />
+		<text name="gui_fp_deliver_allShort" text="empty all" />
+		<text name="gui_fp_deliver_levelBelow" text="deliver when the delivery point is below %d %%" />
+		<text name="gui_fp_deliver_levelAbove" text="empty when the loading point is above %d %%" />
+		<text name="gui_fp_deliver_pickLevel" text="Choose the wanted level." />
+		<text name="gui_fp_deliver_autoFrom" text="Auto (silo with stock)" />
+		<text name="gui_fp_deliver_autoTo" text="Auto (needs / best price)" />
+		<text name="gui_fp_deliver_trailer" text="Trailer" />
+		<text name="gui_fp_deliver_trailerKeep" text="The attached one" />
+		<text name="gui_fp_deliver_trailerNone" text="No trailer attached: choose one" />
+		<text name="gui_fp_deliver_pickTrailer" text="Choose the trailer: Auto, the attached one, or a specific trailer." />
+		<text name="gui_fp_deliver_trailerAuto" text="Auto: the right trailer for each task" />
+		<text name="gui_fp_deliver_trailerAutoPlaces" text="places to set" />
+		<text name="gui_fp_deliver_trailerFetch" text="%s (hitch at start)" />
+		<text name="gui_fp_deliver_trailerSwap" text="Auto: right one for each task (places: %s)" />
+		<text name="gui_fp_deliver_btnChange" text="Change" />
+		<text name="gui_fp_deliver_btnValidate" text="Confirm" />
+		<text name="gui_fp_deliver_btnBack" text="Back" />
+		<text name="gui_fp_deliver_btnOk" text="OK" />
+		<text name="fp_deliver_hudLoad" text="Load: %s" />
+		<text name="fp_deliver_hudDeliver" text="Deliver: %s" />
+		<text name="fp_deliver_hudWait" text="Waiting: %s" />
+		<text name="fp_deliver_hudNoTask" text="no task (gear)" />
+		<text name="fp_deliver_hudDrop" text="%s (trailer dropped)" />
+		<text name="fp_deliver_hudHead" text="Delivery: %s  %s → %s" />
+		<text name="fp_deliver_hudTask" text="Task %d/%d" />
+		<text name="fp_deliver_hudFill" text="load %s / %s L" />
+		<text name="fp_deliver_hudIdle" text="Waiting: nothing to do (check every 30 s)" />
 		<text name="fp_help_cat_A" text="FarmPilot - Getting started" />
 		<text name="fp_help_a1_title" text="Welcome" />
 		<text name="fp_help_a1_1_title" text="What is FarmPilot?" />
-		<text name="fp_help_a1_1_text" text="FarmPilot drives your vehicles on a road network that you draw on the map. It goes to a destination, loads, delivers, unloads combines and forage harvesters, and in Autonomous mode it chains the fields by itself with Courseplay: fetch the implement, refill, work the field, move on to the next one, put the implement away and park the tractor." />
+		<text name="fp_help_a1_1_text" text="FarmPilot drives your vehicles on a road network that you draw on the map. It goes to a destination, loads, delivers, unloads combines and forage harvesters, and in Autonomous mode it chains the fields by itself, with Courseplay or its own field plan: fetch the implement, refill, work the field, move on to the next one, put the implement away and park the tractor." />
 		<text name="fp_help_a1_2_title" text="Based on AutoDrive" />
 		<text name="fp_help_a1_2_text" text="FarmPilot is based on AutoDrive 3.0.1.4 (Stephan Schlosser and the AutoDrive team, MIT licence). If you already play with AutoDrive, just replace the mod: FarmPilot takes over your road network (AutoDrive_config.xml), your saved routes, your colours and your vehicle settings. Nothing to copy. If AutoDrive is also active, FarmPilot switches it off and shows a message: remove it from your mods. The former AutoDrive Addon is built in: deactivate FS25_AutoDriveAddon." />
 		<text name="fp_help_a1_3_title" text="3 steps to get started" />
@@ -1104,14 +1329,16 @@
 		<text name="fp_help_a2_1_title" text="Open the HUD and the mouse" />
 		<text name="fp_help_a2_1_text" text="Alt + 0 (numpad) shows or hides the HUD. Middle click: the mouse appears so you can click in the HUD (middle click again to hide it). Move the HUD by dragging its top bar. Its size is set in Settings &gt; User &gt; « Gui scale for FarmPilot HUD »." />
 		<text name="fp_help_a2_2_title" text="The HUD areas" />
-		<text name="fp_help_a2_2_text" text="1. Top bar: vehicle name, close, extended info.&#10;2. List rows: destination, unloading, product, and depending on the mode the rows Trailer, Implement, Next field, Next implement.&#10;3. Buttons left of the rows: automatic choice, settings cogs.&#10;4. Button row: Start/Stop, Mode, Continue (&gt;&gt;), Park (P), loop counter, speed, editor.&#10;5. 2nd row (depending on settings): start Courseplay/helper at the destination, quick settings, settings.&#10;6. Status line: what the driver is doing and for how long." />
+		<text name="fp_help_a2_2_text" text="1. Top bar: vehicle name, close, extended info.&#10;2. List rows: destination, unloading, product, and depending on the mode the rows Trailer, Implement, Next field, Next implement.&#10;3. Buttons left of the rows: automatic choice, settings cogs.&#10;4. Button row: Start/Stop, Mode, Continue (&gt;&gt;), Park (P), loop counter, speed, editor.&#10;5. 2nd row (depending on settings): start Courseplay/helper at the destination, quick settings, settings.&#10;6. Status line: what the driver is doing and for how long.&#10;(Screen Update coming)" />
 		<text name="fp_help_a2_3_title" text="Tooltips" />
-		<text name="fp_help_a2_3_text" text="Hover a button with the mouse: its tooltip appears at the very top of the HUD, above the mode (example: « Park vehicle - GT_4 » on the P button). Turn them off in Settings &gt; User &gt; « Show tooltips »." />
+		<text name="fp_help_a2_3_text" text="Hover a button with the mouse: its tooltip appears at the very top of the HUD, above the mode (example: « Park vehicle - GT_4 » on the P button). Turn them off in Settings &gt; User &gt; « Show tooltips ».&#10;(Screen Update coming)" />
+		<text name="fp_help_a2_4_title" text="Mode column" />
+		<text name="fp_help_a2_4_text" text="Next to the HUD, a column shows the 8 modes in the order of the mode button. The active mode is in colour with a yellow frame (yellow icon while the driver is running); the others are greyed out, and a mode not allowed for this vehicle is crossed out in red. Left click on an icon: switches straight to that mode. Hover it: its name is shown.&#10;(Screen Update coming)" />
 		<text name="fp_help_a3_title" text="The HUD buttons" />
 		<text name="fp_help_a3_1_title" text="Start / Stop" />
-		<text name="fp_help_a3_1_text" text="Starts or stops the FarmPilot driver of the vehicle. A started vehicle carries on without you: you can get out or switch vehicles." />
+		<text name="fp_help_a3_1_text" text="Starts or stops the FarmPilot driver of the vehicle. A started vehicle carries on without you: you can get out or switch vehicles. Stopped with the button, it remembers where it was: started again, it resumes that step (Courseplay restarts at its last waypoint). Right click: « Restart from the beginning », everything remembered is forgotten. At the start, the engine starts first: the HUD shows « Starting » for a few seconds." />
 		<text name="fp_help_a3_2_title" text="Mode" />
-		<text name="fp_help_a3_2_text" text="Left click: next mode. Right click: previous mode. The modes: Drive, Deliver, Pickup and Deliver, Load, Unload Combine, Unload bunker silo, Autonomous. The HUD rows change with the mode." />
+		<text name="fp_help_a3_2_text" text="Left click: next mode. Right click: previous mode. The modes, in order: Drive, Autonomous, Unload Combine, Pickup and Deliver, Deliver, Load, Compacting / Leveling, Loader. The HUD rows change with the mode." />
 		<text name="fp_help_a3_3_title" text="Continue (&gt;&gt;)" />
 		<text name="fp_help_a3_3_text" text="Makes a waiting driver move on (at loading, at refilling, in front of a machine). In Autonomous mode it has extra roles: see « The &gt;&gt; button in Autonomous »." />
 		<text name="fp_help_a3_4_title" text="Park (P)" />
@@ -1130,12 +1357,12 @@
 		<text name="fp_help_a4_2_title" text="Automatic choice" />
 		<text name="fp_help_a4_2_text" text="The buttons left of the loading and unloading rows make FarmPilot pick the best loading or selling point for the product. The button left of the product: « Load by fill level »." />
 		<text name="fp_help_a4_3_title" text="Cogs" />
-		<text name="fp_help_a4_3_text" text="A cog appears left of a row when the implement or the trailer has settings: seeder, spreader or sprayer, bale loader, trailer swap. Orange = to be set (start refused with a message). Green = validated. One click opens the settings window." />
+		<text name="fp_help_a4_3_text" text="A cog appears left of a row when the implement, the trailer or the mode has settings: field plan, seeder, spreader or sprayer, baler, bale wrapper, bale loader, header, trailer swap, Load and deliver, silo compaction. Orange = to be set (start refused with a message). Green = validated. One click opens the settings window." />
 		<text name="fp_help_a5_title" text="Keyboard shortcuts" />
 		<text name="fp_help_a5_1_title" text="Main keys" />
 		<text name="fp_help_a5_1_text" text="- Alt + 0 (numpad): show / hide the HUD&#10;- Middle click: show / hide the mouse&#10;- Ctrl + Alt + 0 (numpad): FarmPilot settings&#10;- Ctrl + Alt + right / left arrow: next / previous destination&#10;- Ctrl + Alt + O / Ctrl + Alt + 4 (numpad): next / previous product&#10;- Ctrl + Alt + 5 (numpad): Autonomous courses window&#10;- Ctrl + Alt + 1 (numpad): routes manager&#10;- Ctrl + Alt + M: message history&#10;- Shift + C / Shift + V: copy / paste the settings from one vehicle to another&#10;- Ctrl + Shift + F: create the field points" />
 		<text name="fp_help_a5_2_title" text="All other actions" />
-		<text name="fp_help_a5_2_text" text="All FarmPilot actions are in Options &gt; Controls, named « FP - … »: activate, change mode, continue, park, set the parking place, refuel, repair, call a driver, enter the arrived vehicle, name the driver, destination filter, swap destinations, road and field speed, repetitions, all the editor keys. Many have no default key: assign them yourself." />
+		<text name="fp_help_a5_2_text" text="All FarmPilot actions are in Options &gt; Controls, named « FP - … »: activate, change mode, continue, park, set the parking place, refuel, repair, call a driver, enter the arrived vehicle, name the driver, destination filter, swap destinations, road and field speed, repetitions, restart from the beginning, all the editor keys. Many have no default key: assign them yourself." />
 		<text name="fp_help_a6_title" text="Messages and history" />
 		<text name="fp_help_a6_1_title" text="On-screen messages" />
 		<text name="fp_help_a6_1_text" text="Each stop, wait or refused start shows a message with the reason (« seeder settings to validate », « no next field set », « the implement is attached to another vehicle »…). Their duration is set in Settings &gt; User &gt; « Notifications »." />
@@ -1148,19 +1375,25 @@
 		<text name="fp_help_b1_1_title" text="How it works" />
 		<text name="fp_help_b1_1_text" text="Choose a destination, then Start. The vehicle follows the network to the destination, then stops." />
 		<text name="fp_help_b1_2_title" text="With a helper on arrival" />
-		<text name="fp_help_b1_2_text" text="Turn on « Start at destination » (2nd row): on arrival, Courseplay, AIVE or the game worker takes over with the course already loaded in the vehicle. To let FarmPilot choose the Courseplay course itself and chain the fields, use Autonomous mode." />
+		<text name="fp_help_b1_2_text" text="Turn on « Start at destination » (2nd row): on arrival, Courseplay, AIVE or the game worker takes over with the course already loaded in the vehicle. To let FarmPilot choose the course itself and chain the fields, use Autonomous mode." />
+		<text name="fp_help_b1_3_title" text="Hitch before leaving" />
+		<text name="fp_help_b1_3_text" text="The last HUD row is « Attach: … », « Nothing (leave as is) » by default. Choose a detached trailer or implement of the farm (the closest first): at the start, the tractor goes and hitches it (road up to the front of it, reverse, hitch), then drives to the destination. Whatever is already attached and has a parking place is put at its place first. One-time choice: the row goes back to « Nothing » once hitched, and nothing is detached on arrival. Only for a start you give (never for the P button, refuelling or repair).&#10;(Screen Update coming)" />
 		<text name="fp_help_b2_title" text="Deliver" />
 		<text name="fp_help_b2_1_title" text="How it works" />
 		<text name="fp_help_b2_1_text" text="Choose the unloading point, then Start. The vehicle goes there, empties its trailer (tipping side chosen by itself, cover opened then closed), then parks if « Park at Job finished » is on Yes and a place is set, otherwise it stops.&#10;(Screen Update coming)" />
 		<text name="fp_help_b3_title" text="Pickup and Deliver" />
 		<text name="fp_help_b3_1_title" text="How it works" />
-		<text name="fp_help_b3_1_text" text="1st row: loading point. 2nd row: unloading point. 3rd row: product. The vehicle loads, delivers, then starts again.&#10;(Screen Update coming)" />
-		<text name="fp_help_b3_2_title" text="Loops and automatic choice" />
-		<text name="fp_help_b3_2_text" text="Loop counter: 0 = endless, otherwise number of rounds before stopping (then it parks if that is set). The buttons left of the rows automatically pick the best loading or selling point." />
-		<text name="fp_help_b3_3_title" text="Cycle in a folder" />
-		<text name="fp_help_b3_3_text" text="Vehicle setting « Cycle Pickup and Deliver »: FarmPilot takes in turn the pickup and/or delivery points of the same folder." />
-		<text name="fp_help_b3_4_title" text="Leave without being full" />
-		<text name="fp_help_b3_4_text" text="Vehicle setting « Loading stopped: leave after »: if the trailer already holds something and nothing more comes in, it leaves after 15 s, 30 s (default), 1, 2 or 5 min. « No »: it waits to be full up to the « Unload fill level » (the right choice for a truck at the field edge). A rest under 1 % counts as an empty trailer." />
+		<text name="fp_help_b3_1_text" text="The tractor loads and delivers by itself, according to the farm's levels, following a task list set in the « Load and deliver » window. Without a task, the start is refused.&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_2_title" text="The HUD" />
+		<text name="fp_help_b3_2_text" text="Rows « Load: … », « Deliver: … », « Wait: … », then « Front implement: … » (none / Auto weight); the cog on the left opens the « Load and deliver » window. They show the current task, otherwise « Auto (silo with stock) » / « Auto (needs / best price) », or « no task (cog) ». A click on one of these rows opens the « Load and deliver » window. At the top, while working: « Delivery: product from → to » and « Task n/N · load x / y L »; with nothing to do: « Waiting: nothing to do (check every 30 s) ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_3_title" text="The « Load and deliver » window" />
+		<text name="fp_help_b3_3_text" text="The task table, from the highest priority to the lowest: product, Load at, Deliver to, threshold, priority, and a green mark when the task is complete. Buttons Add, Change (or double click), Delete, Validate, Back. Below:&#10;- Wait: a marker, or the parking destination (« drop the trailer, park » when places are set).&#10;- Trailer (double click or Change): « Auto: the right trailer for each task », « The attached one » (only shown when a trailer is attached), or a farm trailer, the closest first (« … (hitch at start) »). On Auto with trailer places set: « Auto: right one for each task (places: X) ».&#10;- Check the levels: every 30 s.&#10;- Watched levels: the bars of the points used by the tasks, updated live.&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_4_title" text="A task" />
+		<text name="fp_help_b3_4_text" text="Start point and end point (a marker, or Auto: the closest stock to load, the point in need or the best price to deliver), product, wanted level, priority (High, Normal, Low). Start point: only the silos and loading points you own; end point: the points served by a marker less than 20 m away, with the price per tonne on the right. Product list: the quantity in stock on the right of each product.&#10;« Wanted level » window: 3 tabs on the left, the threshold (5 to 95 %) on the right, the summary, OK and Back at the bottom. Deliver = deliver when the end point drops under the threshold (« &lt; 30 % »). Empty = empty when the start point goes over the threshold (« &gt; 80 % »). Empty all the stock = leave as soon as there is stock left at the start point, until it is all emptied (« empty all » in the table).&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_5_title" text="How it chooses" />
+		<text name="fp_help_b3_5_text" text="Loaded trailer: it delivers what it carries. Otherwise it takes the most urgent task, by priority, loads then delivers. Trailer on Auto: if the attached one does not fit, it fetches the right trailer by itself, wherever it is: empty, takes the product, can be pulled by the tractor (5 hp per full tonne), and sized for the quantity (the smallest that takes it all, otherwise the biggest). The empty attached trailer is first put at its parking place (no place: it waits). « Load at: Auto (stock) » only takes your silos; a building with several storages counts as one row. Nothing to do: it drops the empty trailer on a free place (if places are set), goes to the waiting point, turns off all its lights and checks the levels every 30 s. Several tractors: a need is only taken by one of them." />
+		<text name="fp_help_b3_6_title" text="Leave without being full" />
+		<text name="fp_help_b3_6_text" text="Vehicle setting « Loading stopped: leave after »: if the trailer already holds something and nothing more comes in, it leaves after 15 s, 30 s (default), 1, 2 or 5 min. « No »: it waits to be full up to the « Unload fill level » (the right choice for a truck at the field edge). A rest under 1 % counts as an empty trailer." />
 		<text name="fp_help_b4_title" text="Load" />
 		<text name="fp_help_b4_1_title" text="How it works" />
 		<text name="fp_help_b4_1_text" text="The vehicle loads at the point of the 2nd row (product of the 3rd row), then drives to the point of the 1st row and stops. Handy to fill a machine before going to the field. Seeders, spreaders and sprayers in Autonomous mode refill by themselves (see category C)." />
@@ -1173,10 +1406,14 @@
 		<text name="fp_help_b5_3_text" text="While waiting for the call, the trailer enters the field and parks along the edge, on already harvested ground, flat, at least 40 m from the entrance, on the side where the machine is working. The next trailers park in a queue behind it. The place is kept for the field. Field full: the trailer waits at the roadside before the entrance. Setting « Wait inside the field » (Yes by default)." />
 		<text name="fp_help_b5_4_title" text="Not in the crop" />
 		<text name="fp_help_b5_4_text" text="The trailer refuses a line that would take it into the standing crop (crop block between 2 and 10 m ahead). The path to the place never goes through the crop." />
-		<text name="fp_help_b5_5_title" text="The combine's field is finished" />
-		<text name="fp_help_b5_5_text" text="When the combine has finished its field, its trailers go and unload what they carry, then return to their parking place." />
-		<text name="fp_help_b5_6_title" text="Settings" />
-		<text name="fp_help_b5_6_text" text="Settings &gt; Unload combine: early call (fill level that calls the driver), call the 2nd driver, unloading on the move, forage harvester unloading side. Vehicle settings: pipe offset, distance behind the combine, unload fill level, park in field." />
+		<text name="fp_help_b5_5_title" text="Trailers chosen automatically" />
+		<text name="fp_help_b5_5_text" text="Setting « Call unloaders automatically » (Unload combine tab) on Yes: a combine or a forage harvester that has been harvesting for 20 s without a trailer chooses free tractors and trailers by itself (2 for a combine, 3 for a forage harvester). Tractor stopped, nothing else attached (a weight is accepted), powerful enough (5 hp per tonne of full trailer); tipping trailer, empty or with the same product. They unload at their destination if it is a farm storage, otherwise at the closest farm silo, otherwise at their outside destination, otherwise at the best price. If you serve the machine yourself with your tractor and trailer, no trailer is called." />
+		<text name="fp_help_b5_6_title" text="The combine's field is finished" />
+		<text name="fp_help_b5_6_text" text="With grain still in the tank, the combine stays in place with the pipe out and calls its trailers. Then each trailer unloads what it carries and goes to its parking place (no place: where it was taken). On the next field, they are called back once the combine is working again." />
+		<text name="fp_help_b5_7_title" text="Auto weight" />
+		<text name="fp_help_b5_7_text" text="In this mode and the other trailer modes (except Drive), Pickup and Deliver included, the bottom row « Front implement » offers « Auto weight ». At the start, FarmPilot works out the recommended weight for the trailer (half full) and changes the weight if needed in the weight area (see « Auto weight and weight area »). Trailer to fetch: the weight is worked out with it and taken first, then it goes and hitches the trailer. With a trailer there is always at least one weight in front (the lightest of the area if the result is less). While working, the weight never changes.&#10;(Screen Update coming)" />
+		<text name="fp_help_b5_8_title" text="Settings" />
+		<text name="fp_help_b5_8_text" text="Settings &gt; Unload combine: early call (fill level that calls the driver), call the 2nd driver, unloading on the move, forage harvester unloading side. Vehicle settings: pipe offset, distance behind the combine, unload fill level, park in field." />
 		<text name="fp_help_b6_title" text="Forage harvester" />
 		<text name="fp_help_b6_1_title" text="The trailer follows from behind" />
 		<text name="fp_help_b6_1_text" text="With a forage harvester, the trailer aims for the place behind the machine, on its cut track, then takes the free side. It reads the Courseplay course ahead of the forage harvester (end of row, U-turn) and keeps its place while the harvester turns." />
@@ -1185,41 +1422,50 @@
 		<text name="fp_help_b6_3_title" text="Second trailer" />
 		<text name="fp_help_b6_3_text" text="The 2nd trailer follows the tracks of the 1st and waits behind it. It moves aside when the harvester or the 1st trailer comes towards it, then comes back into place." />
 		<text name="fp_help_b6_4_title" text="Full trailer and end of the job" />
-		<text name="fp_help_b6_4_text" text="Full trailer: it leaves through the field entrance; otherwise it reverses in its tracks, pulls aside to let the next one pass, or turns in the strip. End of the job (also seen by Courseplay): each trailer unloads what it carries, then goes to its parking. A short stop of the harvester does not release the trailers." />
-		<text name="fp_help_b7_title" text="Unload bunker silo" />
-		<text name="fp_help_b7_1_title" text="How it works" />
-		<text name="fp_help_b7_1_text" text="For a bucket loader: it takes from the bunker silo and fills the trailers that come. Vehicle settings: bucket width and height if the detection is not right. The button next to the counter chooses to unload into a trailer or into the biogas plant." />
-		<text name="fp_help_b8_title" text="Chosen trailer (« Trailer » row)" />
-		<text name="fp_help_b8_1_title" text="A trailer for the job" />
-		<text name="fp_help_b8_1_text" text="In the modes with a trailer (Pickup and Deliver, Load, Deliver, Unload Combine), the 4th row is « Trailer ». Default: « the attached one », nothing changes. Choose a trailer in the list: tippers, flatbeds, tankers and overloaders of the farm, detached, that hitch behind this tractor, the closest first (« name · capacity »). Right click: back to « the attached one ».&#10;(Screen Update coming)" />
-		<text name="fp_help_b8_2_title" text="At the start" />
-		<text name="fp_help_b8_2_text" text="If the chosen trailer is not attached, the tractor fetches it along your roads up to the front of it, reverses to the drawbar, hitches it (hoses connected with the manual attach mod), then the mode starts. Start refused, with a message, if it is attached to another vehicle, if something else is already attached behind, or if it does not hitch to this tractor." />
-		<text name="fp_help_b8_3_title" text="At the end of the job" />
-		<text name="fp_help_b8_3_text" text="Loop counter finished, or end of the forage harvester job: if the trailer has its parking place and the tractor its own, the trailer is put at its place, then the tractor goes to its own." />
-		<text name="fp_help_b9_title" text="Trailer swap" />
-		<text name="fp_help_b9_1_title" text="How it works" />
-		<text name="fp_help_b9_1_text" text="At delivery, instead of going to unload, the tractor drops the full trailer on a free place and leaves straight away with an empty trailer. Available in Pickup and Deliver and in Unload Combine: cog left of the « Trailer » row." />
-		<text name="fp_help_b9_2_title" text="Prepare the places" />
-		<text name="fp_help_b9_2_text" text="Create a destination folder and put one marker per place in it (at least 4.5 m between two places side by side). The tractor drives to the marker and stops on it, the trailer stays behind it. A place is free when nothing is on the road leading to the marker (22 m on the trailer side, 10 m on the other). Leave room in front of the empty trailers so it can get in front of the drawbar and reverse. Put at least one empty trailer and leave at least one place free.&#10;(Screen Update coming)" />
-		<text name="fp_help_b9_3_title" text="Set it" />
-		<text name="fp_help_b9_3_text" text="Click the cog: « Trailer swap » window. 1st row « No (normal delivery) », then each folder with its number of places, free places and empty trailers. Choose or double click. Orange = no swap, green = swap set." />
-		<text name="fp_help_b9_4_title" text="At delivery" />
-		<text name="fp_help_b9_4_text" text="Full trailer: it goes to the 1st free place, detaches (support leg, hoses), goes and hitches the closest empty trailer (under 1 % filled, that takes the same product), then gets back to work. The empty trailer becomes the trailer of the « Trailer » row. The full trailers stay on the places: empty them yourself or with another vehicle. Two tractors on the same folder never aim for the same place or the same trailer." />
-		<text name="fp_help_b9_5_title" text="Normal delivery instead" />
-		<text name="fp_help_b9_5_text" text="No free place, no suitable empty trailer, or a train of several trailers: it delivers normally, with a message." />
+		<text name="fp_help_b6_4_text" text="Full trailer: it leaves through the field entrance; otherwise it reverses in its tracks, pulls aside to let the next one pass, or turns in the strip. End of the job (also seen by Courseplay): each trailer unloads what it carries, then goes to its parking. A short stop of the harvester does not release the trailers. The forage harvester also has its team: on the next field, its trailers are called back from the yard." />
+		<text name="fp_help_b7_title" text="Bunker silo and Compacting / Leveling" />
+		<text name="fp_help_b7_1_title" text="Trailers at the bunker silo" />
+		<text name="fp_help_b7_1_text" text="Each trailer unloading into a bunker silo takes the next lane (middle, left, right if the silo is wide enough). Silo covered, fermenting or being emptied: the trailers stop 20 m before with a message." />
+		<text name="fp_help_b7_2_title" text="Compacting / Leveling mode" />
+		<text name="fp_help_b7_2_text" text="For a tractor without a trailer. HUD: Silo (« Silo N (x %) »), Wait (at the side of the entrance, or a marker less than 150 m from the silo), Front and Rear implement (detached silo blades and rollers of the farm). Start: it hitches its implements, drives to the silo along the network and compacts lane after lane, blade down going in and up coming back; the roller compacts both ways. A trailer arrives: it moves to the side and waits, then carries on. End: implements put back at their place, tractor parked.&#10;(Screen Update coming)" />
+		<text name="fp_help_b7_3_title" text="« Silo compaction » window" />
+		<text name="fp_help_b7_3_text" text="Cog of the Wait row: silo, way into the silo (forward or reverse), working width, compaction speed, blade work (Auto depending on the silo, Push against the back wall, Compact without pushing), blade height, waiting when a trailer arrives, at 100 % compaction (Continue or Stop). Start refused if no silo is chosen, if the silo is covered, if a trailer is attached or if another tractor is already compacting this silo. At 100 %: message « silo compacted to 100 %, can be covered ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b8_title" text="Loader" />
+		<text name="fp_help_b8_1_title" text="Loader mode" />
+		<text name="fp_help_b8_1_text" text="For a wheel loader, a telehandler or a tractor with a front loader. HUD:&#10;- Take: the bunker silos (« Silo N: product ») and nearby heaps on the ground.&#10;- Unload: « Trailer », or a game point that takes the product (mixer wagon, biogas, sale…).&#10;- Tool: the attached bucket, or a detached bucket it goes and attaches.&#10;- Quantity: All, or from 2,000 to 100,000 L.&#10;Start: it attaches the bucket if needed, drives to the source and loads. « Trailer »: a FarmPilot trailer stopped near the source (Load mode) or a parked trailer, less than 60 m away. Unloading point far away: it drives there along the network, bucket in road position. End (quantity reached or source empty): message, bucket put back at its place if it has one, loader parked.&#10;(Screen Update coming)" />
+		<text name="fp_help_b9_title" text="Chosen trailer (« Trailer » row)" />
+		<text name="fp_help_b9_1_title" text="A trailer for the job" />
+		<text name="fp_help_b9_1_text" text="In the modes with a trailer (Pickup and Deliver, Load, Deliver, Unload Combine), the 4th row is « Trailer ». Default: « the attached one », nothing changes. Choose a trailer in the list: tippers, flatbeds, tankers and overloaders of the farm, detached, that hitch behind this tractor, the closest first (« name · capacity »). Right click: back to « the attached one ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b9_2_title" text="At the start" />
+		<text name="fp_help_b9_2_text" text="If the chosen trailer is not attached, the tractor fetches it along your roads up to the front of it, reverses to the drawbar, hitches it (hoses connected with the manual attach mod), then the mode starts. Start refused, with a message, if it is attached to another vehicle, if something else is already attached behind, or if it does not hitch to this tractor." />
+		<text name="fp_help_b9_3_title" text="At the end of the job" />
+		<text name="fp_help_b9_3_text" text="Loop counter finished, or end of the forage harvester job: if the trailer has its parking place and the tractor its own, the trailer is put at its place, then the tractor goes to its own." />
+		<text name="fp_help_b10_title" text="Trailer swap" />
+		<text name="fp_help_b10_1_title" text="How it works" />
+		<text name="fp_help_b10_1_text" text="At delivery, instead of going to unload, the tractor drops the full trailer on a free place and leaves straight away with an empty trailer. Available in Unload Combine: cog left of the « Trailer » row. In Pickup and Deliver, the places are set in the « Load and deliver » window (Trailer row)." />
+		<text name="fp_help_b10_2_title" text="Prepare the places" />
+		<text name="fp_help_b10_2_text" text="Create a destination folder and put one marker per place in it (at least 4.5 m between two places side by side). The tractor drives to the marker and stops on it, the trailer stays behind it. A place is free when nothing is on the road leading to the marker (22 m on the trailer side, 10 m on the other). Leave room in front of the empty trailers so it can get in front of the drawbar and reverse. Put at least one empty trailer and leave at least one place free.&#10;(Screen Update coming)" />
+		<text name="fp_help_b10_3_title" text="Set it" />
+		<text name="fp_help_b10_3_text" text="Click the cog: « Trailer swap » window. 1st row « No (normal delivery) », then each folder with its number of places, free places and empty trailers. Choose or double click. Orange = no swap, green = swap set." />
+		<text name="fp_help_b10_4_title" text="At delivery" />
+		<text name="fp_help_b10_4_text" text="Full trailer: it goes to the 1st free place, detaches (support leg, hoses), goes and hitches the closest empty trailer (under 1 % filled, that takes the same product), then gets back to work. The empty trailer becomes the trailer of the « Trailer » row. The full trailers stay on the places: empty them yourself or with another vehicle. Two tractors on the same folder never aim for the same place or the same trailer." />
+		<text name="fp_help_b10_5_title" text="Normal delivery instead" />
+		<text name="fp_help_b10_5_text" text="No free place, no suitable empty trailer, or a train of several trailers: it delivers normally, with a message." />
 		<text name="fp_help_cat_C" text="FarmPilot - Autonomous mode" />
 		<text name="fp_help_c1_title" text="How it works" />
 		<text name="fp_help_c1_1_title" text="The field from A to Z" />
 		<text name="fp_help_c1_1_text" text="Autonomous mode does all the work of a field: fetch the implement, refill, drive to the field, start Courseplay with the right course, refill along the way, then chain the next field or put the implement away and park the tractor." />
 		<text name="fp_help_c1_2_title" text="What you need" />
-		<text name="fp_help_c1_2_text" text="Courseplay installed, with saved courses for your fields. A working implement: soil cultivation, seeder, planter, sprayer, spreader, mower, tedder, windrower, baler, bale loader… With only a tipper, a flatbed or a combine, the start is refused." />
+		<text name="fp_help_c1_2_text" text="A course: Courseplay with saved courses for your fields, or the FarmPilot plan (see « The FarmPilot field plan »). A working implement: soil cultivation, seeder, planter, sprayer, spreader, mower, tedder, windrower, baler, bale loader… With only a tipper, a flatbed or a combine, the start is refused." />
 		<text name="fp_help_c1_3_title" text="Without Courseplay" />
-		<text name="fp_help_c1_3_text" text="General setting « Autonomous without Courseplay »: Wait (default: the driver stops at the field) or Game worker (the game worker takes the field). With Courseplay installed, the game worker is never used." />
+		<text name="fp_help_c1_3_text" text="General setting « Autonomous without Courseplay », when Courseplay is not installed or has no course of the implement width (and the FarmPilot plan is not used): Wait (default: the driver stops at the field) or Game worker (it drives to the field by itself then works; if it stops before the end, the tractor stays in place with a message). The baler, the bale wrapper and the bale loader never use Courseplay." />
+		<text name="fp_help_c1_4_title" text="Start already in the field" />
+		<text name="fp_help_c1_4_text" text="At the start, if the tractor is already on the destination field, no road: the work resumes on the spot." />
 		<text name="fp_help_c2_title" text="The HUD in Autonomous" />
 		<text name="fp_help_c2_1_title" text="The 6 rows" />
-		<text name="fp_help_c2_1_text" text="1. Field: the field to work.&#10;2. Front: the implement or weight to attach at the front (« the attached one » by default).&#10;3. Rear: the implement to attach at the rear (« the attached one » by default).&#10;4. Next field: the field to do next (empty by default).&#10;5. Next front: the front implement of the next field.&#10;6. Next rear: the rear implement of the next field (« the same » by default).&#10;Right click on an implement row or on Next field: back to the default value. The implement cogs are left of their row." />
+		<text name="fp_help_c2_1_text" text="1. Field: the field to work.&#10;2. Front: the implement or weight to attach at the front (« the attached one » by default).&#10;3. Rear: the implement to attach at the rear (« the attached one » by default).&#10;4. Next field: the field to do next (empty by default).&#10;5. Next front: the front implement of the next field.&#10;6. Next rear: the rear implement of the next field (« the same » by default).&#10;Right click on an implement row or on Next field: back to the default value. The implement cogs are left of their row; the one of the Field row opens the « Field plan » window. Once the tractor is parked, the Field row goes back to « none »: choose a field before the next start." />
 		<text name="fp_help_c2_2_title" text="The implements in the list" />
-		<text name="fp_help_c2_2_text" text="The Rear list shows the farm's detached implements that hitch behind this tractor, by function and width: « The attached one » first, then « Cultivator (8 m) », « Planter (8.4 m) »…, sorted by function then width (no width for a bale loader). Two identical implements: the distance is added (« Mower (3.4 m) · 230 m »). The Front list shows « The attached one », the front implements (« Mower (3.4 m) »), then the weights by mass; two identical weights are told apart by their distance (« Weight (1,000 kg) · 72 m »). A front implement is never offered at the rear, and the other way round." />
+		<text name="fp_help_c2_2_text" text="The Rear list shows the farm's detached implements that hitch behind this tractor, by function and width: « The attached one » first, then « Cultivator (8 m) », « Planter (8.4 m) »…, sorted by function then width (no width for a bale loader). Two identical implements: the distance is added (« Mower (3.4 m) · 230 m »). The Front list shows « The attached one », the front implements (« Mower (3.4 m) »), then the weights by mass and, last, « Auto weight »; two identical weights are told apart by their distance (« Weight (1,000 kg) · 72 m »). A front implement is never offered at the rear, and the other way round." />
 		<text name="fp_help_c2_3_title" text="The right field" />
 		<text name="fp_help_c2_3_text" text="The field is the one of the marker number (« Field 56 » = field 56) if it is less than 100 m away; otherwise the one under the tractor on arrival, otherwise the closest. « Field 52 - 53 »: the closest of the two. Fields merged by AutoSwitch count as one." />
 		<text name="fp_help_c3_title" text="The Courseplay course" />
@@ -1231,76 +1477,95 @@
 		<text name="fp_help_c3_3_text" text="No course of the right width, or several without a kept choice: the driver stops at the field and a message gives the reason. Choose the course in the Autonomous courses window, then start again." />
 		<text name="fp_help_c3_4_title" text="Autonomous courses window" />
 		<text name="fp_help_c3_4_text" text="HUD button (in Autonomous, in place of the Courseplay button) or Ctrl + Alt + 5 (numpad), in the vehicle with the implement attached. At the top: the implement and its width. One row per field or group of fields (« Fields 52 + 53 + 54 + 55 »). On the right, the course used: « Automatic: course name » when only one Courseplay course fits, or « Automatic (2 courses: stop) » when there are several: the driver then stops, you have to pick one. Enter (or double click): moves to the next course. Space: back to Automatic. Esc: back." />
-		<text name="fp_help_c4_title" text="Fetch the implement, put it back at its place" />
-		<text name="fp_help_c4_1_title" text="Go and hitch" />
-		<text name="fp_help_c4_1_text" text="If the Rear row is not « the attached one », the driver takes your roads to the implement's place (or to the network point in front of the implement), lines up in front of it, reverses, hitches it, connects hoses and PTO (manual attach mod), lifts it and leaves for the field. The road of the place is only used if the implement is parked in line with it; otherwise it goes to the network point in front of the drawbar." />
-		<text name="fp_help_c4_2_title" text="Front implement and weight" />
-		<text name="fp_help_c4_2_text" text="With an implement on the Front row: if there is a weight at the front, the tractor first drops it at the back of its own parking place (the tractor's), driving in nose first. Another front implement is put at its place, or next to the rear implement. Then it goes in front of the front implement, nose towards it, moves up to the attach point (missed: it reverses and tries again, 2 times at most), then hitches the rear implement as usual. Front + rear mower is not refused." />
-		<text name="fp_help_c4_3_title" text="End of the job with a front implement" />
-		<text name="fp_help_c4_3_text" text="In order: rear implement put at its place, front implement put at its place (or next to the rear implement, parallel, 1 m between them), weight taken back at the tractor's place, tractor parked. After each detach at the front, it reverses 8 m straight." />
-		<text name="fp_help_c4_4_title" text="Implement hard to reach" />
-		<text name="fp_help_c4_4_text" text="No path up to the front of the implement: it moves forward (or reverses) 10 m straight then recalculates, 2 times at most, before stopping with a message. Leave room in front of parked implements." />
-		<text name="fp_help_c4_5_title" text="Put back at its place" />
-		<text name="fp_help_c4_5_text" text="End of the job with no next field: if the implement has its parking place and the tractor its own (different), the driver puts the implement at its place, turns it off, disconnects PTO and hoses, detaches it, then goes and parks the tractor. Weights ignored. Several implements attached, or implement without a place: it parks as before, with the implement." />
-		<text name="fp_help_c4_6_title" text="Implements folded before leaving" />
-		<text name="fp_help_c4_6_text" text="At the start, FarmPilot waits until folding, attaching or a game order is finished. A blocked fold is restarted towards the transport position (implement lifted first). A message shows every minute while it waits." />
-		<text name="fp_help_c5_title" text="Next field and next implement" />
-		<text name="fp_help_c5_1_title" text="Next field" />
-		<text name="fp_help_c5_1_text" text="Next field row. Choose a field in the list, or right click on the map. When the current field is finished, the next field moves to the 1st row, the row empties, and the driver leaves to work it. Empty: it puts the implement away and parks.&#10;(Screen Update coming)" />
-		<text name="fp_help_c5_2_title" text="Next implements" />
-		<text name="fp_help_c5_2_text" text="Next front and Next rear rows, only useful with a next field. At the end of the field: it puts the attached implements at their place, fetches the next implements, then leaves for the next field. The next implements then move to the Front and Rear rows." />
-		<text name="fp_help_c5_3_title" text="When it cannot be done" />
-		<text name="fp_help_c5_3_text" text="Next implement attached to another vehicle, or that does not hitch to this tractor: the attached implement is still put at its place, then the driver stops with a message. Start again when the implement is free. Attached implement without a parking place, or several implements: stop at the end of the field with a message." />
-		<text name="fp_help_c5_4_title" text="The &gt;&gt; button on the road" />
-		<text name="fp_help_c5_4_text" text="On the road to the field, &gt;&gt; skips this field and leaves for the next field, with the same steps as a finished field (next implement, refill). At the field, &gt;&gt; does nothing: Courseplay finishes the field. Without a next field: message « no next field set ». During a refill, a hitching or a drop: no skip." />
-		<text name="fp_help_c6_title" text="Seeder and planter" />
-		<text name="fp_help_c6_1_title" text="Seeder settings" />
-		<text name="fp_help_c6_1_text" text="With a seeder on the Rear row (or Next rear), a cog appears. Orange: start refused (« seeder settings to validate »). It opens the « Seeder settings » window:&#10;- Crop to sow: only those this seeder can sow this season (game calendar); a crop saved out of season shows « (out of season) ».&#10;- Load: Seeds, Load: Solid fertilizer… Yes or No for each (Enter changes the value).&#10;- Refill point: your markers less than 50 m from a place that has the product (station, silo, shop, big bags, pallets). None: all are shown.&#10;- Validate (Space key). Then the window shows « Settings validated: start allowed. » and the cog turns green. Esc closes without validating.&#10;The setting is kept per field and per seeder; on a new field, the window takes the seeder's last settings." />
-		<text name="fp_help_c6_2_title" text="Refilling" />
-		<text name="fp_help_c6_2_text" text="At the start, once the seeder is attached, the crop is set on the seeder. If the chosen tanks are not full, it goes to refill at the point, then leaves for the field. Empty seeder at the field: Courseplay stops, the driver leaves the field, refills, comes back, and Courseplay restarts at the last waypoint. It waits until the tanks are full; &gt;&gt; makes it leave without waiting." />
-		<text name="fp_help_c6_3_title" text="Courseplay settings" />
-		<text name="fp_help_c6_3_text" text="FarmPilot sets Courseplay for you: « refill in the field » off, seeder fertilizer on only if you load fertilizer." />
-		<text name="fp_help_c7_title" text="Spreaders and sprayers" />
-		<text name="fp_help_c7_1_title" text="Spreader settings" />
-		<text name="fp_help_c7_1_text" text="Trailed or self-propelled. Cog on the machine's row, « Spreader settings » window:&#10;- Product to load (those the tank accepts).&#10;- Quantity to take: Full, or Just enough for the field (rate x area + 10 %, the estimate is shown).&#10;- Refill point (markers near a place that has the product).&#10;- Validate (Space key). Start refused until it is validated." />
-		<text name="fp_help_c7_2_title" text="Refill and rest" />
-		<text name="fp_help_c7_2_text" text="Refilling works like for the seeder, at the start and when the tank is empty at the field. At the end of the field: same product on the next field with the same machine, the rest is kept. Otherwise the rest is given back to the stock or sold, then the usual steps. Slurry, manure, digestate: the rest also goes back into the pit / the storage, or is sold." />
-		<text name="fp_help_c7_3_title" text="P button with product left" />
-		<text name="fp_help_c7_3_text" text="Park button on a spreader or sprayer that still holds more than 20 L: it first gets rid of the rest, then parks (implement put at its place if it has one). Point used: the one of the current field, otherwise the last one set for this machine and this product, otherwise the closest marker that has this product." />
-		<text name="fp_help_c8_title" text="Baler" />
-		<text name="fp_help_c8_1_title" text="Windrows, without Courseplay" />
-		<text name="fp_help_c8_1_text" text="With a baler, FarmPilot does not use Courseplay: on arrival at the field the tractor stops, looks for the windrows on the ground (field and joined fields), then bales them one by one. The baler is unfolded, turned on, pick-up lowered, bales dropped automatically; the tractor slows down before the bale and stops while it is ejected or wrapped. Out of twine / net: refill at the chosen point (gear wheel), back to the field, new search and on it goes. Field done: baler folded, next field (otherwise the yard)." />
-		<text name="fp_help_c8_2_title" text="No windrow" />
-		<text name="fp_help_c8_2_text" text="If there is no windrow of the baler's crop on the field: message « baler: no windrow on field X, waiting ». This happens if the field is already baled or if the straw was chopped. Game reloaded or On / Off button while baling: new search on the spot, baling resumes." />
-		<text name="fp_help_c9_title" text="Bale loader" />
-		<text name="fp_help_c9_1_title" text="Settings" />
-		<text name="fp_help_c9_1_text" text="Cog on the loader's row, « Bale loader settings » window:&#10;- Bales to collect: All, Wrapped only, Unwrapped only.&#10;- Drop-off point: at the top, the markers less than 60 m from a selling point that takes bales (« sale · name »); then all the other markers for storage.&#10;- Validate (Space key; refused until a point is chosen)." />
-		<text name="fp_help_c9_2_title" text="Collecting" />
-		<text name="fp_help_c9_2_text" text="On arrival at the field, FarmPilot looks for the bales the loader can take: round or square, right size, from your farm, on the ground on this field, not stacked, one product at a time. The arm goes to work position, it drives to the closest bale, lines up so the arm passes over it (12 km/h far away, 6 km/h when close) and the game arm picks it up. Missed bale: a 2nd try, then it is left. Bale right in front of the tractor: it reverses 10 m first.&#10;(Screen Update coming)" />
-		<text name="fp_help_c9_3_title" text="Drop-off and end" />
-		<text name="fp_help_c9_3_text" text="Full loader: arm in, road to the drop-off point, automatic unloading, back to the field if bales are left. At a selling point the bales are sold; at a storage point they are put down at the marker. No more bales: last drop-off, then next field or parking." />
-		<text name="fp_help_c9_4_title" text="The &gt;&gt; button with the bale loader" />
-		<text name="fp_help_c9_4_text" text="With bales loaded: drop-off straight away, then back to the field. Empty loader: the field is left, steps of a finished field." />
-		<text name="fp_help_c10_title" text="Combine and forage harvester in Autonomous (header)" />
-		<text name="fp_help_c10_1_title" text="The combine HUD" />
-		<text name="fp_help_c10_1_text" text="In Autonomous mode, a combine or a forage harvester has 4 rows instead of the implement rows:&#10;1. Field: it is also the field of its trailers. The trailers in « Unload Combine » that have this field serve it, and they change field with it at the next field (unless another combine is still harvesting the old one).&#10;2. Header: « auto » chooses, depending on the field's crop, a farm header that can cut it (grain header, corn header, forage harvester header). You can also choose a specific header. No header for this crop: start refused, with a message.&#10;3. Next field.&#10;4. Next header: « auto » by default; it becomes the Header row on the next field." />
-		<text name="fp_help_c10_2_title" text="The tractor of the header trailer" />
-		<text name="fp_help_c10_2_text" text="The cog of the Header row opens the « Header transport » window. Orange: the nearest free tractor (stopped, nothing attached behind; a weight or a front implement do not matter). Green: the tractor you chose. A tractor already attached to the trailer is always taken first." />
-		<text name="fp_help_c10_3_title" text="How it goes" />
-		<text name="fp_help_c10_3_text" text="1. You start the combine without a header.&#10;2. The tractor hitches the header trailer and brings it towards the field. It stops it at a clear spot on the side where the combine arrives (no standing crop, ditch, water or obstacle); otherwise it looks for another clear spot within 1 km.&#10;3. The combine follows at a distance, stops before the field track and waits until the trailer is in place. The status bar then says « Wait for the other machine ».&#10;4. It attaches the header driving forward, reverses and starts its Courseplay course. The tractor puts the empty trailer at its place, then parks: it is free.&#10;5. Field finished: a tractor brings the trailer back to the field, the combine puts the header on it, then goes to its place. The tractor puts the trailer away." />
-		<text name="fp_help_c10_4_title" text="Header without a trailer (corn header on the ground)" />
-		<text name="fp_help_c10_4_text" text="The combine fetches it alone, without a tractor. To put it back, it goes to the header's parking place if it has one, otherwise where it took it (same spot, same direction). Give a parking place to your headers left on the ground: the remembered spot is lost when the game is reloaded." />
-		<text name="fp_help_c10_5_title" text="Header change on the next field" />
-		<text name="fp_help_c10_5_text" text="Wheat then corn: the grain header goes back on its trailer, then the combine takes the corn header. Corn then wheat: the corn header is put down, then the tractor brings the grain header to the next field." />
-		<text name="fp_help_c10_6_title" text="If it gets stuck" />
-		<text name="fp_help_c10_6_text" text="No path to the header: the combine asks the tractor to move the trailer (3 times at most), then both stop with the message « no path to the front of the implement »." />
-		<text name="fp_help_c11_title" text="Fuel, messages, tips" />
-		<text name="fp_help_c11_1_title" text="Refuelling" />
-		<text name="fp_help_c11_1_text" text="Courseplay stops for lack of fuel: FarmPilot leaves the field (if the entrance is more than 30 m away), refuels at the closest pump, comes back, and Courseplay restarts where it stopped. Set « wait for refuel » to No in Courseplay. Field finished with a next field and a tank (diesel or DEF) under 20 %: refuel first." />
-		<text name="fp_help_c11_2_title" text="The &gt;&gt; button in Autonomous (summary)" />
-		<text name="fp_help_c11_2_text" text="During a refill: leave without waiting. On the road: next field. Bale loader: drop-off or field left. At the field with Courseplay: nothing." />
-		<text name="fp_help_c11_3_title" text="Tips" />
-		<text name="fp_help_c11_3_text" text="- Set a parking place for each implement and each tractor.&#10;- Save your Courseplay courses at the exact width of your implements.&#10;- Leave room in front of parked implements and trailers.&#10;- Check the cogs: orange = start refused." />
+		<text name="fp_help_c4_title" text="The FarmPilot field plan" />
+		<text name="fp_help_c4_1_title" text="Field course source" />
+		<text name="fp_help_c4_1_text" text="General setting « Field course source (field work) »: Courseplay, FarmPilot, or Auto (default: the FarmPilot plan when Courseplay is not installed or has no course of the implement width on the field). It applies to soil cultivation, seeders, sprayers and spreaders." />
+		<text name="fp_help_c4_2_title" text="« Field plan » window" />
+		<text name="fp_help_c4_2_text" text="Cog of the Field row, or Plan button of the HUD. Choose the implement on the Tool row first (attached or not): otherwise the cog has a red dot, does not open and a message reminds you. The field of the 1st row is drawn with its plan, even from the farm. Settings:&#10;- Order (rows then headlands, or the other way), Headlands (number of rounds), Pass direction (Auto or an angle).&#10;- Start: near the entrance, or Start here / End here with a click on the field drawing.&#10;- Turn (Auto with reverse, or Without reverse), Corners (Auto, Rounded, Square), Round direction (Auto, Clockwise, Counter-clockwise).&#10;- Overlap, 1st headland overhang, Start point (First point, Nearest point, Auto).&#10;Headland rounds are done in full (narrow points and sharp corners included) and the middle rows go up to the edge really worked. At the bottom: coverage, gaps and overlaps. Buttons: Ground preview, Save the plan, Recalculate the plan (progress reset; refused if a tractor is working with this plan). The saved plan is used by Autonomous mode for this field and these implements.&#10;(Screen Update coming)" />
+		<text name="fp_help_c4_3_title" text="While working" />
+		<text name="fp_help_c4_3_text" text="The tractor follows the plan: headlands and rows; at the end of each row, the turn is calculated on the spot from its real position. Progress is remembered: stopped then started again, it resumes where it was. Empty tank or low fuel: it remembers the point, goes to refill, comes back and resumes. Turn impossible: stop with the message « Obstacle on the turn ». Spreading manure or slurry on a crop asks for your confirmation." />
+		<text name="fp_help_c4_4_title" text="Plan on the ground" />
+		<text name="fp_help_c4_4_text" text="HUD button: left click shows or hides the plan on the ground (30 m ahead, 10 m behind); right click: the whole plan. The calculated manoeuvres are drawn too, reverses in their colour. The same button also shows, for the vehicle you are sitting in, the path calculated off your roads (in the field, to the implement…); never the network roads." />
+		<text name="fp_help_c5_title" text="Fetch the implement, put it back at its place" />
+		<text name="fp_help_c5_1_title" text="Go and hitch" />
+		<text name="fp_help_c5_1_text" text="If the Rear row is not « the attached one », the driver takes your roads to the implement's place (or to the network point in front of the implement), lines up in front of it, reverses, hitches it, connects hoses and PTO (manual attach mod), lifts it and leaves for the field. The road of the place is only used if the implement is parked in line with it; otherwise it goes to the network point in front of the drawbar." />
+		<text name="fp_help_c5_2_title" text="Front implement and weight" />
+		<text name="fp_help_c5_2_text" text="With an implement on the Front row: if there is a weight at the front, the tractor first drops it at the back of its own parking place (the tractor's), driving in nose first. Another front implement is put at its place, or next to the rear implement. Then it goes in front of the front implement, nose towards it, moves up to the attach point (missed: it reverses and tries again, 2 times at most), then hitches the rear implement as usual. Front + rear mower is not refused." />
+		<text name="fp_help_c5_3_title" text="End of the job with a front implement" />
+		<text name="fp_help_c5_3_text" text="In order: rear implement put at its place, front implement put at its place (or next to the rear implement, parallel, 1 m between them), weight taken back at the tractor's place, tractor parked. After each detach at the front, it reverses 8 m straight." />
+		<text name="fp_help_c5_4_title" text="Implement zone" />
+		<text name="fp_help_c5_4_text" text="A tractor going to drop an implement, fetch one or park reserves the zone around the place (30 m). If another tractor already has it, it waits on the road 45 m before (« Waiting for X to free the implement zone »), never endlessly." />
+		<text name="fp_help_c5_5_title" text="Auto weight and weight area" />
+		<text name="fp_help_c5_5_text" text="Front row, last choice « Auto weight »: FarmPilot works out the recommended weight for the rear implement (same rules as AutoSwitch's front weight) and the tractor fetches the right weight in the weight area; at the end it is put back there. Create the zone: make a destination where the tractor arrives driving forward, then, in the destination edit window, « Weight area » button: a white square on the ground, 20 m after the point, 5 places side by side (1.8 m deep). The same button removes it. The area is kept in the savegame. Any weight put in the square can be taken. A weight chosen by hand comes first." />
+		<text name="fp_help_c5_6_title" text="Implement hard to reach" />
+		<text name="fp_help_c5_6_text" text="No path up to the front of the implement: it moves forward (or reverses) 10 m straight then recalculates, 2 times at most, before stopping with a message. Leave room in front of parked implements." />
+		<text name="fp_help_c5_7_title" text="Put back at its place" />
+		<text name="fp_help_c5_7_text" text="End of the job with no next field: if the implement has its parking place and the tractor its own (different), the driver puts the implement at its place, turns it off, disconnects PTO and hoses, detaches it, then goes and parks the tractor. Weights ignored. Several implements attached, or implement without a place: it parks as before, with the implement." />
+		<text name="fp_help_c5_8_title" text="Implements folded before leaving" />
+		<text name="fp_help_c5_8_text" text="At the start, FarmPilot waits until folding, attaching or a game order is finished. A blocked fold is restarted towards the transport position (implement lifted first). A message shows every minute while it waits." />
+		<text name="fp_help_c6_title" text="Next field and next implement" />
+		<text name="fp_help_c6_1_title" text="Next field" />
+		<text name="fp_help_c6_1_text" text="Next field row. Choose a field in the list, or right click on the map. When the current field is finished, the next field moves to the 1st row, the row empties, and the driver leaves to work it. Empty: it puts the implement away and parks.&#10;(Screen Update coming)" />
+		<text name="fp_help_c6_2_title" text="Next implements" />
+		<text name="fp_help_c6_2_text" text="Next front and Next rear rows, only useful with a next field. At the end of the field: it puts the attached implements at their place, fetches the next implements, then leaves for the next field. The next implements then move to the Front and Rear rows." />
+		<text name="fp_help_c6_3_title" text="When it cannot be done" />
+		<text name="fp_help_c6_3_text" text="Next implement attached to another vehicle, or that does not hitch to this tractor: the attached implement is still put at its place, then the driver stops with a message. Start again when the implement is free. Attached implement without a parking place, or several implements: stop at the end of the field with a message." />
+		<text name="fp_help_c6_4_title" text="The &gt;&gt; button on the road" />
+		<text name="fp_help_c6_4_text" text="On the road to the field, &gt;&gt; skips this field and leaves for the next field, with the same steps as a finished field (next implement, refill). At the field, &gt;&gt; does nothing: Courseplay finishes the field. Without a next field: message « no next field set ». During a refill, a hitching or a drop: no skip." />
+		<text name="fp_help_c7_title" text="Seeder and planter" />
+		<text name="fp_help_c7_1_title" text="Seeder settings" />
+		<text name="fp_help_c7_1_text" text="With a seeder on the Rear row (or Next rear), a cog appears. Orange: start refused (« seeder settings to validate »). It opens the « Seeder settings » window:&#10;- Crop to sow: only those this seeder can sow this season (game calendar); a crop saved out of season shows « (out of season) ».&#10;- Load: Seeds, Load: Solid fertilizer… Yes or No for each (Enter changes the value).&#10;- Refill point: your markers less than 50 m from a place that has the product (station, silo, shop, big bags, pallets). None: all are shown.&#10;- Validate (Space key). Then the window shows « Settings validated: start allowed. » and the cog turns green. Esc closes without validating.&#10;The setting is kept per field and per seeder; on a new field, the window takes the seeder's last settings. What the game buys for the worker (game options: seeds, fertilizer, slurry, manure) is never loaded: the refill point becomes optional." />
+		<text name="fp_help_c7_2_title" text="Refilling" />
+		<text name="fp_help_c7_2_text" text="At the start, once the seeder is attached, the crop is set on the seeder. If the chosen tanks are not full, it goes to refill at the point, then leaves for the field. Empty seeder at the field: Courseplay stops, the driver leaves the field, refills, comes back, and Courseplay restarts at the last waypoint. It waits until the tanks are full; &gt;&gt; makes it leave without waiting." />
+		<text name="fp_help_c7_3_title" text="Courseplay settings" />
+		<text name="fp_help_c7_3_text" text="FarmPilot sets Courseplay for you: « refill in the field » off, seeder fertilizer on only if you load fertilizer." />
+		<text name="fp_help_c8_title" text="Spreaders and sprayers" />
+		<text name="fp_help_c8_1_title" text="Spreader settings" />
+		<text name="fp_help_c8_1_text" text="Trailed or self-propelled. Cog on the machine's row, « Spreader settings » window:&#10;- Product to load (those the tank accepts).&#10;- Quantity to take: Full, or Just enough for the field (rate x area + 10 %, the estimate is shown).&#10;- Refill point (markers near a place that has the product).&#10;- Validate (Space key). Start refused until it is validated." />
+		<text name="fp_help_c8_2_title" text="Refill and rest" />
+		<text name="fp_help_c8_2_text" text="Refilling works like for the seeder, at the start and when the tank is empty at the field. At the end of the field: same product on the next field with the same machine, the rest is kept. Otherwise the rest is given back to the stock or sold, then the usual steps. Slurry, manure, digestate or a machine that cannot unload: the rest is kept." />
+		<text name="fp_help_c8_3_title" text="P button with product left" />
+		<text name="fp_help_c8_3_text" text="Park button on a spreader or sprayer that still holds more than 20 L: it first gets rid of the rest, then parks (implement put at its place if it has one). Point used: the one of the current field, otherwise the last one set for this machine and this product, otherwise the closest marker that has this product." />
+		<text name="fp_help_c9_title" text="Baler" />
+		<text name="fp_help_c9_1_title" text="The baler without Courseplay" />
+		<text name="fp_help_c9_1_text" text="A baler in Autonomous never uses Courseplay. On arrival, FarmPilot looks for the windrows on the ground (« Looking for windrows »), then bales them one by one, the closest first: the pick-up follows the middle of the windrow, then a turn in the field towards the next one (« Baling windrows (done/total) »). It slows down when the bale is almost done and stops to eject it. Bales already dropped are driven around." />
+		<text name="fp_help_c9_2_title" text="Twine and net" />
+		<text name="fp_help_c9_2_text" text="Cog of the baler row: « Baler settings » window, « Refill point (twine / net) ». Orange: start refused. Out of twine or net: baler folded, refill at the point, back to the field.&#10;(Screen Update coming)" />
+		<text name="fp_help_c9_3_title" text="No windrow" />
+		<text name="fp_help_c9_3_text" text="« baler: no windrow on field X, waiting ». Windrows out of reach: after several tries, next field." />
+		<text name="fp_help_c10_title" text="Bale loader and bale wrapper" />
+		<text name="fp_help_c10_1_title" text="Settings" />
+		<text name="fp_help_c10_1_text" text="Cog on the loader's row, « Bale loader settings » window:&#10;- Bales to collect: All, Wrapped only, Unwrapped only.&#10;- Aiming offset: 10 cm by default, if the arm hits the bales.&#10;- Drop-off point: at the top, the markers less than 60 m from a selling point that takes bales (« sale · name »); then all the other markers for storage.&#10;- Validate (Space key; refused until a point is chosen)." />
+		<text name="fp_help_c10_2_title" text="Collecting" />
+		<text name="fp_help_c10_2_text" text="On arrival at the field, FarmPilot looks for the bales the loader can take: round or square, right size, from your farm, on the ground on this field or less than 10 m from its edge, not stacked, one product at a time. The status bar says « Collecting bales (taken/left) ». The arm goes to work position, it drives to the closest bale, lines up so the arm passes over it (12 km/h far away, 6 km/h when close) and the game arm picks it up. Missed bale: a 2nd try, then it is left. Bale right in front of the tractor: it reverses 10 m first.&#10;(Screen Update coming)" />
+		<text name="fp_help_c10_3_title" text="Drop-off and end" />
+		<text name="fp_help_c10_3_text" text="Full loader: arm in, road to the drop-off point, automatic unloading, back to the field if bales are left. At a selling point the bales are sold; at a storage point they are put down at the marker. No more bales: last drop-off, then next field or parking." />
+		<text name="fp_help_c10_4_title" text="The &gt;&gt; button with the bale loader" />
+		<text name="fp_help_c10_4_text" text="With bales loaded: drop-off straight away, then back to the field. Empty loader: the field is left, steps of a finished field." />
+		<text name="fp_help_c10_5_title" text="Bale wrapper" />
+		<text name="fp_help_c10_5_text" text="The game's trailed bale wrapper with a pick-up arm. Cog: « Film refill point » and « Aiming offset ». At the field, it fetches each bale like the bale loader, wraps it and puts it down on the spot (« Wrapping bales (done/left) »). Out of film: refill at the point, then back to the field.&#10;(Screen Update coming)" />
+		<text name="fp_help_c11_title" text="Combine and forage harvester in Autonomous (header)" />
+		<text name="fp_help_c11_1_title" text="The combine HUD" />
+		<text name="fp_help_c11_1_text" text="In Autonomous mode, a combine or a forage harvester has 4 rows instead of the implement rows:&#10;1. Field: it is also the field of its trailers. The trailers in « Unload Combine » that have this field serve it, and they change field with it at the next field (unless another combine is still harvesting the old one).&#10;2. Header: « auto » chooses, depending on the field's crop, a farm header that can cut it (grain header, corn header, forage harvester header). You can also choose a specific header. No header for this crop: start refused, with a message.&#10;3. Next field.&#10;4. Next header: « auto » by default; it becomes the Header row on the next field." />
+		<text name="fp_help_c11_2_title" text="The tractor of the header trailer" />
+		<text name="fp_help_c11_2_text" text="The cog of the Header row opens the « Header transport » window. Orange: the nearest free tractor (stopped, nothing attached behind; a weight or a front implement do not matter). Green: the tractor you chose. A tractor already attached to the trailer is always taken first." />
+		<text name="fp_help_c11_3_title" text="How it goes" />
+		<text name="fp_help_c11_3_text" text="1. You start the combine without a header.&#10;2. The tractor hitches the header trailer and brings it towards the field. It stops it at a clear spot on the side where the combine arrives (no standing crop, ditch, water or obstacle); otherwise it looks for another clear spot within 1 km.&#10;3. The combine follows at a distance, stops before the field track and waits until the trailer is in place. The status bar then says « Wait for the other machine ».&#10;4. It attaches the header driving forward, reverses and starts its Courseplay course. The tractor puts the empty trailer at its place, then parks: it is free.&#10;5. Field finished: a tractor brings the trailer back to the field, the combine puts the header on it, then goes to its place. The tractor puts the trailer away." />
+		<text name="fp_help_c11_4_title" text="Header without a trailer (corn header on the ground)" />
+		<text name="fp_help_c11_4_text" text="The combine fetches it alone, without a tractor. To put it back, it goes to the header's parking place if it has one, otherwise where it took it (same spot, same direction). Give a parking place to your headers left on the ground: the remembered spot is lost when the game is reloaded." />
+		<text name="fp_help_c11_5_title" text="Header change on the next field" />
+		<text name="fp_help_c11_5_text" text="Wheat then corn: the grain header goes back on its trailer, then the combine takes the corn header. Corn then wheat: the corn header is put down, then the tractor brings the grain header to the next field." />
+		<text name="fp_help_c11_6_title" text="Never on the road with the header on" />
+		<text name="fp_help_c11_6_text" text="A combine never leaves a field with the header mounted: the header is first put back on its trailer (tractor called back from the yard if needed). No empty trailer or no free tractor: it stays in place with a message and tries again every minute. Only exception: a header without a trailer (corn), which it drives to its place itself." />
+		<text name="fp_help_c11_7_title" text="If it gets stuck" />
+		<text name="fp_help_c11_7_text" text="No path to the header: the combine asks the tractor to move the trailer (3 times at most), then both stop with the message « no path to the front of the implement »." />
+		<text name="fp_help_c12_title" text="Fuel, messages, tips" />
+		<text name="fp_help_c12_1_title" text="Refuelling" />
+		<text name="fp_help_c12_1_text" text="Courseplay stops for lack of fuel: FarmPilot leaves the field (if the entrance is more than 30 m away), refuels at the closest pump, comes back, and Courseplay restarts where it stopped. Set « wait for refuel » to No in Courseplay. With the baler and the FarmPilot plan: vehicle setting « Refuel during work below » (Never, 5 to 20 %, 5 % by default); under that level, it remembers its place, goes to the pump, comes back and resumes. Field finished with a next field and a tank (diesel or DEF) under 20 %: refuel first." />
+		<text name="fp_help_c12_2_title" text="The &gt;&gt; button in Autonomous (summary)" />
+		<text name="fp_help_c12_2_text" text="During a refill: leave without waiting. On the road: next field. Bale loader: drop-off or field left. At the field with Courseplay: nothing." />
+		<text name="fp_help_c12_3_title" text="Tips" />
+		<text name="fp_help_c12_3_text" text="- Set a parking place for each implement and each tractor.&#10;- Save your Courseplay courses at the exact width of your implements.&#10;- Leave room in front of parked implements and trailers.&#10;- Check the cogs: orange = start refused." />
 		<text name="fp_help_cat_D" text="FarmPilot - On the road" />
 		<text name="fp_help_d1_title" text="Parking" />
 		<text name="fp_help_d1_1_title" text="Parking places" />
@@ -1315,20 +1580,22 @@
 		<text name="fp_help_d2_1_title" text="Braking and distance" />
 		<text name="fp_help_d2_1_text" text="It watches the road ahead and slows down gradually before an obstacle. It follows a slower vehicle at its speed and keeps 3 m behind another FarmPilot vehicle. Behind a vehicle on the weighbridge, with a driver or in a queue, it waits without going around." />
 		<text name="fp_help_d2_2_title" text="Small sidestep" />
-		<text name="fp_help_d2_2_text" text="An obstacle on one side only (post, cone, bale, parked car) is avoided by a slight offset, without stopping, then it comes back onto its line. Posts that are on your road are seen at calculation time: the road passes beside them with the width of the vehicle combination plus 30 cm (except ditch, bank, bridge or walls)." />
+		<text name="fp_help_d2_2_text" text="An obstacle on one side only (post, cone, bale, parked car, corner of a wall, edge of a roof) is avoided by a slight offset starting 25 m before, without stopping, then it comes back onto its line. Fixed objects are seen over the whole width and height of the combination. If it had to stop, it reverses a little and moves 1 to 2.5 m over to the free side. Going around is only used when the sidestep is impossible. Posts that are on your road are seen at calculation time: the road passes beside them with the width of the vehicle combination plus 30 cm (except ditch, bank, bridge or walls)." />
 		<text name="fp_help_d2_3_title" text="Going around" />
-		<text name="fp_help_d2_3_text" text="Blocked by a fixed object (fallen object, low wall, tree, vehicle stopped for a long time): it reverses then calculates a path to rejoin its road further on. In front of a gate, it waits. Settings: obstacle detour yes/no, delay, reverse before detour." />
-		<text name="fp_help_d2_4_title" text="Pushing without moving" />
-		<text name="fp_help_d2_4_text" text="If it should drive but does not move 50 cm in 3 s, it reverses 3 to 5 m and passes beside it, on the free side. If it still pushes, it reverses and calculates a detour." />
-		<text name="fp_help_d2_5_title" text="Blocked passage" />
-		<text name="fp_help_d2_5_text" text="After two failed detours in front of the same fixed object, it creeps forward (2.5 km/h). If it stays stuck, the passage is remembered as blocked for this combination width and wider ones (saved in the game) and it turns back by another road. The next starts avoid this passage. A passage whose points were moved in the editor is forgotten. To forget everything: delete FarmPilot_PassagesBouches.xml from the savegame folder, game closed." />
+		<text name="fp_help_d2_3_text" text="Blocked by a fixed object (fallen object, low wall, tree, vehicle stopped for a long time): it reverses then calculates a path to rejoin its road further on. In front of a gate, it waits. Always on: it waits 15 s and reverses 10 m before going around." />
+		<text name="fp_help_d2_4_title" text="Gates" />
+		<text name="fp_help_d2_4_text" text="A map gate or barrier that is closed on the road is opened when the vehicle is 50 m away; it drives at 10 km/h and waits until it is open, then closes it once the whole combination has passed. A gate you opened stays open." />
+		<text name="fp_help_d2_5_title" text="Pushing without moving" />
+		<text name="fp_help_d2_5_text" text="If it should drive but does not move 50 cm in 3 s, it reverses 3 to 5 m and passes beside it, on the free side. If it still pushes, it reverses and calculates a detour." />
+		<text name="fp_help_d2_6_title" text="Blocked passage" />
+		<text name="fp_help_d2_6_text" text="After two failed detours in front of the same fixed object, it creeps forward (2.5 km/h). If it stays stuck, the passage is remembered as blocked for this combination width and wider ones (saved in the game) and it turns back by another road. The next starts avoid this passage. A passage whose points were moved in the editor is forgotten. To forget everything: delete FarmPilot_PassagesBouches.xml from the savegame folder, game closed." />
 		<text name="fp_help_d3_title" text="Head-on passing" />
 		<text name="fp_help_d3_1_title" text="On two-way roads" />
 		<text name="fp_help_d3_1_text" text="Two FarmPilot vehicles about to meet nose to nose are seen from far away (250 m): they slow down and stop at a good distance. One pulls over to the side (place calculated with the size of both combinations, the slope, water and fields), the other passes, or one reverses. The empty vehicle gives way first, then the one without a trailer. A header trailer never reverses." />
 		<text name="fp_help_d3_2_title" text="Single-lane tracks" />
 		<text name="fp_help_d3_2_text" text="Priority to the one already engaged. The one giving way stops 15 m before the track entrance and waits until the other has passed (plus 10 m). The one that cannot reverse takes another road and comes back later." />
 		<text name="fp_help_d3_3_title" text="If it fails" />
-		<text name="fp_help_d3_3_text" text="After two failures, red message and 5-minute pause for the pair. Settings: head-on passing yes/no, delay before passing, max reverse distance, clearance between combinations, driving side (right or left)." />
+		<text name="fp_help_d3_3_text" text="After two failures, red message and 5-minute pause for the pair. Head-on passing is always on (5 s wait, 50 m reverse at most, 0.6 m clearance). Only setting: Driving side (right or left)." />
 		<text name="fp_help_d4_title" text="Intersections" />
 		<text name="fp_help_d4_1_title" text="The red points" />
 		<text name="fp_help_d4_1_text" text="Mark dangerous crossings as Intersection in the editor (see « Road types »). Before crossing or merging, the vehicle slows down (20 then 8 km/h), checks the lanes over 120 m and stops just before the first red point if a vehicle is coming (traffic, tractor, player). Then it crosses without stopping." />
@@ -1342,21 +1609,23 @@
 		<text name="fp_help_d5_3_title" text="Road end too tight" />
 		<text name="fp_help_d5_3_text" text="If the last bend before the destination is too tight, FarmPilot plans before leaving a manoeuvre (forward, reverse, forward again), or another arrival through a detour, and keeps the fastest. With a trailed implement, it only reverses straight, 8 m at most." />
 		<text name="fp_help_d5_4_title" text="Turn lights" />
-		<text name="fp_help_d5_4_text" text="With « Turnlight Automatic », the indicator comes on at the set distance (« Turnlight Distance », 20 to 100 m) before a bend or a junction, and stays on until the tractor is straight again. No indicator for a sidestep. Engine off: it goes off." />
+		<text name="fp_help_d5_4_text" text="« Turnlight Automatic » on Yes: the indicator comes on at the set distance (« Turnlight Distance », 20 to 100 m) before a bend or a junction of the network, and stays on until the tractor is straight again. No indicator for a sidestep. Engine off: it goes off." />
 		<text name="fp_help_d6_title" text="Road types" />
 		<text name="fp_help_d6_1_title" text="The road types" />
-		<text name="fp_help_d6_1_text" text="- Main: the normal road.&#10;- Secondary: taken if it saves time, depending on the vehicle type (cog in the general settings).&#10;- Tertiary (dirt track): special road, only for the vehicle types allowed in that cog, and never as a shortcut. Limited speed (« Max speed on tertiary roads », 30 km/h by default): the vehicle slows down 30 m before.&#10;- Access: only taken to reach the point it leads to (a place, a silo…), never to pass through.&#10;- Intersection: the vehicle slows down and looks before crossing." />
-		<text name="fp_help_d6_2_title" text="Settings (General tab)" />
-		<text name="fp_help_d6_2_text" text="- « Secondary roads »: Auto = by vehicle type (cog: Yes / No per type); Allowed = taken whenever they save time; Never.&#10;- « Tertiary roads »: Auto = by vehicle type (cog); Allowed; Never.&#10;One choice for all vehicles. Never = taken only if no other road exists, or if the other one is too narrow." />
+		<text name="fp_help_d6_1_text" text="- Main: the normal road.&#10;- Secondary: limited speed (« Max speed on secondary roads »), taken if it saves time.&#10;- Tertiary (dirt track): normal road at limited speed (« Max speed on tertiary roads », 25 km/h by default), taken, shortcuts included, as soon as it saves time overall. The vehicle slows down 30 m before.&#10;- Access: only taken to reach the point it leads to (a place, a silo…), never to pass through.&#10;- Intersection: the vehicle slows down and looks before crossing." />
+		<text name="fp_help_d6_2_title" text="Settings" />
+		<text name="fp_help_d6_2_text" text="« Secondary roads » and « Tertiary roads » are in the general settings, for all vehicles: Auto (by type), Allowed or Never. On Auto, their cog says Yes or No per vehicle type (tractors, trucks…). Never = taken only if no other road exists, or if the other one is too narrow." />
 		<text name="fp_help_d6_3_title" text="Narrow passages" />
 		<text name="fp_help_d6_3_text" text="The route calculation avoids sections too narrow for the combination (dual wheels, wide implement) when another way exists. The width is measured at the tyres; a folding implement counts as 2.4 m." />
 		<text name="fp_help_d7_title" text="Entering and leaving the field" />
 		<text name="fp_help_d7_1_title" text="Leaving the field" />
 		<text name="fp_help_d7_1_text" text="To leave the field, the vehicle first aims for the entrance of the field it is in, instead of the closest network point (which can be behind the crop or on the neighbouring field). Otherwise it tries up to 6 other points, without crossing the crop or another field. Gates are passed in line: it lines up 12 to 20 m before." />
-		<text name="fp_help_d7_2_title" text="Strict mode" />
-		<text name="fp_help_d7_2_text" text="« Restrict pathfinder to field » and « Avoid fruit » have a Strict value: the calculation never lifts the restriction, and the trailer never drives on the neighbouring field. Small forgotten crop islands are ignored." />
-		<text name="fp_help_d7_3_title" text="Stuck" />
-		<text name="fp_help_d7_3_text" text="A stuck combination (crop around, bend too tight) frees itself with small forward curves. A spot that keeps blocking becomes a no-go zone for 5 minutes." />
+		<text name="fp_help_d7_2_title" text="« Field exit » setting" />
+		<text name="fp_help_d7_2_text" text="Vehicle setting: Default (the field entrance first, then the nearest route points) or Closest point (the nearest route point first). A combine's trailer always leaves through the entrance." />
+		<text name="fp_help_d7_3_title" text="Strict mode" />
+		<text name="fp_help_d7_3_text" text="« Restrict pathfinder to field » and « Avoid fruit » have a Strict value: the calculation never lifts the restriction, and the trailer never drives on the neighbouring field. Small forgotten crop islands are ignored." />
+		<text name="fp_help_d7_4_title" text="Stuck" />
+		<text name="fp_help_d7_4_text" text="A stuck combination (crop around, bend too tight) frees itself with small forward curves. A spot that keeps blocking becomes a no-go zone for 5 minutes." />
 		<text name="fp_help_cat_E" text="FarmPilot - Route editor" />
 		<text name="fp_help_e1_title" text="Turn the editor on" />
 		<text name="fp_help_e1_1_title" text="Open the editor" />
@@ -1398,33 +1667,33 @@
 		<text name="fp_help_cat_F" text="FarmPilot - Settings and functions" />
 		<text name="fp_help_f1_title" text="Open the settings" />
 		<text name="fp_help_f1_1_title" text="Settings window" />
-		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (numpad) or HUD button. Tabs: Vehicle (for the vehicle you are in), Unload combine, General (the whole game), User (your display), Environment (lights), Colours, Debug. Each row has a tooltip. Shift + C / Shift + V copy the settings from one vehicle to another." />
+		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (numpad) or HUD button. Tabs: Vehicle (for the vehicle you are in), Unload combine, General (the whole game), User (your display), Environment (lights), Colours, Debug. A bought vehicle starts with « Swath detection » on No and « Fold implements » on Yes. Each row has a tooltip. Shift + C / Shift + V copy the settings from one vehicle to another." />
 		<text name="fp_help_f2_title" text="Vehicle settings" />
 		<text name="fp_help_f2_1_title" text="Driving" />
-		<text name="fp_help_f2_1_text" text="Corner speed, Restrict pathfinder to field (No / Yes / Strict), Avoid fruit (No / Yes / Strict), Maximum trigger distance." />
+		<text name="fp_help_f2_1_text" text="Corner speed, Restrict pathfinder to field (No / Yes / Strict), Avoid fruit (No / Yes / Strict), Field exit, Maximum trigger distance." />
 		<text name="fp_help_f2_2_title" text="Loading" />
-		<text name="fp_help_f2_2_text" text="Unload fill level (start level), Loading stopped: leave after, Cycle Pickup and Deliver, Automatic Tip Side, Automatic Trailer Covers, Fold implements (Yes when bought), Change tires at (with AutoSwitch, 20 % when bought), Autoload: Unload Position and wait time, Swath detection (No when bought)." />
+		<text name="fp_help_f2_2_text" text="Unload fill level (start level), Loading stopped: leave after, Cycle Pickup and Deliver, Automatic Tip Side, Automatic Trailer Covers, Fold implements, Autoload: Unload Position and wait time, Swath detection." />
 		<text name="fp_help_f2_3_title" text="Combine" />
-		<text name="fp_help_f2_3_text" text="Pipe Offset, Distance combine, Park in field, Restrict unloader to field." />
+		<text name="fp_help_f2_3_text" text="Pipe Offset, Distance combine, Park in field, Restrict unloader to field. Unload combine tab: Call unloaders automatically." />
 		<text name="fp_help_f2_4_title" text="End of job and upkeep" />
-		<text name="fp_help_f2_4_text" text="Park at Job finished, Automatic Refueling, Automatic Repairing." />
+		<text name="fp_help_f2_4_text" text="Park at Job finished, Automatic Refueling, Refuel during work below, Automatic Repairing, Change tires at (with AutoSwitch)." />
 		<text name="fp_help_f3_title" text="General settings" />
 		<text name="fp_help_f3_1_title" text="Traffic" />
-		<text name="fp_help_f3_1_text" text="Collision detection, Head-on passing (+ delay, max reverse distance, clearance, driving side), Obstacle detour (+ delay, reverse), Maximum detour, Secondary roads and Tertiary roads (+ cog per vehicle type), Max speed on tertiary roads." />
+		<text name="fp_help_f3_1_text" text="Secondary roads and Tertiary roads (with their cog per vehicle type), Max speed on secondary roads, Max speed on tertiary roads, Collision detection, Driving side, Maximum detour." />
 		<text name="fp_help_f3_2_title" text="Work" />
-		<text name="fp_help_f3_2_text" text="Wait inside the field, Autonomous without Courseplay, Driver wages, Autostart helpers (at loading), Bunker Silo / Unload Manager Range (vehicles go one at a time)." />
+		<text name="fp_help_f3_2_text" text="Wait inside the field, Field course source (field work), Autonomous without Courseplay, Driver wages, Autostart helpers (at loading), Bunker Silo / Unload Manager Range (vehicles go one at a time)." />
 		<text name="fp_help_f3_3_title" text="Calculation and editor" />
 		<text name="fp_help_f3_3_text" text="Pathfinder algorithm, Pathfinder factor, Collisionheigth over ground, Use folders, Auto connect (start) and (end), Record offset in driving direction / in opposite driving direction, Fieldpoint Offset, field point max. distance, Maximum trigger distance, Routemanager on Server." />
 		<text name="fp_help_f4_title" text="User and environment settings" />
 		<text name="fp_help_f4_1_title" text="Display" />
-		<text name="fp_help_f4_1_text" text="Gui scale for FarmPilot HUD, Notifications, Display help (keys in F1), Show next path, Line height, Show tooltips, Show markers (on the map), Switch to markers, Add settings to HUD, Wide HUD, Sound, Scale Lines, Scale Destination Name, Custom colors, Record without driver." />
+		<text name="fp_help_f4_1_text" text="Gui scale for FarmPilot HUD, Notifications, Display help (keys in F1), Show next path, Line height, Show tooltips, Show markers (on the map), Switch to markers, Add settings to HUD, Logo personalization, Wide HUD, Sound, Scale Lines, Scale Destination Name, Custom colors, Record without driver." />
 		<text name="fp_help_f4_2_title" text="Environment (lights)" />
-		<text name="fp_help_f4_2_text" text="Turnlight Automatic (Yes/No), Turnlight Distance, Engine Stop Delay (Never, 10 s, 30 s, 1, 2 or 5 min), Beacon lights (outside fields), Worklight when Loading / Unloading, Worklight when in a Silo Bunker, Hazard Lights (when reversing), Remaining Drive time (calculation for other mods; increase or turn off if the game slows down)." />
+		<text name="fp_help_f4_2_text" text="Turnlight Automatic (Yes / No), Turnlight Distance, Engine Stop Delay (Never, 10 s, 30 s, 1, 2 or 5 min), Beacon lights (outside fields), Worklight when Loading / Unloading, Worklight when in a Silo Bunker, Hazard Lights (when reversing), Remaining Drive time (calculation for other mods; increase or turn off if the game slows down)." />
 		<text name="fp_help_f5_title" text="Built-in functions (former Addon)" />
 		<text name="fp_help_f5_1_title" text="Weighbridge" />
 		<text name="fp_help_f5_1_text" text="The vehicle centres the whole combination on the bridge, stops 5 s and shows product, load and total weight, then drives on. Stopping by hand 3 s on the bridge: the weight is shown too. With AutoSwitch, each weighing goes into its register.&#10;(Screen Update coming)" />
 		<text name="fp_help_f5_2_title" text="Engine and lights" />
-		<text name="fp_help_f5_2_text" text="Engine stop after the set delay. Engine off: only the basic lights stay on, everything comes back on restart." />
+		<text name="fp_help_f5_2_text" text="Engine stop after the set delay. Engine off: only the basic lights stay on, everything comes back on restart. By day, FarmPilot turns on no light. At night, work lights follow the real work: field plan while working (never on the way), trailers only in the field of the machine they serve, Pickup and Deliver / Load / Deliver only when stopped at the loading or unloading point; never on the road." />
 		<text name="fp_help_f5_3_title" text="Empty silo" />
 		<text name="fp_help_f5_3_text" text="At loading, if the trailer already holds something and nothing more comes in, it leaves with what it has, according to « Loading stopped: leave after »." />
 		<text name="fp_help_f5_4_title" text="Rear implement" />
@@ -1432,9 +1701,11 @@
 		<text name="fp_help_f6_title" text="Automatic refuelling and repair" />
 		<text name="fp_help_f6_1_title" text="How it works" />
 		<text name="fp_help_f6_1_text" text="With « Automatic Refueling / Repairing », the vehicle goes to the closest pump or workshop linked to the network, but only after the current job (trailer emptied, combine served). Never postponed: your request, Courseplay's request, a tank under 5 % or 90 % damage." />
+		<text name="fp_help_f6_2_title" text="Tires (with AutoSwitch)" />
+		<text name="fp_help_f6_2_text" text="Vehicle setting « Change tires at » (No, 10 to 50 % left, 20 % by default): as soon as a tire of the tractor or of an attached implement goes under that level, it goes to the workshop to change the worn tires after its current job (straight away under 5 %). Not enough money or no workshop: message, new try the next day." />
 		<text name="fp_help_f7_title" text="Compatible mods and multiplayer" />
 		<text name="fp_help_f7_1_title" text="Compatibility" />
-		<text name="fp_help_f7_1_text" text="- Courseplay: Autonomous mode courses, forage harvester, right click left to the FarmPilot HUD and editor.&#10;- AIVE and game worker: helper at the destination.&#10;- AutoSwitch: merged fields, weighbridge register.&#10;- Manual attach (attachImplementsManually): hoses and PTO connected and disconnected.&#10;- autoTurnOffTurnLights: no effect while FarmPilot drives.&#10;- Mods that look for AutoDrive find FarmPilot." />
+		<text name="fp_help_f7_1_text" text="- Courseplay: Autonomous mode courses, forage harvester, right click left to the FarmPilot HUD and editor.&#10;- AIVE and game worker: helper at the destination.&#10;- AutoSwitch: merged fields, weighbridge register, tire wear, recommended weight.&#10;- Manual attach (attachImplementsManually): hoses and PTO connected and disconnected.&#10;- autoTurnOffTurnLights: no effect while FarmPilot drives.&#10;- Mods that look for AutoDrive find FarmPilot." />
 		<text name="fp_help_f7_2_title" text="Multiplayer" />
 		<text name="fp_help_f7_2_text" text="All choices (implement, next field, trailer, trailer swap, implement settings) are sent to the other players and kept in the savegame." />
 		<text name="fp_help_f7_3_title" text="Savegame files" />
@@ -1443,7 +1714,7 @@
 		<text name="fp_help_f8_1_title" text="It does not start" />
 		<text name="fp_help_f8_1_text" text="- Orange cog: validate the implement settings.&#10;- Message « implement or combination moving »: it waits until folding is done.&#10;- Autonomous mode with only a tipper: a working implement is needed.&#10;- No road to the destination: check the links in the editor." />
 		<text name="fp_help_f8_2_title" text="It stops at the field" />
-		<text name="fp_help_f8_2_text" text="No Courseplay course at the implement width, or several: see the Autonomous courses window." />
+		<text name="fp_help_f8_2_text" text="No Courseplay course at the implement width, or several: see the Autonomous courses window, or use the FarmPilot plan (setting « Field course source »). No plan possible: the message gives the reason." />
 		<text name="fp_help_f8_3_title" text="Destination changed when loading the game" />
 		<text name="fp_help_f8_3_text" text="Destinations are now kept by their name. A game already shifted: choose the destination again once." />
 		<text name="fp_help_f8_4_title" text="Send a report" />

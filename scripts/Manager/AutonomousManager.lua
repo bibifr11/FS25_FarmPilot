@@ -318,6 +318,14 @@ local function aimSendToClients(eventName, vehicle, tool)
     end
 end
 
+local function safeBool(f, o)
+    if f == nil then
+        return false
+    end
+    local ok, r = FarmPilotCall(f, o)
+    return ok and r == true
+end
+
 -- connect = true : brancher ; false : débrancher. Renvoie ce qui a changé (« flexibles », « prise de force »)
 function ADAutonomousManager.setManualConnections(vehicle, tool, connect)
     local done = {}
@@ -346,7 +354,33 @@ function ADAutonomousManager.setManualConnections(vehicle, tool, connect)
         end
     end
     local hs = vehicle.spec_attachConnectionHosesManually
-    if hs ~= nil and type(hs.attachedHoses) == "table" and vehicle.toggleConnectionHoseAttachState ~= nil then
+    -- (25/11) cales et frein à main du mod, et flexibles par la demande du joueur (processHoseAttachRequest) : la
+    -- bascule seule marquait les flexibles branchés sans les relier, cales sous les roues = remorque freinée
+    local function chocksAndBrake()
+        if tool.getHasWheelChocks ~= nil and tool.setWheelChockState ~= nil and safeBool(tool.getHasWheelChocks, tool) then
+            local placed = safeBool(tool.getAreWheelChocksPlaced, tool)
+            if placed == connect then
+                FarmPilotCall(tool.setWheelChockState, tool, not connect, false)
+                done[#done + 1] = connect and "cales retirées" or "cales posées"
+            end
+        end
+        if tool.getHasHandbrake ~= nil and tool.setHandbrakeState ~= nil and safeBool(tool.getHasHandbrake, tool) then
+            local engaged = safeBool(tool.getIsHandbrakeEngaged, tool)
+            if engaged == connect then
+                FarmPilotCall(tool.setHandbrakeState, tool, not connect, false)
+                done[#done + 1] = connect and "frein desserré" or "frein serré"
+            end
+        end
+    end
+    if not connect then
+        chocksAndBrake() -- dételage : freiner avant d'ôter l'air
+    end
+    if hs ~= nil and vehicle.processHoseAttachRequest ~= nil and vehicle.isServer then
+        local ok, accepted = FarmPilotCall(vehicle.processHoseAttachRequest, vehicle, tool, nil, j, inputJ, connect, false, nil)
+        if ok and accepted then
+            done[#done + 1] = connect and "flexibles" or "flexibles débranchés"
+        end
+    elseif hs ~= nil and type(hs.attachedHoses) == "table" and vehicle.toggleConnectionHoseAttachState ~= nil then
         local util = aimGlobal("ConnectionHoseUtil")
         local has = false
         if util ~= nil and util.getHasInputConnectionHoses ~= nil then
@@ -360,6 +394,9 @@ function ADAutonomousManager.setManualConnections(vehicle, tool, connect)
                 done[#done + 1] = "hoses"
             end
         end
+    end
+    if connect then
+        chocksAndBrake()
     end
     return done
 end

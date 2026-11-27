@@ -183,8 +183,22 @@ function ADIntersectionModule.isTrafficComing(vehicle, zone, horizon)
         -- un véhicule qui attend à sa ligne n'est pas sur le croisement
         -- 27/10 : toutes les traces sont mises à jour à chaque passage (plus de « break » au premier danger), sinon une voiture
         -- vue derrière une autre gardait une trace périmée et repassait pour « inconnue »
+        -- 24/11 17:31 (728 Vario à sa ligne, « 7R sur le croisement (4 m) », alors que leur plan de croisement disait « 7R se gare,
+        -- 728 passe » : chacun attendait l'autre) : un seul ordre de passage par rencontre. Le partenaire de mon plan de
+        -- croisement, à l'arrêt, n'est jamais un danger au carrefour, quel que soit son état dans le plan ; mon capteur me garde de lui
+        local myYield = vehicle.ad ~= nil and vehicle.ad.trafficYieldModule or nil
+        local itsYield = root ~= nil and root.ad ~= nil and root.ad.trafficYieldModule or nil
+        local planPartner = stopped and myYield ~= nil and itsYield ~= nil and myYield.plan ~= nil and myYield.plan == itsYield.plan
+            and myYield.partner == root
+        if planPartner and not danger and c ~= nil and c.planPartnerLogged ~= root then
+            c.planPartnerLogged = root
+            ADIntersectionModule.log("%s : %s est mon partenaire de croisement, à l'arrêt (%.0f m) : pas un danger, l'ordre du croisement décide",
+                tostring(vehicle:getFullName()), name, d)
+        end
         if danger then
             -- déjà un danger : trace mise à jour, rien d'autre
+        elseif planPartner then
+            -- pas un danger
         elseif ADIntersectionModule.isAheadMyWay(vehicle, root) then
             -- 30/10 16:34 (Puma 240 CVX à sa ligne, « Patriot 4450 sur le croisement (1 m) » alors que le Patriot était devant lui,
             -- dans son sens, sur sa route) : une file, pas un danger ; mon capteur me tient derrière lui

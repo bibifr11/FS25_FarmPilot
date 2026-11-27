@@ -1,0 +1,152 @@
+-- ============================================================================================================
+-- FarmPilot : AutonomousFieldWorkResume.lua
+-- Mode Autonome, travail du sol avec notre plan : reprise EXACTE (17/11/2026).
+--
+-- Règles :
+-- - Rechargement de la partie (règle impérative) : étape « fieldwork » (ADResumeStage, clé #fpAutoStage) avec la clé
+--   du plan, la part du véhicule, l'index du point et l'état de la tâche ; au départ suivant le travail reprend
+--   EXACTEMENT au même index du même plan (plan rangé dans FarmPilot_Plans.xml avec la partie ; sinon recalculé à
+--   l'identique, même entrée = même plan) ; (18/11) plan rangé d'un autre champ ou d'un autre contour : périmé,
+--   jeté, nouveau plan du bon champ (FieldPlanStale.lua).
+-- - Bouton Marche/Arrêt : l'arrêt note l'étape (AutonomousResumeButton.lua : noteStop) en gardant l'index, la tâche
+--   est arrêtée sur place ; la marche reprend au même index. Clic droit (« Reprendre au début ») : étape et points
+--   retenus oubliés, le travail repart au point 1 de la part.
+-- - Plein de carburant au champ : au retour (fin de l'étape « back » d'AutonomousFuel.lua), reprise au point retenu
+--   au lieu de relancer Courseplay.
+-- - Pas sur le champ au rechargement : départ habituel ; à l'arrivée, le point retenu dans le plan est repris.
+--
+-- Branché par : ADResumeStage.register (au chargement de ce fichier) ; une ligne dans AutonomousFuel.lua
+-- (handleStage, retour du plein : afterRefill) et dans AutonomousResumeButton.lua (restartFromStart : forgetProgress).
+-- Chargé par register.lua après AutonomousFieldWorkTeam.lua (et après AutonomousResumeStage.lua).
+-- ============================================================================================================
+
+local trace = ADFieldWorkMode.trace
+local nameOf = ADFieldWorkMode.nameOf
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils : données de l'étape « index;état;part;clé[;empreinte] » (champs échappés : % et ;)
+-- ------------------------------------------------------------------------------------------------------------
+local function esc(s)
+    return (string.gsub(tostring(s), "[%%;]", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end))
+end
+
+local function unesc(s)
+    return (string.gsub(s, "%%(%x%x)", function(h)
+        return string.char(tonumber(h, 16))
+    end))
+end
+
+function ADFieldWorkMode.encodeStage(index, state, vid, key, hash)
+    local parts = { esc(index), esc(state), esc(vid), esc(key) }
+    if hash ~= nil and hash ~= "" then
+        parts[5] = esc(hash) -- (17/11) 5e champ : empreinte du plan (FieldPlanShown.lua : plan remplacé = index oublié)
+    end
+    return table.concat(parts, ";")
+end
+
+function ADFieldWorkMode.decodeStage(data)
+    local parts = {}
+    for p in string.gmatch(tostring(data or "") .. ";", "([^;]*);") do
+        parts[#parts + 1] = unesc(p)
+    end
+    if #parts < 4 then
+        return nil
+    end
+    local index = tonumber(parts[1])
+    if index == nil or parts[3] == "" or parts[4] == "" then
+        return nil
+    end
+    return { index = math.max(1, math.floor(index)), state = parts[2], vid = parts[3], key = parts[4], hash = parts[5] ~= "" and parts[5] or nil }
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Étape « fieldwork »
+-- ------------------------------------------------------------------------------------------------------------
+function ADFieldWorkMode.stageData(vehicle, mode)
+    local ctx = mode.fieldWorkCtx
+    if mode.fieldWorkStage == nil or ctx == nil or ctx.key == nil or ctx.vid == nil then
+        return nil
+    end
+    local index, state = ctx.startIndex or 1, "plan"
+    if mode.fieldWorkStage == "work" and ctx.task ~= nil then
+        ADFieldWorkMode.noteProgress(ctx, ctx.task)
+        index = ctx.index or index
+        local ok, s = FarmPilotCall(ctx.task.getState or function() return "work" end, ctx.task)
+        state = ok and tostring(s) or "work"
+    end
+    return ADFieldWorkMode.encodeStage(index, state, ctx.vid, ctx.key, FPPlanShown ~= nil and FPPlanShown.stageHash(ctx.key) or nil)
+end
+
+-- (ADResumeStage) true si le travail a repris
+function ADFieldWorkMode.resumeStage(mode, data)
+    if not ADFieldWorkMode.available() or ADFieldWorkMode.sourceSetting() == ADFieldWorkMode.SOURCE_CP then
+        return false
+    end
+    local vehicle = mode.vehicle
+    local d = ADFieldWorkMode.decodeStage(data)
+    if d == nil then
+        trace("%s : étape « fieldwork:%s » illisible : départ habituel", nameOf(vehicle), tostring(data))
+        return false
+    end
+    if ADFieldWorkMode.soilProfile(vehicle) == nil then
+        trace("%s : reprise du plan « %s » : plus d'outil de travail du sol attelé : départ habituel", nameOf(vehicle), d.key)
+        return false
+    end
+    local field, fieldNum, boundary = ADFieldWorkMode.fieldOf(vehicle)
+    if field == nil then
+        trace("%s : reprise du plan « %s » : pas sur le champ : départ habituel, le point %d reste retenu", nameOf(vehicle), d.key, d.index)
+        return false
+    end
+    if not ADResumeStage.activate(mode) then
+        return false
+    end
+    local why = (ADResumeButton ~= nil and ADResumeButton.why) or "partie rechargée"
+    if FPPlanShown ~= nil then FPPlanShown.checkStage(d, nameOf(vehicle)) end -- (17/11) plan remplacé depuis l'arrêt : index oublié
+    local opts = { key = d.key, vid = d.vid, index = d.index, why = why }
+    if FPPlanStale ~= nil and FPPlanStale.checkOpts(vehicle, opts, fieldNum, boundary, d.key, d.vid, d.index) then -- (18/11) plan d'un autre champ ou contour : jeté, voir FieldPlanStale.lua
+        trace("%s : %s pendant le plan « %s » (part %s, %s) : plan périmé, reprise sur le nouveau plan du champ %s", nameOf(vehicle), why, d.key, d.vid,
+            d.state, tostring(fieldNum))
+    else
+        trace("%s : %s pendant le plan « %s » (part %s, %s) : reprise %s", nameOf(vehicle), why, d.key, d.vid, d.state,
+            d.index ~= nil and ("exacte au point " .. tostring(d.index)) or "sur le nouveau plan")
+    end
+    local taken = ADFieldWorkMode.onArrival(mode, opts)
+    if not taken then
+        -- AutoDrive est en marche, mode remis à zéro : arrêt et attente plutôt qu'un départ ailleurs
+        ADFieldWorkMode.stopAndWait(mode)
+    end
+    return true
+end
+
+if ADResumeStage ~= nil and ADResumeStage.register ~= nil then
+    ADResumeStage.register("fieldwork", {
+        stage = function(vehicle, mode)
+            return ADFieldWorkMode.stageData(vehicle, mode)
+        end,
+        resume = function(mode, data)
+            return ADFieldWorkMode.resumeStage(mode, data)
+        end,
+    })
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Retour du plein de carburant (hook ADFuelRun.handleStage, étape « back ») : true si notre plan reprend
+-- ------------------------------------------------------------------------------------------------------------
+function ADFieldWorkMode.afterRefill(mode)
+    return ADFieldWorkMode.onArrival(mode, { why = "retour du plein" })
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Clic droit « Reprendre au début » (hook ADResumeButton.restartFromStart)
+-- ------------------------------------------------------------------------------------------------------------
+function ADFieldWorkMode.restartFromStart(vehicle)
+    if FPPlanStore == nil then
+        return
+    end
+    local ok, err = FarmPilotCall(ADFieldWorkMode.forgetProgress, vehicle)
+    if not ok then
+        trace("ERREUR reprendre au début : %s", tostring(err))
+    end
+end

@@ -542,7 +542,7 @@ function PathFinderModule:tryEdgeFollow()
                 why = "carrosserie sur un autre champ ou hors du sol permis"
             end
         elseif ok and self.strictField then
-            local side = (self.trainHalfWidth or 2) - PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN
+            local side = (self.trainHalfWidth or 2) - self:getTrainMargin()
             ok = self:isTrainSideAllowed(qx - lx * side, qz - lz * side) and self:isTrainSideAllowed(qx + lx * side, qz + lz * side)
             if not ok then
                 why = "carrosserie hors du champ"

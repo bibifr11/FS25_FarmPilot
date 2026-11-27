@@ -15,6 +15,8 @@
 -- - (17/11) Pendant le travail sans Courseplay (presse, plan FarmPilot) : plein seulement sous le seuil du réglage du
 --   tracteur « Plein pendant le travail sous » (fpFuelDuringWork : Jamais / 5 / 10 / 15 / 20 %, 5 % par défaut,
 --   workThreshold) ; au retour (« back »), la presse repart sur une nouvelle recherche (ADWindrowMode.afterFuel).
+-- - Départ d'une moissonneuse au bouton Marche avec moins de FUEL_START de carburant : plein d'abord (sortie du
+--   champ si besoin), puis le départ normal (barre, champ).
 --
 -- Branché par une ligne dans : ExternalInterface.lua (onCpFuelEmpty), AutonomousMode.lua (reset ;
 -- handleFinishedTask ; goToNextField), TaskModule.lua (hasToRefuel), Specialization.lua (stopAutoDrive : afterStop).
@@ -27,6 +29,7 @@ ADFuelRun = {}
 -- ------------------------------------------------------------------------------------------------------------
 ADFuelRun.FUEL_LOW = 0.20          -- part du réservoir : en dessous, plein avant le champ suivant
 ADFuelRun.EXIT_DISTANCE = 30       -- m : au champ et plus loin que ça de son marqueur = sortie du champ d'abord
+ADFuelRun.FUEL_START = 0.75        -- part du réservoir : moissonneuse au départ en dessous = plein d'abord
 ADFuelRun.WORK_LOW = 0.05          -- part du réservoir : plein pendant le travail en dessous (réglage absent ou illisible)
 
 local function log(fmt, ...)
@@ -120,9 +123,13 @@ function ADFuelRun.start(vehicle, after, why)
     vehicle.ad.fpFuelRun = true
     mode.fuelThen = after
     mode.fuelMarker = marker
-    log("%s : %s, plein à « %s »%s", nameOf(vehicle), why, tostring(marker.name), after == "back" and ", puis retour au champ" or ", puis le champ suivant")
-    if after == "back" then
-        AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_fuelBack", tostring(marker.name))
+    log("%s : %s, plein à « %s »%s", nameOf(vehicle), why, tostring(marker.name), after == "back" and ", puis retour au champ" or (after == "start" and ", puis le départ" or ", puis le champ suivant"))
+    if after == "back" or after == "start" then
+        if after == "start" then
+            AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_fuelStart", percent(ADFuelRun.fuelLevel(vehicle)), tostring(marker.name))
+        else
+            AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_fuelBack", tostring(marker.name))
+        end
         local x, y, z = getWorldTranslation(vehicle.components[1].node)
         local fieldMarker = sm:getFirstMarker()
         local wp = fieldMarker ~= nil and ADGraphManager:getWayPointById(fieldMarker.id) or nil
@@ -177,7 +184,12 @@ function ADFuelRun.handleStage(mode)
     elseif stage == "pump" then
         log("%s : plein de carburant fait (%s)", nameOf(vehicle), percent(ADFuelRun.fuelLevel(vehicle)))
         local fieldMarker = vehicle.ad.stateModule:getFirstMarker()
-        if mode.fuelThen == "back" and fieldMarker ~= nil then
+        if mode.fuelThen == "start" then
+            -- départ normal une fois FarmPilot arrêté (afterStop)
+            ADFuelRun.reset(mode)
+            vehicle.ad.fpFuelStart = true
+            vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))
+        elseif mode.fuelThen == "back" and fieldMarker ~= nil then
             mode.fuelStage = "back"
             mode.fuelTask = DriveToDestinationTask:new(vehicle, fieldMarker.id)
             if ADDriveGoal ~= nil then ADDriveGoal.set(mode.fuelTask, "AD_fpGoal_back", fieldMarker.name) end -- but affiché dans l'ATH, voir DriveGoal.lua
@@ -193,6 +205,7 @@ function ADFuelRun.handleStage(mode)
         -- « back » : revenu au champ, Courseplay repart au dernier point (voir stopAutoDrive, fpRestartCp)
         ADFuelRun.reset(mode)
         if ADWindrowMode ~= nil and ADWindrowMode.afterFuel ~= nil and ADWindrowMode.afterFuel(mode) then return end -- (17/11) presse sans Courseplay : nouvelle recherche des andains, voir AutonomousWindrow.lua
+        if ADFieldWorkMode ~= nil and ADFieldWorkMode.afterRefill(mode) then return end -- (17/11) travail du sol avec notre plan : reprise au point retenu, voir AutonomousFieldWorkResume.lua
         log("%s : de retour au champ après le plein, Courseplay repart où il s'était arrêté", nameOf(vehicle))
         vehicle.ad.fpRestartCp = true
         vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))
@@ -246,6 +259,23 @@ function ADFuelRun.afterStop(vehicle)
         return
     end
     vehicle.ad.fpFuelRun = nil
+    if vehicle.ad.fpFuelStart then
+        vehicle.ad.fpFuelStart = nil
+        if not vehicle.ad.isStoppingWithError then
+            ADFuelRun.nextFrame(function()
+                local sm = vehicle.ad.stateModule
+                if sm:isActive() or sm:getMode() ~= AutoDrive.MODE_AUTONOMOUS then
+                    return
+                end
+                log("%s : plein fait, départ", nameOf(vehicle))
+                local ok, err = FarmPilotCall(function() sm:getCurrentMode():start(AutoDrive.USER_PLAYER) end)
+                if not ok then
+                    log("ERREUR départ après le plein : %s", tostring(err))
+                end
+            end)
+        end
+        return
+    end
     if not vehicle.ad.fpFuelNext then
         return
     end
@@ -275,4 +305,57 @@ function ADFuelRun.afterStop(vehicle)
     else
         goOn()
     end
+end
+
+-- une fonction à l'image suivante (hors de stopAutoDrive)
+function ADFuelRun.nextFrame(fn)
+    local mission = g_currentMission
+    if mission ~= nil and mission.addUpdateable ~= nil and mission.removeUpdateable ~= nil then
+        local once = {}
+        once.update = function(self, dt)
+            mission:removeUpdateable(self)
+            fn()
+        end
+        mission:addUpdateable(once)
+    else
+        fn()
+    end
+end
+
+-- départ au bouton Marche (fpPlayerStart, InputManager.lua) : moissonneuse sous FUEL_START = plein d'abord ; true si
+-- le plein part
+function ADFuelRun.beforeStart(mode)
+    local vehicle = mode.vehicle
+    local sm = vehicle.ad.stateModule
+    if sm:getMode() ~= AutoDrive.MODE_AUTONOMOUS or sm:isActive() then
+        return false
+    end
+    if ADHeaderFlow == nil or ADHeaderFlow.isCombine == nil or not ADHeaderFlow.isCombine(vehicle) then
+        return false
+    end
+    local level = ADFuelRun.fuelLevel(vehicle)
+    if level == nil or level >= ADFuelRun.FUEL_START then
+        return false
+    end
+    local ok, started = FarmPilotCall(ADFuelRun.start, vehicle, "start", string.format("départ, carburant à %s", percent(level)))
+    if not ok then
+        log("ERREUR plein de carburant : %s", tostring(started))
+        return false
+    end
+    return started == true
+end
+
+local baseModeStart = AutonomousMode.start
+function AutonomousMode:start(user)
+    local vehicle = self.vehicle
+    if vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.fpPlayerStart then
+        vehicle.ad.fpPlayerStart = nil
+        local ok, started = FarmPilotCall(ADFuelRun.beforeStart, self)
+        if not ok then
+            log("ERREUR plein au départ : %s", tostring(started))
+        elseif started then
+            return
+        end
+    end
+    return baseModeStart(self, user)
 end

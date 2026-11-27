@@ -211,6 +211,8 @@ ADWindrowBaleTask.OBSTACLE_MARGIN = 0.3     -- m de plus de chaque côté du tra
 ADWindrowBaleTask.EDGE_START = 10           -- m : ensemble arrêté au bord, un côté déjà dehors (milieu sur le champ) : ce
                                             -- côté toléré au plus sur ça au début d'une courbe, s'il rentre
 -- (18/11) andain collé au bord : suivi et ligne droite d'approche
+ADWindrowBaleTask.EDGE_END_NEAR = 5         -- (19/11) m avant le bout de l'andain : l'avant du tracteur reste sur le sol du champ (strict)
+ADWindrowBaleTask.FIELD_BACK_MAX = 25        -- (19/11) m de recul au plus pour revenir sur le champ après un andain fini dehors
 ADWindrowBaleTask.EDGE_GRASS = 3            -- m : champ strict, tracteur et presse au plus à ça hors du sol du champ (herbe
                                             -- du bord, hors de tout autre champ, sans objet fixe)
 ADWindrowBaleTask.EDGE_SEARCH = 0.5         -- m entre deux lectures en cherchant le sol du champ (distance au bord)
@@ -1656,6 +1658,9 @@ function ADWindrowBaleTask:updateChoose(dt)
     if self:tryEnterStraight() then
         return
     end
+    if self:backIntoField() then
+        return
+    end
     local list, nearest, smallKept = self:candidates()
     local picked = {}
     for _, c in ipairs(list) do
@@ -2061,7 +2066,48 @@ function ADWindrowBaleTask:retryAfterBackout()
     return true
 end
 
-function ADWindrowBaleTask:tryBackout(problem, why)
+-- (19/11) champ 5 : andain fini hors du sol du champ (sur le chemin, nez dehors) : toutes les courbes et le chercheur
+-- refusés depuis là, la presse restait sur place. Avant de calculer, une fois par andain fini : ensemble pas sur le
+-- champ = recul tout droit sur sa trace jusqu'à ce que tracteur et presse soient de nouveau sur le sol du champ
+-- (+ 2 m, FIELD_BACK_MAX m au plus), puis le calcul.
+function ADWindrowBaleTask:backIntoField()
+    if not self.strict or next(self.fieldSet) == nil or self.geo == nil then
+        return false
+    end
+    local key = self.doneCount or 0
+    if self.fieldBackFor == key then
+        return false
+    end
+    self.fieldBackFor = key
+    local tx, _, tz, hx, hz = self:tractorPose()
+    if self:trainOnField(tx, tz, hx, hz) then
+        return false
+    end
+    local need = nil
+    for d = 1, ADWindrowBaleTask.FIELD_BACK_MAX do
+        if self:trainOnField(tx - hx * d, tz - hz * d, hx, hz) then
+            need = d
+            break
+        end
+    end
+    if need == nil then
+        log("%s : hors du champ en (%.0f, %.0f) : pas de sol du champ à moins de %.0f m derrière, calcul depuis là", self:name(), tx, tz,
+            ADWindrowBaleTask.FIELD_BACK_MAX)
+        return false
+    end
+    local dist = math.min(need + 2, ADWindrowBaleTask.FIELD_BACK_MAX)
+    local saved = self.backoutCount
+    self.backoutCount = 0
+    local ok = self:tryBackout("hors du champ après l'andain", string.format("sol du champ à %.0f m derrière", need), { dist, need })
+    if ok then
+        self.backoutCount = saved -- ce recul ne compte pas dans les reculs « sans trajet »
+    else
+        self.backoutCount = saved
+    end
+    return ok
+end
+
+function ADWindrowBaleTask:tryBackout(problem, why, distances)
     local geo = self.geo
     if geo == nil then
         return false
@@ -2090,7 +2136,7 @@ function ADWindrowBaleTask:tryBackout(problem, why)
     else
         local w = math.max(geo.halfWidth, geo.balerHalfWidth)
         local sx, sz = rightOf(ux, uz)
-        for _, dist in ipairs(ADWindrowBaleTask.BACKOUT_DISTANCES) do
+        for _, dist in ipairs(distances or ADWindrowBaleTask.BACKOUT_DISTANCES) do
             local ex, ez = rearX - ux * dist, rearZ - uz * dist
             local bale = self:baleInCorridor(rearX, rearZ, ex, ez, w)
             local name = bale == nil and self:obstacleOn(rearX, rearZ, ex, ez, w + ADWindrowBaleTask.OBSTACLE_MARGIN) or nil
@@ -3057,6 +3103,18 @@ function ADWindrowBaleTask:updateLine(dt)
             self:endRow("fin")
             return
         end
+        -- (19/11) bout de l'andain au bord du champ (champ 5 : andain suivi 9 m au-delà de son bout, ensemble arrêté sur
+        -- le chemin, puis plus aucun trajet permis) : champ strict, près du bout, l'avant du tracteur ne quitte pas le
+        -- sol du champ ; l'andain finit là
+        if self.strict and sig >= (ref.s[ref.n] - ref.sE) - ADWindrowBaleTask.EDGE_END_NEAR then
+            local fx, fz = tx + hx * (geo.front or 0), tz + hz * (geo.front or 0)
+            if not self:pointAllowed(fx, fz, false) then
+                log("%s : andain %s : avant du tracteur au bord du champ en (%.0f, %.0f), %.0f m faits sur %.0f : fin de l'andain ici",
+                    self:name(), tostring(row.id), fx, fz, sig, ref.s[ref.n] - ref.sE)
+                self:endRow("fin au bord du champ")
+                return
+            end
+        end
         -- écart du pick-up (pour le journal), sur l'andain
         if sig >= 3 and sig <= lastSeen - 1 then
             local st = self.stats
@@ -3458,6 +3516,14 @@ function ADWindrowBaleTask:update(dt)
     if self.stopSince ~= nil then
         log("%s : la presse repart après %.1f s d'arrêt", self:name(), ((g_time or 0) - self.stopSince) / 1000)
         self.stopSince = nil
+    end
+
+    -- (19/11) pick-up baissé seulement sur la ligne de l'andain (approche droite comprise) ; relevé pendant les
+    -- manœuvres et trajets entre deux andains (sinon les andains croisés sont ramassés en travers)
+    local pickupDown = self.state == "line"
+    if self.pickupDown ~= pickupDown then
+        self.pickupDown = pickupDown
+        callOf("ADBalerControl", "setPickup", self.baler, pickupDown)
     end
 
     if self.state == "choose" then

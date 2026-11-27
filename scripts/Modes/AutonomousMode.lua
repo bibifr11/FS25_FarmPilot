@@ -106,6 +106,7 @@ function AutonomousMode:reset()
     self.dumpStage = nil -- épandeur : rendre ou vendre le reste, voir AutonomousSprayerDump.lua
     if ADBaleCollect ~= nil then ADBaleCollect.reset(self) end -- remorque à balles : étapes du ramassage, voir AutonomousBales.lua
     if ADWindrowMode ~= nil then ADWindrowMode.reset(self) end -- (15/11) presse : recherche et pressage des andains, voir AutonomousWindrow.lua
+    if ADFieldWorkMode ~= nil then ADFieldWorkMode.reset(self) end -- (17/11) travail du sol avec notre plan, voir AutonomousFieldWork.lua
     if ADFuelRun ~= nil then ADFuelRun.reset(self) end -- plein de carburant, voir AutonomousFuel.lua
     if ADFrontFlow ~= nil then ADFrontFlow.reset(self) end -- attelage avant, voir AutonomousFront.lua
     if ADParkUnload ~= nil then ADParkUnload.reset(self) end -- bouton parking, benne à vider d'abord, voir AutonomousParkUnload.lua
@@ -174,6 +175,7 @@ function AutonomousMode:start(user)
         end
         return
     end
+    if ADFieldWorkManure ~= nil and ADFieldWorkManure.askStart(self, user, fetchTool) then return end -- (17/11) épandeur fumier / lisier sur champ en culture : Oui / Non au départ, voir AutonomousFieldWorkManure.lua
     if not self.vehicle.ad.stateModule:isActive() then
         -- (07/11) refus au départ sans outil de travail (benne, plateau, moissonneuse seuls)
         local okT, hasTool = FarmPilotCall(ADAutonomousManager.hasWorkTool, self.vehicle)
@@ -230,6 +232,7 @@ function AutonomousMode:departToField()
     if ADDriveGoal ~= nil then ADDriveGoal.set(self.driveToDestinationTask, "AD_fpGoal_work", self.vehicle.ad.stateModule:getFirstMarker().name) end -- but affiché dans l'ATH, voir DriveGoal.lua
     self.vehicle.ad.taskModule:addTask(self.driveToDestinationTask)
     if ADWindrowMode ~= nil and ADWindrowMode.isBaler(self.vehicle) then return end -- (15/11) presse : pas de parcours Courseplay à lire, voir AutonomousWindrow.lua
+    if ADFieldWorkMode ~= nil and ADFieldWorkMode.skipCpRead(self.vehicle) then return end -- (17/11) travail du sol, source FarmPilot : pas de parcours Courseplay à lire, voir AutonomousFieldWorkSource.lua
     -- parcours Courseplay lus pendant le trajet (un par image), pas tous d'un coup à l'arrivée
     local ok, err = FarmPilotCall(ADAutonomousManager.startPrefetch)
     if not ok then
@@ -332,6 +335,7 @@ function AutonomousMode:handleFinishedTask()
     if self.parkUnloadStage ~= nil and ADParkUnload ~= nil then ADParkUnload.handleStage(self) return end -- bouton parking : benne vidée, la suite, voir AutonomousParkUnload.lua
     if self.baleStage ~= nil and ADBaleCollect ~= nil then ADBaleCollect.handleStage(self) return end -- remorque à balles : ramassage, dépôt, retour, voir AutonomousBales.lua
     if self.windrowStage ~= nil and ADWindrowMode ~= nil then ADWindrowMode.handleStage(self) return end -- (15/11) presse : recherche des andains, pressage, voir AutonomousWindrow.lua
+    if self.fieldWorkStage ~= nil and ADFieldWorkMode ~= nil then ADFieldWorkMode.handleStage(self) return end -- (17/11) travail du sol : calcul du plan, travail, voir AutonomousFieldWork.lua
     if self.driveToDestinationTask == nil then
         return
     end
@@ -340,6 +344,7 @@ function AutonomousMode:handleFinishedTask()
     local name = vehicle.ad.stateModule:getName()
     if vehicle.ad.isStoppingWithError == false and ADBaleCollect ~= nil and ADBaleCollect.onArrival(self) then return end -- remorque à balles : notre ramassage au lieu d'un parcours, voir AutonomousBales.lua
     if vehicle.ad.isStoppingWithError == false and ADWindrowMode ~= nil and ADWindrowMode.onArrival(self) then return end -- (15/11) presse : recherche des andains puis pressage, sans Courseplay, voir AutonomousWindrow.lua
+    if vehicle.ad.isStoppingWithError == false and ADFieldWorkMode ~= nil and ADFieldWorkMode.onArrival(self) then return end -- (17/11) travail du sol : notre plan selon « Source du parcours », voir AutonomousFieldWork.lua
 
     if vehicle.ad.isStoppingWithError == false then
         local ok, e, err, width, fieldNum, tool, count, why = FarmPilotCall(ADAutonomousManager.choose, ADAutonomousManager, vehicle)
@@ -1122,6 +1127,7 @@ function AutonomousMode:handleRefillStage()
         self.refillPlan = nil
         self.refillThen = nil
         if ADWindrowMode ~= nil and ADWindrowMode.afterRefill(self) then return end -- (15/11) presse : nouvelle recherche des andains et nouvelle tâche, jamais Courseplay, voir AutonomousWindrow.lua
+        if ADFieldWorkMode ~= nil and ADFieldWorkMode.afterRefill(self) then return end -- (17/11) plan FarmPilot : reprise exacte au point retenu après le plein de la cuve, voir AutonomousFieldWorkTank.lua
         ADAutonomousManager.log("%s : de retour au champ, Courseplay repart où il s'était arrêté", name)
         vehicle.ad.fpRestartCp = true
         vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))

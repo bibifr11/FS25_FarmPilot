@@ -22,7 +22,7 @@
 function ADTrafficYieldModule:checkForHeadOnDeadlock(dt, obstacleDetected)
     local isStopped = ADTrafficYieldModule.getSpeedKmh(self.vehicle) < 1
     local onRoad = self.vehicle.ad.drivePathModule:isOnRoadNetwork()
-    local delay = (AutoDrive.getSetting("trafficYieldDelay") or 5) * 1000
+    local delay = ADTrafficYieldModule.YIELD_DELAY_S * 1000
 
     local blockedLongEnough = self.blockedTimer:timer(obstacleDetected and isStopped and onRoad and g_time >= self.cooldownUntil, delay, dt)
     if not blockedLongEnough then
@@ -223,7 +223,7 @@ end
 function ADTrafficYieldModule:checkBlockedWhilePassing(dt, obstacleDetected)
     local passing = self.state == ADTrafficYieldModule.STATE_REVERSER_PASS or self.state == ADTrafficYieldModule.STATE_PARKER_PASS
     local isStopped = ADTrafficYieldModule.getSpeedKmh(self.vehicle) < 1
-    local delay = (AutoDrive.getSetting("trafficYieldDelay") or 5) * 1000
+    local delay = ADTrafficYieldModule.YIELD_DELAY_S * 1000
     if not self.blockedTimer:timer(passing and obstacleDetected and isStopped, delay, dt) then
         return false
     end

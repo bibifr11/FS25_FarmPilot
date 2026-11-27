@@ -3,13 +3,24 @@
     <!-- Common Profiles -->
     <!-- FarmPilot : fenêtres aux couleurs d'AutoSwitch (fond bleu nuit, bandeau plus clair, titre or) -->
     <Profile name="fp_dialogBgTopSmall" extends="fs25_dialogBgTopSmall">
-        <imageColor value="0.010 0.018 0.033 0.97"/>
+        <imageColor value="0.47 0.67 0.87 0.97"/> <!-- (22/11) x3,5 : le jeu multiplie la couleur par la texture sombre du cadre (21/11 : 0.115/0.095 rendait encore 7 8 9 sur 255) -->
     </Profile>
     <Profile name="fp_dialogBgMiddleSmall" extends="fs25_dialogBgMiddleSmall">
-        <imageColor value="0.004 0.006 0.010 0.95"/>
+        <imageColor value="0.35 0.44 0.48 0.95"/> <!-- (22/11) x3,5 : le jeu multiplie la couleur par la texture sombre du cadre (21/11 : 0.115/0.095 rendait encore 7 8 9 sur 255) -->
     </Profile>
     <Profile name="fp_dialogBgBottom" extends="fs25_dialogBgBottom">
-        <imageColor value="0.004 0.006 0.010 0.95"/>
+        <imageColor value="0.90 1.00 1.00 0.95"/> <!-- (22/11) bande des boutons : texture encore plus sombre (rendu 2 2 2), couleur au plus haut -->
+    </Profile>
+    <!-- FarmPilot (1.1.9.7, 21/11) : fond de la fenêtre « Tassage du silo » éclairci, même teinte que le HUD (gris bleu,
+         mesuré sur capture : bandeau ~ 29 41 53, fond ~ 24 30 32) ; les autres fenêtres gardent fp_dialogBg* -->
+    <Profile name="fp_siloBgTop" extends="fs25_dialogBgTopSmall">
+        <imageColor value="0.47 0.67 0.87 0.97"/> <!-- (22/11) x3,5 : le jeu multiplie la couleur par la texture sombre du cadre (21/11 : 0.115/0.095 rendait encore 7 8 9 sur 255) -->
+    </Profile>
+    <Profile name="fp_siloBgMiddle" extends="fs25_dialogBgMiddleSmall">
+        <imageColor value="0.35 0.44 0.48 0.95"/> <!-- (22/11) x3,5 : le jeu multiplie la couleur par la texture sombre du cadre (21/11 : 0.115/0.095 rendait encore 7 8 9 sur 255) -->
+    </Profile>
+    <Profile name="fp_siloBgBottom" extends="fs25_dialogBgBottom">
+        <imageColor value="0.90 1.00 1.00 0.95"/> <!-- (22/11) bande des boutons : texture encore plus sombre (rendu 2 2 2), couleur au plus haut -->
     </Profile>
     <!-- FarmPilot : bouton « Zone des masses » de la fenêtre de la destination (MassZoneManager.lua) -->
     <Profile name="fp_buttonMassZone" extends="buttonOK">
@@ -22,6 +33,25 @@
         <iconSliceId value="ad_gui.input_openGUI_1"/>
         <iconColor value="1 1 1 1"/>
         <iconDisabledColor value="1 1 1 0.3"/>
+    </Profile>
+    <!-- FarmPilot (21/11) : lignes à flèches de la fenêtre « Tassage du silo » (siloCompactGUI.xml), comme la fenêtre
+         « Plan du champ » (fieldPlanProfiles.xml : fp_planRowLabel, fp_planOption) -->
+    <Profile name="fp_siloPanel" extends="emptyPanel" with="anchorTopLeft">
+        <size value="820px 460px"/>
+    </Profile>
+    <Profile name="fp_siloRowLabel" extends="baseReference" with="anchorTopLeft">
+        <size value="330px 44px"/>
+        <textSize value="18px"/>
+        <textColor value="0.72 0.75 0.80 1"/>
+        <textVerticalAlignment value="middle"/>
+    </Profile>
+    <Profile name="fp_siloRowValue" extends="fp_siloRowLabel">
+        <size value="460px 44px"/>
+        <textAlignment value="center"/>
+        <textColor value="0.92 0.93 0.95 1"/>
+    </Profile>
+    <Profile name="fp_siloOption" extends="fs25_settingsMultiTextOption" with="anchorTopLeft">
+        <size value="460px 44px"/>
     </Profile>
 
     <Profile name="ad_common_dialogContentContainer" extends="fs25_dialogContentContainer">

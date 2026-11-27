@@ -98,6 +98,7 @@ function ADRoadSpeeds.driveTimeFunc(vehicle)
     local network = ADGraphManager:getWayPoints()
     local sqrt = math.sqrt
     local typeSpeed, angleSpeed = ADRoadSpeeds.typeSpeed, ADRoadSpeeds.angleSpeed
+    if ADGroundSpeeds ~= nil then typeSpeed = ADGroundSpeeds.typeSpeedFunc(vehicle, routeSpeed) end -- (26/11) limitation au choix : aucune, sol, routes (GroundSpeedManager.lua)
     return function(a, b, previousId)
         local dx, dz = b.x - a.x, b.z - a.z
         local distance = sqrt(dx * dx + dz * dz)
@@ -110,7 +111,8 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Conduite (DrivePathModule.lua) : vitesse maxi sur une route secondaire, ou avant d'y entrer ; math.huge ailleurs
 -- ------------------------------------------------------------------------------------------------------------
-function ADRoadSpeeds.getSpeedLimit(drivePathModule)
+function ADRoadSpeeds.getSpeedLimit(drivePathModule, anyMode)
+    if not anyMode and ADGroundSpeeds ~= nil and not ADGroundSpeeds.isRoadsMode() then return math.huge end -- (26/11) seulement au choix « Routes » (GroundSpeedManager.lua)
     local wayPoints = drivePathModule ~= nil and drivePathModule.wayPoints or nil
     if wayPoints == nil or drivePathModule.getCurrentWayPointIndex == nil then
         return math.huge

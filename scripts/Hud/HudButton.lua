@@ -105,21 +105,21 @@ end
 function ADHudButton:getNewState(vehicle)
     local newState = self.state
     if self.primaryAction == "input_silomode" then
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DELIVERTO then
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DELIVERTO then
             newState = 2
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
             newState = 3
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
             newState = 5
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD then
             newState = 4
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_BGA then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_BGA then
             newState = 6
-        elseif AutoDrive.MODE_COMPACT ~= nil and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_COMPACT then
+        elseif AutoDrive.MODE_COMPACT ~= nil and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_COMPACT then
             newState = vehicle.ad.stateModule:isActive() and 10 or 9 -- (16/11) mode « Tassage » : tracteur à lame (jaune en marche)
-        elseif AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOADER then
+        elseif AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOADER then
             newState = vehicle.ad.stateModule:isActive() and 12 or 11 -- (16/11) mode « Chargeur » : chargeuse « A » (jaune en marche)
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS then
             -- FarmPilot : tracteur « A » blanc, jaune quand le chauffeur roule ; (16/11) moissonneuse, ensileuse ou
             -- récolteuse « A » quand le véhicule conduit en est une (voir ADHudButton.harvesterIcon)
             local base = ADHudButton.HARVESTER_ICON[ADHudButton.harvesterIcon(vehicle)] or 7
@@ -234,17 +234,17 @@ function ADHudButton:getNewState(vehicle)
         end
         self.isVisible = (not AutoDrive.isEditorModeEnabled()) or (AutoDrive.getSetting("wideHUD") and AutoDrive.getSetting("addSettingsToHUD"))
         -- FarmPilot : caché en mode Autonome (Courseplay y est lancé d'office), remplacé par « Parcours Autonome »
-        self.isVisible = self.isVisible and vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_AUTONOMOUS
+        self.isVisible = self.isVisible and vehicle.ad.stateModule:getHudMode() ~= AutoDrive.MODE_AUTONOMOUS
     end
 
     if self.primaryAction == "input_autonomousCourses" then
         if self.fpFallback then
             -- bouton de secours (ligne « Champ suivant ») : seulement si le HUD n'a pas de case Courseplay
             local inSlot = AutoDrive.Hud ~= nil and AutoDrive.Hud.fpAutonomousInSlot == true
-            self.isVisible = vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS and not inSlot
+            self.isVisible = vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS and not inSlot
         else
             -- dans la case du bouton Courseplay : mêmes règles d'affichage que lui (case partagée avec l'éditeur)
-            self.isVisible = vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS
+            self.isVisible = vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS
                 and ((not AutoDrive.isEditorModeEnabled()) or (AutoDrive.getSetting("wideHUD") and AutoDrive.getSetting("addSettingsToHUD")))
         end
     end
@@ -256,12 +256,16 @@ function ADHudButton:getNewState(vehicle)
         if ADSprayerManager ~= nil then status, self.toolTip = ADSprayerManager.hudGear(vehicle, self.fpNext == true, status) end -- épandeur / pulvé : même roue dentée, voir SprayerManager.lua
         if ADBaleLoaderManager ~= nil then status, self.toolTip = ADBaleLoaderManager.hudGear(vehicle, self.fpNext == true, status, self.toolTip) end -- remorque à balles : même roue dentée, voir BaleLoaderManager.lua
         if ADBalerManager ~= nil and ADBalerManager.hudGear ~= nil then status, self.toolTip = ADBalerManager.hudGear(vehicle, self.fpNext == true, status, self.toolTip) end -- (15/11) presse : même roue dentée (zone de recharge), voir BalerManager.lua
-        if self.fpTrailer and ADTrailerSwap ~= nil then status, self.toolTip = ADTrailerSwap.hudGear(vehicle) end -- ligne « Remorque » : échange de bennes, voir TrailerSwap.lua
+        if self.fpTrailer and ADTrailerSwap ~= nil then status, self.toolTip = ADTrailerSwap.hudGear(vehicle) end
+        if self.fpTrailer and ADDeliverJobs ~= nil and ADDeliverJobs.gearShown(vehicle) then status, self.toolTip = ADDeliverJobs.hudGear(vehicle) end -- Chargement et livraison : roue « Charger et livrer » autonome (les places des remorques sont dedans), voir DeliverJobs.lua -- ligne « Remorque » : échange de bennes, voir TrailerSwap.lua
         if not self.fpTrailer and not self.fpNext and ADHeaderFlow ~= nil then status, self.toolTip = ADHeaderFlow.hudGear(vehicle, status, self.toolTip) end -- moissonneuse : véhicule de la remorque porte-barre, voir AutonomousHeader.lua
         if not self.fpTrailer and not self.fpNext and ADSiloJob ~= nil then local okS2, st2, tt2 = FarmPilotCall(ADSiloJob.hudGear, vehicle, status, self.toolTip) if okS2 then status, self.toolTip = st2, tt2 end end -- (16/11) Conduire vers : roue « Tassage du silo », voir SiloCompactorTask.lua
         self.isVisible = status ~= "none"
         newState = status == "ok" and 2 or 1
     end
+
+    if self.primaryAction == "input_fpGroundPlan" and FPRouteDraw ~= nil then newState = FPRouteDraw.hudState(self, vehicle) end -- (18/11) bouton « Plan au sol », voir FieldPlan/FieldPlanRouteView.lua
+    if self.primaryAction == "input_fpPlanSettings" then self.isVisible = ADFieldPlanGui ~= nil and ADFieldPlanGui.gearShown(vehicle) newState = 1 if self.isVisible and ADFieldPlanGui.needsTool(vehicle) then newState = 2 end self.toolTip = newState == 2 and "gui_fpPlan_tooltipNoTool" or "gui_fpPlan_tooltip" end -- (17/11) roue dentée « Plan du champ » (ligne Champ du mode Autonome), voir Gui/FieldPlanGUI.lua
 
     if self.primaryAction == "input_bunkerUnloadType" then
         if vehicle.ad.stateModule:getBunkerUnloadTypeIsTrigger() then
@@ -272,40 +276,41 @@ function ADHudButton:getNewState(vehicle)
     end
 
     if self.primaryAction == "input_toggleAutomaticUnloadTarget" then
-        self.isVisible = (vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD)
+        self.isVisible = (vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD)
 
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD then            
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD then            
             if vehicle.ad.stateModule:getAutomaticPickupTarget() then
                 newState = 5
             else
                 newState = 4
             end
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
             if vehicle.ad.stateModule:getAutomaticUnloadTarget() then
                 newState = 3
             else
                 newState = 2
             end
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
             newState = 2
         end
     end
 
     if self.primaryAction == "input_toggleAutomaticPickupTarget" then
-        if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD
-            or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD
-            or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DRIVETO
-            or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_COMPACT -- (16/11) mode « Tassage » : marqueur devant la ligne Silo
-            or (AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOADER) -- (16/11) mode « Chargeur » : marqueur devant « Prendre »
+        if ADFieldPlanGui ~= nil then self.isVisible = not ADFieldPlanGui.gearShown(vehicle) end -- (17/11) mode Autonome : la roue dentée « Plan du champ » prend cette case, voir Gui/FieldPlanGUI.lua
+        if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD
+            or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD
+            or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DRIVETO
+            or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_COMPACT -- (16/11) mode « Tassage » : marqueur devant la ligne Silo
+            or (AutoDrive.MODE_LOADER ~= nil and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOADER) -- (16/11) mode « Chargeur » : marqueur devant « Prendre »
             then
             newState = 1
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
             if vehicle.ad.stateModule:getAutomaticPickupTarget() then
                 newState = 5
             else
                 newState = 4
             end
-        elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DELIVERTO then
+        elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DELIVERTO then
             if vehicle.ad.stateModule:getAutomaticUnloadTarget() then
                 newState = 3
             else
@@ -315,7 +320,7 @@ function ADHudButton:getNewState(vehicle)
     end
 
     if self.primaryAction == "input_toggleLoadByFillLevel" then
-        self.isVisible = vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER
+        self.isVisible = vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER
         if vehicle.ad.hasAL and #vehicle.ad.stateModule:getSelectedFillTypes() > 1 then
             newState = 3
         elseif #vehicle.ad.stateModule:getSelectedFillTypes() <= 1 then
@@ -326,6 +331,7 @@ function ADHudButton:getNewState(vehicle)
             newState = 3
         end
     end
+    if ADDeliverJobs ~= nil and ADDeliverJobs.hudIconState ~= nil then newState = ADDeliverJobs.hudIconState(self, vehicle, newState) end -- Chargement et livraison : icônes marqueur des lignes Charger / Livrer / Attente, voir DeliverJobs.lua
 
     return newState
 end
@@ -345,13 +351,18 @@ function ADHudButton:act(vehicle, posX, posY, isDown, isUp, button)
 
         end
 
+        if (self.fpDeliverWait or self.primaryAction == "input_toggleAutomaticUnloadTarget" or self.primaryAction == "input_toggleAutomaticPickupTarget") and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn(vehicle) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end -- Chargement et livraison : clic = fenêtre « Charger et livrer », voir DeliverJobs.lua
         if self.primaryAction == "input_toggleAutomaticUnloadTarget" or self.primaryAction == "input_toggleAutomaticPickupTarget" then
             self:actOnIcons(vehicle, posX, posY, isDown, isUp, button)
             return
         end
 
+        if self.primaryAction == "input_fpGroundPlan" and FPRouteDraw ~= nil then return FPRouteDraw.onHudClick(vehicle, button, isDown, isUp) end -- (18/11) plan au sol : clic gauche affiché/caché, clic droit plan entier, voir FieldPlan/FieldPlanRouteView.lua
+        if self.primaryAction == "input_fpPlanSettings" and ADFieldPlanGui ~= nil then return ADFieldPlanGui.onGear(vehicle, button, isDown, isUp) end -- (17/11) fenêtre « Plan du champ », voir Gui/FieldPlanGUI.lua
+
         if self.primaryAction == "input_fpSeederSettings" then
             -- (08/11) fenêtre « Réglages du semoir » pour la ligne de cette roue dentée
+            if self.fpTrailer and ADDeliverJobs ~= nil and ADDeliverJobs.gearShown(vehicle) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end -- Chargement et livraison : fenêtre « Charger et livrer », voir DeliverJobs.lua
             if self.fpTrailer and ADTrailerSwap ~= nil then return ADTrailerSwap.onGear(vehicle, button, isDown, isUp) end -- ligne « Remorque » : fenêtre « Échange de bennes », voir TrailerSwap.lua
             if not self.fpTrailer and not self.fpNext and ADHeaderFlow ~= nil and ADHeaderFlow.gearShown(vehicle) then return ADHeaderFlow.onGear(vehicle, button, isDown, isUp) end -- moissonneuse : fenêtre « Transport de la barre », voir AutonomousHeader.lua
             if not self.fpTrailer and not self.fpNext and ADSiloJob ~= nil and ADSiloJob.gearShown(vehicle) then return ADSiloJob.onGear(vehicle, button, isDown, isUp) end -- (16/11) fenêtre « Tassage du silo », voir SiloCompactorTask.lua
@@ -402,17 +413,17 @@ end
 function ADHudButton:actOnIcons(vehicle, posX, posY, isDown, isUp, button)
     if button == 1 and isUp and not AutoDrive.leftLSHIFTmodifierKeyPressed then
         if self.primaryAction == "input_toggleAutomaticUnloadTarget" then
-            if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+            if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
                 ADInputManager:onInputCall(vehicle, self.primaryAction)
-            elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_LOAD then
+            elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_LOAD then
                 ADInputManager:onInputCall(vehicle, "input_toggleAutomaticPickupTarget")
             end
         end
 
         if self.primaryAction == "input_toggleAutomaticPickupTarget" then
-            if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_PICKUPANDDELIVER then
+            if vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_PICKUPANDDELIVER then
                 ADInputManager:onInputCall(vehicle, self.primaryAction)
-            elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+            elseif vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
                 ADInputManager:onInputCall(vehicle, "input_toggleAutomaticUnloadTarget")
             end
         end

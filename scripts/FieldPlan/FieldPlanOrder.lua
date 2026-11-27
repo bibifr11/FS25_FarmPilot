@@ -1,0 +1,2429 @@
+-- ============================================================================================================
+-- FarmPilot : FieldPlanOrder.lua
+-- Ordre de travail et points de passage d'un véhicule : carré d'entrée, fourrières, îlots, blocs, sortie.
+-- 17/11/2026
+--
+-- Règles appliquées :
+-- - fourrières d'abord (récolte, traitement, fumier, herbe, rouleau, broyeur) : tours de l'extérieur vers l'intérieur,
+--   puis tours d'îlots, puis les blocs ; sinon (sol, semis) : blocs, tours d'îlots, puis tours de l'intérieur vers
+--   l'extérieur, le dernier tour finissant près de l'entrée ;
+-- - chaque tour commence au plus près de l'endroit où l'on est ; passage au tour suivant par une diagonale
+--   (outil baissé), un peu en avant ;
+-- - ordre des blocs et coin d'attaque : calcul exact (programmation dynamique sur les sous-ensembles, jusqu'à
+--   10 blocs ; au-delà, le plus proche d'abord) ; départ au plus près, fin au plus près de l'entrée ; aucun tirage ;
+-- - liaisons entre blocs : par la fourrière la plus intérieure (outil levé, kind = "link") ;
+-- - demi-tours de bout de passe et coins vifs de fourrière : catalogue de manœuvres FPManeuver.best(ctx) quand il
+--   est chargé (kind = "turn", reverse = true sur les reculs, maneuver = nom du candidat) ; sinon Dubins au rayon
+--   du véhicule ; candidat invalide (ou aucun) : avertissement avec la position, points marqués invalid = true ;
+-- - points de manœuvre : x, z = centre de l'outil (tracé du catalogue simulé à nouveau, même pas, mêmes points),
+--   tx, tz = tracteur (essieu arrière) rendu par le catalogue ; reverse = le morceau qui mène au point est en recul ;
+-- - baisse / levée de l'outil : aux bouts du travail (convention du plan) ; les drapeaux lower / raise des points
+--   d'une manœuvre ne sont pas repris ;
+-- - coin vif de fourrière (corner = true, réglage cornerStyle « droit » ou coin trop serré) : la passe est coupée
+--   au point de levée du candidat (startTool), reprise au point de baisse (endTool) ; coin arrondi du catalogue
+--   (working) : l'outil reste baissé sur l'arc ; ctx.cornerBounds = bord extérieur du tour en cours ;
+--   sans catalogue : côté qui arrive prolongé d'une demi-largeur / sin(angle), reprise juste après la bande faite ;
+-- - bordure praticable (input.outside, fonction facultative) passée au catalogue (ctx.outside) ;
+-- - rowConflict (attelage déjà hors zone en bout de passe) : passe raccourcie d'environ outil -> bout du tracteur
+--   + marge, manœuvre redemandée ; le manque reste compté (la couverture lit les points) ; lowerEarly : baisse à
+--   l'entrée de l'outil dans la passe suivante ;
+-- - standingCrop = false (rouleau, broyeur, faneuse, andaineur : aucune culture debout à protéger) : pas de zone
+--   libre, les manœuvres peuvent passer partout dans le champ ;
+-- - récolte (fourrières d'abord) : zone libre pour les manœuvres = ce qui est déjà récolté selon l'ordre du plan
+--   (grille légère : chaque morceau travaillé outil baissé y est tamponné au fil de l'assemblage, et toutes les
+--   fourrières au début des rangs) ; ailleurs : pas de restriction de culture (free = nil) ; (17/11) hors récolte, la
+--   bande d'une demi-largeur le long du contour (coins arrondis de la fourrière extérieure) compte aussi comme libre ;
+-- - décalage latéral de l'outil (offsetX, + = gauche) : les points restent la ligne de travail de l'outil ; chaque
+--   point reçoit aussi tx, tz = position du tracteur (outil − offsetX × gauche du véhicule ; en recul le véhicule
+--   regarde à l'opposé du déplacement) ; dans les manœuvres, tracteur du catalogue tel quel (le catalogue tient compte de offsetX) ;
+-- - outil : lower = true au premier point d'une passe, raise = true au dernier ; la récolte entre outil baissé
+--   depuis l'entrée ;
+-- - andaineur latéral (job.windrowSide) : coin d'attaque de chaque bloc choisi pour que l'andain tombe du côté des
+--   lignes suivantes (FieldPlanGrass.lua) ;
+-- - finishAtEntry : le dernier passage continue outil baissé jusqu'à l'entrée (kind = "exit") ;
+-- - endPoint (« Finir ici ») : fin des blocs pesée END_WEIGHT fois plus que le trajet, dernier tour (sol) fini à sa
+--   hauteur ; l'ordre des fourrières / lignes reste celui de l'outil ;
+-- - startPoint (« Commencer ici ») : le plan commence directement au départ, sans trajet depuis l'entrée (l'approche
+--   est celle de la tâche, par le chercheur de chemin : jamais de culture debout traversée) ; fourrières d'abord :
+--   premier tour commencé à hauteur du point ; sinon départ des blocs pesé END_WEIGHT fois ; fin près de l'entrée ;
+-- - entrySquare : carré de 20 × 20 m récolté d'abord à l'entrée (kind = "entry"), par le premier véhicule seulement ;
+-- - points tous les 4 m en ligne droite, plus serrés en courbe.
+--
+-- Branché par : FieldPlanGenerator.lua (table globale FPPlanOrder).
+-- ============================================================================================================
+
+FPPlanOrder = {}
+local O = FPPlanOrder
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglages
+-- ------------------------------------------------------------------------------------------------------------
+O.STEP = 4.0              -- m entre deux points en ligne droite (lignes)
+O.HEADLAND_STEP = 3.0     -- (17/11) m entre deux points sur les fourrières (plus serrés sur les arcs : 1 m)
+O.CURVE_STEP = 1.5        -- m entre deux points dans un demi-tour
+O.MERGE = 0.2             -- m : points plus proches fusionnés
+O.LIVE_MARK = 0.3         -- m : (23/11) repère du demi-tour sur place après la fin du rang
+O.LIVE_TURNS = true       -- (23/11, 1.2.5.0) demi-tours de bout de ligne calculés sur place, pas écrits dans le plan
+O.EXACT_MAX_BLOCKS = 10
+O.SQUARE_SIZE = 20
+O.FREE_MAX_CELLS = 300000 -- cases au plus dans la grille de zone libre (cases de 1 m ou plus)
+O.MAX_WARNINGS = 8        -- avertissements de manœuvre détaillés par véhicule (au-delà : un résumé)
+O.MANEUVER_COST = 60      -- opérations comptées par appel au catalogue de manœuvres
+O.CONFLICT_MARGIN = 0.5   -- m ajoutés quand une passe est raccourcie pour laisser place à l'attelage
+O.FLAT_CORNER_DEG = 25    -- (18/11) coin vif dont le virage net (mesuré sur une largeur d'outil de part et d'autre)
+                          -- est sous cet angle : pas de manœuvre, la fourrière continue (arrondi au rayon : manque < 0,5 m²)
+O.CORNER_REACH = 2        -- (18/11) une manœuvre de coin ne s'éloigne pas du coin de plus de CORNER_REACH × (largeur
+                          -- + rayon) : coin carré normal d'un outil traîné 8,7 m au rayon 6,6 m = 23 m, limite 30,6 m
+O.BACKTRACK_TOL = 0.3     -- (18/11) m : point de fourrière en arrière du dernier point posé (contresens) au-delà : retiré
+
+-- (18/11) trace [FP-Plan] (générateur chargé ou non)
+local function plog(fmt, ...)
+    if FPPlan ~= nil and FPPlan.log ~= nil then
+        FPPlan.log(fmt, ...)
+    end
+end
+O.OUTSIDE_BAND = 6.0      -- m de bordure praticable hors du champ (quand input.outside le permet)
+O.FREE_END_WEIGHT = 0.1   -- (17/11) fourrières d'abord sans fin imposée : poids de la fin près de l'entrée
+O.END_WEIGHT = 20         -- « Finir ici » : poids de la distance fin -> point choisi dans l'ordre des blocs
+
+local function G()
+    return FPPlanGeometry
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils : liste de points
+-- ------------------------------------------------------------------------------------------------------------
+local Builder = {}
+Builder.__index = Builder
+
+function O.newBuilder()
+    return setmetatable({ wps = {}, pass = 0, down = false }, Builder)
+end
+
+function Builder:last()
+    return self.wps[#self.wps]
+end
+
+function Builder:point(x, z, kind, opts)
+    local last = self.wps[#self.wps]
+    if last ~= nil and math.abs(last.x - x) + math.abs(last.z - z) < O.MERGE then
+        if opts then
+            if opts.lower then
+                last.lower = true
+            end
+            if opts.raise then
+                last.raise = true
+            end
+        end
+        return last
+    end
+    if self.tick ~= nil then
+        self.tick(4)
+    end
+    -- zone déjà travaillée (récolte) : le morceau qui arrive ici est tamponné si l'outil est baissé
+    if last ~= nil then
+        if last.lower then
+            self.down = true
+        end
+        if last.raise then
+            self.down = false
+        end
+        if self.down and self.free ~= nil then
+            self.free:stamp(last, { x = x, z = z }, self.width / 2)
+        end
+    end
+    local wp = { x = x, z = z, kind = kind, row = self.pass, lower = false, raise = false, reverse = self.pendingReverse == true }
+    self.pendingReverse = nil
+    if opts then
+        for k, v in pairs(opts) do
+            wp[k] = v
+        end
+    end
+    self.wps[#self.wps + 1] = wp
+    return wp
+end
+
+-- ligne droite depuis le dernier point jusqu'à (x, z) compris
+function Builder:lineTo(x, z, kind, opts, step)
+    step = step or O.STEP
+    local last = self.wps[#self.wps]
+    if last ~= nil then
+        local d = math.sqrt((x - last.x) ^ 2 + (z - last.z) ^ 2)
+        local n = math.ceil(d / step)
+        local lx, lz = last.x, last.z
+        -- points intermédiaires : seulement les numéros (ni baisse, ni levée, ni coin)
+        local mid = nil
+        if opts ~= nil then
+            mid = { ring = opts.ring, island = opts.island, block = opts.block }
+        end
+        for k = 1, n - 1 do
+            local t = k / n
+            self:point(lx + t * (x - lx), lz + t * (z - lz), kind, mid)
+        end
+    end
+    return self:point(x, z, kind, opts)
+end
+
+-- (17/11) état du constructeur, pour essayer deux ordres et garder le meilleur (points copiés : une manœuvre peut
+-- encore marquer le dernier point)
+function Builder:snapshot()
+    local wps = {}
+    for i, w in ipairs(self.wps) do
+        local c = {}
+        for k, v in pairs(w) do
+            c[k] = v
+        end
+        wps[i] = c
+    end
+    local st = {}
+    for k, v in pairs(self.stats or {}) do
+        st[k] = v
+    end
+    local cells = nil
+    if self.free ~= nil then
+        cells = {}
+        for k, v in pairs(self.free.cells) do
+            cells[k] = v
+        end
+    end
+    return { wps = wps, stats = st, cells = cells, pass = self.pass, down = self.down, pendingReverse = self.pendingReverse,
+        rowStartIndex = self.rowStartIndex, nWarn = self.warnings ~= nil and #self.warnings or 0 }
+end
+
+function Builder:restore(s)
+    local snap = self:snapshot()
+    self.wps = s.wps
+    self.stats = s.stats
+    if self.free ~= nil and s.cells ~= nil then
+        self.free.cells = s.cells
+    end
+    self.pass, self.down, self.pendingReverse, self.rowStartIndex = s.pass, s.down, s.pendingReverse, s.rowStartIndex
+    if self.warnings ~= nil then
+        for i = #self.warnings, s.nWarn + 1, -1 do
+            self.warnings[i] = nil
+        end
+    end
+    return snap
+end
+
+function Builder:polyline(pts, kind, opts)
+    for _, p in ipairs(pts) do
+        local o = opts
+        if p.corner then
+            o = {}
+            for k, v in pairs(opts or {}) do
+                o[k] = v
+            end
+            o.corner = true
+        end
+        self:lineTo(p.x, p.z, kind, o)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils : zone libre (déjà récoltée), grille de cases tamponnées
+-- ------------------------------------------------------------------------------------------------------------
+local Free = {}
+Free.__index = Free
+
+function O.newFree(boundary, tick)
+    local x1, z1, x2, z2 = G().bbox({ boundary })
+    local m = 10
+    x1, z1, x2, z2 = x1 - m, z1 - m, x2 + m, z2 + m
+    local cell = math.max(1, math.sqrt((x2 - x1) * (z2 - z1) / O.FREE_MAX_CELLS))
+    local f = setmetatable({
+        x0 = x1, z0 = z1, cell = cell,
+        nx = math.ceil((x2 - x1) / cell), nz = math.ceil((z2 - z1) / cell),
+        cells = {}, tick = tick,
+    }, Free)
+    f.fn = function(x, z)
+        return f:isFree(x, z)
+    end
+    return f
+end
+
+function Free:isFree(x, z)
+    local i = math.floor((x - self.x0) / self.cell)
+    local j = math.floor((z - self.z0) / self.cell)
+    if i < 0 or j < 0 or i >= self.nx or j >= self.nz then
+        return false
+    end
+    return self.cells[j * self.nx + i + 1] == true
+end
+
+-- bande de demi-largeur h le long du segment a -> b
+function Free:stamp(a, b, h)
+    local dx, dz = b.x - a.x, b.z - a.z
+    local L = math.sqrt(dx * dx + dz * dz)
+    if L < 1e-6 then
+        return
+    end
+    local ux, uz = dx / L, dz / L
+    local nx, nz = -uz, ux
+    local s = self.cell * 0.5
+    local n = math.ceil(L / s)
+    local m = math.ceil(2 * h / s)
+    local cells, x0, z0, c, NX, NZ = self.cells, self.x0, self.z0, self.cell, self.nx, self.nz
+    for k = 0, n do
+        local t = L * k / n
+        local px, pz = a.x + ux * t, a.z + uz * t
+        for q = 0, m do
+            local o = -h + 2 * h * q / m
+            local i = math.floor((px + nx * o - x0) / c)
+            local j = math.floor((pz + nz * o - z0) / c)
+            if i >= 0 and j >= 0 and i < NX and j < NZ then
+                cells[j * NX + i + 1] = true
+            end
+        end
+    end
+    if self.tick ~= nil then
+        self.tick((n + 1) * (m + 1) / 8)
+    end
+end
+
+function Free:stampLoop(path, h)
+    local n = #path
+    for i = 1, n do
+        self:stamp(path[i], path[i % n + 1], h)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils : manœuvres (bouts de rang, coins de fourrière)
+-- ------------------------------------------------------------------------------------------------------------
+local function unit(h)
+    return { x = math.cos(h), z = math.sin(h) }
+end
+
+function O.callCatalog(bld, from, h0, to, h1, corner, style)
+    local M = FPManeuver
+    if M == nil or M.best == nil then
+        return nil, nil, false, nil
+    end
+    local job = bld.job
+    local ctx = {
+        from = { x = from.x, z = from.z, dir = unit(h0) },
+        to = { x = to.x, z = to.z, dir = unit(h1) },
+        turnRadius = bld.radius,
+        width = bld.width,
+        frontMarker = bld.vehicle.frontMarker,
+        backMarker = bld.vehicle.backMarker,
+        hitch = bld.vehicle.hitch,
+        offsetX = bld.vehicle.offsetX or 0,
+        tractor = bld.vehicle.tractor,
+        canReverse = bld.vehicle.canReverse,
+        field = job.boundary,
+        islands = job.islandPolys or {},
+        free = bld.free ~= nil and bld.free.fn or nil,
+        corner = corner == true,
+        cornerStyle = corner and (style or job.cornerStyle) or nil,
+        cornerBounds = corner and bld.ringBounds or nil,
+        cornerRoom = corner and bld.cornerRoom or nil, -- (18/11) longueur des deux côtés du coin, voir FieldPlanAutoCorner.lua
+        harvest = corner == true and job.harvest == true or nil, -- (21/11, 1.1.9.5) récolte : coin manqué plus cher (MISS_PEN_HARVEST)
+        outside = job.outside,
+        obstacleAt = job.obstacleAt, -- (21/11, 1.1.9.7) obstacle fixe touché par la manœuvre près du bord : candidat refusé
+        obstacleCache = job.obstacleCache,
+        tick = bld.tick,
+        frontCorner = corner == true and job.chopper == true or nil, -- (18/11) ensileuse, voir FieldPlanChopperCorner.lua
+    }
+    local ok, c, w = pcall(M.best, ctx)
+    if bld.tick ~= nil then
+        bld.tick(O.MANEUVER_COST)
+    end
+    if not ok then
+        return nil, tostring(c), true, ctx
+    end
+    if c ~= nil and (type(c.waypoints) ~= "table" or #c.waypoints == 0) then
+        return nil, w or "candidat vide", true, ctx
+    end
+    return c, w, true, ctx
+end
+
+-- points d'un candidat : x, z = centre de l'outil ; tx, tz = tracteur (essieu arrière) quand le catalogue le donne.
+-- Le catalogue rend le tracteur : le tracé est simulé à nouveau (même pas, mêmes points gardés) pour avoir l'outil.
+function O.candidatePoints(bld, ctx, cand)
+    local S, K, C = FPManeuverShapes, FPManeuverKinematics, FPManeuverCheck
+    local out = {}
+    if cand.segs ~= nil and cand.start ~= nil and S ~= nil and K ~= nil and C ~= nil and S.integrate ~= nil
+        and K.simulate ~= nil and K.model ~= nil then
+        local pts = S.integrate(cand.start.x, cand.start.z, cand.start.h, cand.segs, ctx.turnRadius, C.SAMPLE_STEP)
+        local poses = K.simulate(K.model(ctx), pts)
+        local keep = math.max(1, math.floor(S.STEP / C.SAMPLE_STEP + 0.5))
+        local np = #pts
+        for i = 1, np do
+            local p = pts[i]
+            if (i - 1) % keep == 0 or i == np or pts[i + 1].seg ~= p.seg then
+                local q = poses[i]
+                out[#out + 1] = { x = q.tx, z = q.tz, tx = p.x, tz = p.z, reverse = i > 1 and p.reverse == true }
+            end
+        end
+        if cand.workFwd and C.markForwardLower ~= nil then
+            C.markForwardLower(out) -- (18/11) ensileuse : bec baissé dès la marche avant, levé avant chaque recul
+        end
+        if bld.tick ~= nil then
+            bld.tick(np)
+        end
+        return out
+    end
+    for _, p in ipairs(cand.waypoints) do
+        out[#out + 1] = { x = p.x, z = p.z, reverse = p.reverse == true }
+    end
+    return out
+end
+
+local function warnManeuver(bld, text)
+    local st = bld.stats
+    st.warned = st.warned + 1
+    if st.warned <= O.MAX_WARNINGS and bld.warnings ~= nil then
+        bld.warnings[#bld.warnings + 1] = text
+    end
+end
+
+-- ajoute les points d'un candidat (sans ceux qui tombent sur from / to) ; renvoie true s'il y a un recul
+local function emit(bld, pts, from, to, kind, extra)
+    local hasReverse = false
+    local n = #pts
+    for k, p in ipairs(pts) do
+        local skip = (k == 1 and math.abs(p.x - from.x) + math.abs(p.z - from.z) < O.MERGE)
+            or (k == n and math.abs(p.x - to.x) + math.abs(p.z - to.z) < O.MERGE)
+        if skip and k == n and p.reverse then
+            -- arrivée en recul sur le point d'arrivée (posé ensuite par l'appelant) : il garde le sens du morceau
+            bld.pendingReverse = true
+            hasReverse = true
+        end
+        if not skip then
+            local opts = { reverse = p.reverse }
+            for key, v in pairs(extra) do
+                opts[key] = v
+            end
+            local wp = bld:point(p.x, p.z, kind, opts)
+            if p.reverse then
+                wp.reverse = true
+                hasReverse = true
+            end
+            if p.lower then
+                wp.lower = true -- (18/11) ensileuse : baisse et levée dans la manœuvre (FieldPlanChopperCorner.lua)
+            end
+            if p.raise then
+                wp.raise = true
+            end
+            if p.tx ~= nil then
+                wp.tx, wp.tz, wp.tractorSet = p.tx, p.tz, true
+            end
+        end
+    end
+    return hasReverse
+end
+
+-- bilan et avertissements d'une manœuvre
+local function account(bld, cand, why, present, where, what, hasReverse)
+    local st = bld.stats
+    st.count = st.count + 1
+    if hasReverse then
+        st.reverse = st.reverse + 1
+    end
+    if not present then
+        return
+    end
+    if cand == nil then
+        st.invalid = st.invalid + 1
+        warnManeuver(bld, string.format("%s %s : aucune manœuvre (%s), demi-tour simple à vérifier", what, where, tostring(why or "?")))
+    elseif cand.valid == false then
+        st.invalid = st.invalid + 1
+        warnManeuver(bld, string.format("%s %s : manœuvre %s invalide (%s)", what, where, tostring(cand.kind),
+            tostring(cand.reason or why or "?")))
+    end
+end
+
+-- repli : Dubins au rayon du véhicule (outil levé)
+local function dubinsTurn(bld, from, h0, to, h1, invalid)
+    local pts = G().dubins(from, h0, to, h1, bld.radius, O.CURVE_STEP)
+    for k = 1, #pts - 1 do
+        local wp = bld:point(pts[k].x, pts[k].z, "turn", nil)
+        if invalid then
+            wp.invalid = true
+        end
+    end
+end
+
+-- manœuvre de bout de rang de (from, cap h0) à (to, cap h1) : points kind = "turn" entre les deux (ni from ni to)
+-- longueur à retirer d'une passe en conflit : de l'outil à l'avant (ou l'arrière) du tracteur, plus une marge
+function O.conflictLength(ctx)
+    local K = FPManeuverKinematics
+    if K == nil or K.model == nil then
+        return (ctx.width or 6) + O.CONFLICT_MARGIN
+    end
+    local m = K.model(ctx)
+    return math.abs(m.a) + math.max(m.tf or 0, m.trr or 0) + O.CONFLICT_MARGIN
+end
+
+O.ENTRY_LOWER_TOL = 0.3 -- m : (18/11) entrée en avant d'un outil traîné, écart latéral de l'outil à la baisse
+
+-- recule la fin de la passe en cours de s m (points retirés, nouvelle fin outil levé) ; renvoie la nouvelle fin
+function O.shortenEnd(bld, s)
+    local i0 = bld.rowStartIndex
+    local wps = bld.wps
+    if i0 == nil or wps[i0] == nil then
+        return nil
+    end
+    local a, b = wps[i0], wps[#wps]
+    local L = G().dist(a, b)
+    local newLen = L - s
+    if newLen < bld.width then
+        return nil
+    end
+    local ux, uz = (b.x - a.x) / L, (b.z - a.z) / L
+    while #wps > i0 + 1 and ((wps[#wps].x - a.x) * ux + (wps[#wps].z - a.z) * uz) > newLen - 1e-6 do
+        wps[#wps] = nil
+    end
+    local e = bld:point(a.x + ux * newLen, a.z + uz * newLen, "row", { block = b.block })
+    e.raise = true
+    return { x = e.x, z = e.z }
+end
+
+-- manœuvre de bout de rang de (from, cap h0) à (to, cap h1) : points kind = "turn" entre les deux (ni from ni to).
+-- rowConflict (l'attelage est déjà hors zone en fin de passe ou à l'entrée de la suivante) : fin de la passe
+-- reculée, puis début de la suivante avancé, d'environ la distance outil -> bout du tracteur, et nouvel essai ;
+-- lowerEarly : la coupe entre baissée dans la passe suivante puis recule, la baisse est mise à son entrée.
+-- Renvoie le début de la passe suivante (avancé ou non) et true si l'outil est déjà baissé.
+function O.maneuver(bld, from, h0, to, h1, nextEnd)
+    local cand, why, present, ctx = O.callCatalog(bld, from, h0, to, h1, false)
+    local tries = 0
+    while cand ~= nil and cand.rowConflict ~= nil and tries < 2 do
+        tries = tries + 1
+        local sLen = O.conflictLength(ctx)
+        local moved = false
+        if tries == 1 then
+            local e = O.shortenEnd(bld, sLen)
+            if e ~= nil then
+                from, moved = e, true
+            end
+        elseif nextEnd ~= nil and G().dist(to, nextEnd) > sLen + bld.width then
+            to = { x = to.x + sLen * math.cos(h1), z = to.z + sLen * math.sin(h1) }
+            moved = true
+        end
+        if moved then
+            bld.stats.shortened = bld.stats.shortened + 1
+            cand, why, present, ctx = O.callCatalog(bld, from, h0, to, h1, false)
+        end
+    end
+    -- (18/11) entrée en avant (outil traîné) : la passe suivante doit être assez longue pour l'avance, sinon le
+    -- recul court est gardé
+    if cand ~= nil and cand.entryAdvance ~= nil and nextEnd ~= nil
+        and G().dist(to, nextEnd) < cand.entryAdvance + (bld.width or 0) and FPManeuver ~= nil then
+        local keep = FPManeuver.FWD_ENTRY_MAX
+        FPManeuver.FWD_ENTRY_MAX = -1
+        local c2, w2, p2, ctx2 = O.callCatalog(bld, from, h0, to, h1, false)
+        FPManeuver.FWD_ENTRY_MAX = keep
+        if c2 ~= nil then
+            plog("bout de ligne (%.1f, %.1f) : passe suivante trop courte pour entrer en avant, %s gardé", from.x, from.z,
+                tostring(c2.kind))
+            cand, why, present, ctx = c2, w2, p2, ctx2
+        end
+    end
+    local where = string.format("(%.0f, %.0f)", from.x, from.z)
+    local hasReverse = false
+    local early = false
+    if O.LIVE_TURNS then
+        -- (23/11, 1.2.5.0) demi-tour calculé sur place : un seul repère entre la fin du rang et le début du suivant ;
+        -- le tracteur calcule sa manœuvre en y arrivant, depuis sa vraie pose (FieldWorkTask:checkManeuver). Les points
+        -- du candidat servent seulement à l'aperçu (preview, jamais rangé : FPPlanStore ne garde pas les tables)
+        local preview = {}
+        if cand ~= nil and ctx ~= nil then
+            local okP, pts = pcall(O.candidatePoints, bld, ctx, cand)
+            if okP and type(pts) == "table" then
+                for _, p in ipairs(pts) do
+                    preview[#preview + 1] = { x = p.x, z = p.z, reverse = p.reverse == true }
+                    hasReverse = hasReverse or p.reverse == true
+                end
+            end
+        end
+        -- repère juste après la fin du rang, dans son prolongement (le milieu entre deux rangs éloignés peut tomber hors
+        -- du champ, par ex. entre les deux bras d'un champ en U)
+        local mx, mz = from.x + O.LIVE_MARK * math.cos(h0), from.z + O.LIVE_MARK * math.sin(h0)
+        -- startsReverse : la manœuvre prévue commence par un recul, le rang se finit à l'arrêt (sinon le tracteur arrive
+        -- au bout à pleine vitesse et dépasse de plusieurs mètres avant de reculer)
+        local startsReverse = preview[2] ~= nil and preview[2].reverse == true
+        bld:point(mx, mz, "turn", { liveTurn = true, maneuver = cand ~= nil and cand.kind or "dubins", preview = preview,
+            startsReverse = startsReverse or nil })
+        if cand ~= nil and cand.rowConflict ~= nil then
+            warnManeuver(bld, string.format("bout de ligne %s : ligne à raccourcir (%s)", where, tostring(cand.rowConflict)))
+        end
+        account(bld, cand, why, present, where, "bout de ligne", hasReverse)
+        return to, false
+    end
+    if cand == nil then
+        dubinsTurn(bld, from, h0, to, h1, present)
+    else
+        local extra = { maneuver = cand.kind }
+        if cand.valid == false then
+            extra.invalid = true
+        end
+        local first = #bld.wps + 1
+        local to0 = to
+        if cand.entryAdvance ~= nil and cand.endTool ~= nil then
+            -- (18/11) outil traîné entré en avant (sans recul court) : la passe commence où l'outil est aligné
+            to = { x = cand.endTool.x, z = cand.endTool.z }
+        end
+        hasReverse = emit(bld, O.candidatePoints(bld, ctx, cand), from, to, "turn", extra)
+        if cand.lowerEarly then
+            -- premier point où l'outil, en avant, est entré dans la passe suivante ; entrée en avant d'un outil traîné :
+            -- outil presque dans l'axe (O.ENTRY_LOWER_TOL), le reste de l'alignement se fait outil baissé en roulant
+            local dx, dz = math.cos(h1), math.sin(h1)
+            local tol = cand.entryAdvance ~= nil and O.ENTRY_LOWER_TOL or bld.width / 2
+            for k = first, #bld.wps do
+                local w = bld.wps[k]
+                local rx, rz = w.x - to0.x, w.z - to0.z
+                if not w.reverse and math.abs(-rx * dz + rz * dx) <= tol and rx * dx + rz * dz >= -0.1 then
+                    w.lower = true
+                    early = true
+                    break
+                end
+            end
+        end
+        if cand.rowConflict ~= nil then
+            warnManeuver(bld, string.format("bout de ligne %s : ligne à raccourcir (%s)", where, tostring(cand.rowConflict)))
+        end
+    end
+    account(bld, cand, why, present, where, "bout de ligne", hasReverse)
+    return to, early
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (21/11, 1.2.0.0, Lexion champ 56) COIN EN ÉVENTAIL de la récolte, 1er tour de fourrière seulement
+-- (« c'est pour la première fourrière uniquement »), machine qui peut reculer, coin de 60 à 120° :
+--   1. elle arrive coupe baissée tout droit jusqu'au bord, lève, recule sur sa trace ;
+--   2. passe j (j = 0 .. tours de fourrière - 1, rouge) : coupe baissée, arc au rayon de braquage du côté qui arrive
+--      vers le côté suivant, sur la ligne du tour décalée de j largeurs vers l'intérieur (« plus haut »), puis tout
+--      droit CORNER_FAN_LENGTH m ; levée ; RECUL sur sa trace jusqu'au côté qui arrive (bleu), et encore en recul
+--      sur ce côté jusqu'au départ de la passe suivante ;
+--   3. jaune : en avant, coupe levée, sur la trace de la passe 0, baisse avant la fin du déjà récolté ; le tour
+--      continue sur le côté suivant.
+-- Tout point (outil, bords de la coupe) hors du champ, obstacle fixe touché (FPManeuverCheck.obstacle) ou côté
+-- suivant trop court : false, le coin habituel (O.corner) est fait.
+-- ------------------------------------------------------------------------------------------------------------
+O.CORNER_FAN_LENGTH = 20   -- m de passe droite sur le côté suivant
+O.CORNER_FAN_MIN_LENGTH = 10 -- (1.2.0.1) m de passe au moins (côté suivant court)
+O.CORNER_FAN_SHORT_LENGTH = 5 -- (26/11) m de passe au moins quand le côté suivant est court ou que son bord rentre
+O.CORNER_FAN_STEP = 1.0    -- m entre deux points
+O.CORNER_FAN_MIN_DEG = 60
+O.CORNER_FAN_MAX_DEG = 120
+O.CORNER_FAN_EDGE = 0.5    -- m de débord toléré de la coupe sur le bord (comme FPManeuverCheck.EDGE_TOL)
+O.CORNER_FAN_LOWER_BACK = 5 -- m avant la fin du déjà récolté : baisse de la coupe (jaune)
+O.CORNER_FAN_SHIFT_STEP = 0.5 -- (1.2.0.8) m : écart des passes vers l'intérieur essayé à la fois (poteau, arbre au bord)
+O.CORNER_FAN_SHIFT_MAX = 5.0  -- (1.2.0.8) m d'écart au plus sur chaque côté (comme FieldPlanTreeShift.SHIFT_MAX)
+
+function O.cornerFan(bld, p, h0, h1, nextP, o)
+    local geo = G()
+    local job, v = bld.job, bld.vehicle
+    if not job.harvest or job.chopper or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil or v.canReverse == false then
+        return false
+    end
+    local w, R = bld.width or 0, math.max(bld.radius or 0, 3)
+    if w < 1 or job.boundary == nil then
+        return false
+    end
+    local turn = geo.wrap(h1 - h0)
+    local phi = math.abs(turn)
+    if phi < math.rad(O.CORNER_FAN_MIN_DEG) or phi > math.rad(O.CORNER_FAN_MAX_DEG) then
+        return false
+    end
+    local sg = turn > 0 and 1 or -1
+    local d0 = { x = math.cos(h0), z = math.sin(h0) }
+    local d1 = { x = math.cos(h1), z = math.sin(h1) }
+    local sinPhi = math.sin(phi)
+    local m = math.max(1, #(v.rings or {}))
+    local t = R * math.tan(phi / 2)
+    -- place sur le côté suivant : arc + passe + 2 m avant le point suivant (coin suivant, ou fin du tour) ; passe
+    -- raccourcie jusqu'à CORNER_FAN_MIN_LENGTH s'il le faut (1.2.0.1 : le dernier coin du tour, près de sa fin)
+    if nextP == nil then
+        return false
+    end
+    local room = o.fanAhead or geo.dist(p, nextP) -- (1.2.0.8) longueur du côté (O.sideAhead), pas le point suivant
+    local Lp = math.min(O.CORNER_FAN_LENGTH, room - t - 2)
+    if Lp < O.CORNER_FAN_SHORT_LENGTH then
+        plog("coin (%.1f, %.1f) : coin en éventail impossible, côté suivant trop court (%.1f m) : coin habituel", p.x, p.z, room)
+        return false
+    end
+    local poly = job.boundary
+    local hw = math.max(0.1, w / 2 - O.CORNER_FAN_EDGE)
+    local check = FPManeuverCheck
+    local octx = { obstacleAt = job.obstacleAt, obstacleCache = job.obstacleCache }
+    local fieldIdx = (check ~= nil and job.obstacleAt ~= nil) and check.index(poly) or nil
+    local why = nil
+    -- outil au point (x, z), cap h : centre et deux bouts de la coupe dans le champ, pas d'obstacle
+    local function ok(x, z, h)
+        local lx, lz = -math.sin(h) * hw, math.cos(h) * hw
+        for _, q in ipairs({ { x, z }, { x + lx, z + lz }, { x - lx, z - lz }, { x + lx / 2, z + lz / 2 }, { x - lx / 2, z - lz / 2 } }) do
+            if not geo.inside(poly, q[1], q[2]) then
+                why = string.format("hors du champ en (%.1f, %.1f)", q[1], q[2])
+                return false
+            end
+            if fieldIdx ~= nil then
+                local what = check.obstacle(octx, fieldIdx, q[1], q[2])
+                if what ~= nil then
+                    why = "obstacle (" .. what .. ")"
+                    return false
+                end
+            end
+        end
+        return true
+    end
+    -- (1.2.0.8) tout le coin bâti depuis le point q (le coin p, ou p écarté vers l'intérieur d'un poteau, d'un arbre)
+    local e = math.max(0, (w / 2) / sinPhi - O.CORNER_FAN_EDGE)
+    local function build(q, s0, s1)
+        -- 1. tout droit jusqu'au bord (coupe au ras du côté suivant) ; côté suivant écarté de s1 : on va jusqu'au bord
+        -- d'origine si l'on peut, sinon jusqu'au bord écarté
+        local c1 = nil
+        local tries = s1 > 0 and { e + s1 / sinPhi, e } or { e }
+        -- (26/11, champ 80) coin de biais : au ras du côté suivant un bout de la coupe sortirait du champ et le coin
+        -- était refusé ; l'avance s'arrête alors dès que ce bout touche le bord (puis de 0,5 m en 0,5 m plus tôt)
+        local eIn = math.min(e, (w / 2 - hw * math.abs(math.cos(phi))) / sinPhi - O.CORNER_FAN_EDGE)
+        while eIn > 0 do
+            tries[#tries + 1] = eIn
+            eIn = eIn - 0.5
+        end
+        tries[#tries + 1] = 0
+        for _, ee in ipairs(tries) do
+            local c = { x = q.x + d0.x * ee, z = q.z + d0.z * ee }
+            if ok(c.x, c.z, h0) then
+                c1 = c
+                break
+            end
+        end
+        if c1 == nil then
+            return nil, "bord " .. tostring(why)
+        end
+        -- passes : liste de points (outil) de A_j (sur le côté qui arrive) au bout E_j
+        local passes, starts = {}, {}
+        for j = 0, m - 1 do
+            local back = j * w / sinPhi
+            local X = { x = q.x - d0.x * back, z = q.z - d0.z * back }
+            local A = { x = X.x - d0.x * t, z = X.z - d0.z * t }
+            local C = { x = A.x - sg * d0.z * R, z = A.z + sg * d0.x * R }
+            local a0 = math.atan2(A.z - C.z, A.x - C.x)
+            local pts = { { x = A.x, z = A.z, h = h0 } }
+            local nArc = math.max(2, math.ceil(phi * R / O.CORNER_FAN_STEP))
+            for k = 1, nArc do
+                local th = phi * k / nArc
+                local a = a0 + sg * th
+                pts[#pts + 1] = { x = C.x + R * math.cos(a), z = C.z + R * math.sin(a), h = h0 + sg * th }
+            end
+            local B = pts[#pts]
+            local nL = math.ceil(Lp / O.CORNER_FAN_STEP)
+            for k = 1, nL do
+                pts[#pts + 1] = { x = B.x + d1.x * Lp * k / nL, z = B.z + d1.z * Lp * k / nL, h = h1 }
+            end
+            for i, r in ipairs(pts) do
+                if not ok(r.x, r.z, r.h) then
+                    -- (26/11) bord qui rentre le long du côté suivant : passe arrêtée là, gardée si elle reste assez longue
+                    local straight = (i - 1 - (nArc + 1)) * Lp / nL
+                    if straight < O.CORNER_FAN_SHORT_LENGTH then
+                        return nil, string.format("passe %d %s", j + 1, tostring(why))
+                    end
+                    for k = #pts, i, -1 do
+                        pts[k] = nil
+                    end
+                    break
+                end
+            end
+            passes[#passes + 1] = pts
+            starts[#starts + 1] = A
+        end
+        -- le recul sur le côté qui arrive (jusqu'au départ de la dernière passe) doit rester dans le champ
+        local lastA = starts[#starts]
+        if not ok(lastA.x, lastA.z, h0) then
+            return nil, "recul " .. tostring(why)
+        end
+        return { c1 = c1, passes = passes, starts = starts, lastA = lastA }
+    end
+    -- (1.2.0.8, Lexion champ 56, poteau à 9 m du coin) coin bâti sur p ; s'il touche un obstacle, côté qui arrive
+    -- écarté de s0 et côté suivant de s1 vers l'intérieur (pas de CORNER_FAN_SHIFT_STEP, écart total le plus petit
+    -- d'abord) : la culture au pied de l'obstacle reste debout, comme au 1er tour (FieldPlanTreeShift)
+    local n0 = { x = -sg * d0.z, z = sg * d0.x }
+    local n1 = { x = -sg * d1.z, z = sg * d1.x }
+    local det = n0.x * n1.z - n0.z * n1.x
+    local built, firstWhy, s0, s1 = nil, nil, 0, 0
+    local nS = math.floor(O.CORNER_FAN_SHIFT_MAX / O.CORNER_FAN_SHIFT_STEP + 0.5)
+    for total = 0, 2 * nS do
+        for k0 = math.max(0, total - nS), math.min(total, nS) do
+            local a0, a1 = k0 * O.CORNER_FAN_SHIFT_STEP, (total - k0) * O.CORNER_FAN_SHIFT_STEP
+            -- q : (q - p).n0 = a0, (q - p).n1 = a1
+            local u = (a0 * n1.z - a1 * n0.z) / det
+            local vv = (n0.x * a1 - n1.x * a0) / det
+            local res, why2 = build({ x = p.x + u, z = p.z + vv }, a0, a1)
+            if res ~= nil then
+                built, s0, s1 = res, a0, a1
+                break
+            end
+            firstWhy = firstWhy or why2
+            if total == 0 and why2 ~= nil and not why2:find("obstacle", 1, true) then
+                break -- pas d'obstacle en cause (hors du champ) : écarter n'y change rien
+            end
+        end
+        if built ~= nil or (total == 0 and firstWhy ~= nil and not firstWhy:find("obstacle", 1, true)) then
+            break
+        end
+    end
+    if built == nil then
+        plog("coin (%.1f, %.1f) : coin en éventail impossible, %s : coin habituel", p.x, p.z, tostring(firstWhy))
+        return false
+    end
+    if s0 > 0 or s1 > 0 then
+        plog("coin (%.1f, %.1f) : coin en éventail écarté d'un obstacle (%s), %.1f m côté qui arrive, %.1f m côté suivant",
+            p.x, p.z, tostring(firstWhy), s0, s1)
+    end
+    local c1, passes, starts, lastA = built.c1, built.passes, built.starts, built.lastA
+    -- trace
+    local ring = { ring = o.ring, island = o.island, corner = true }
+    local tag = { ring = o.ring, maneuver = "coin-eventail" }
+    bld:lineTo(c1.x, c1.z, "headland", ring)
+    bld:last().raise = true
+    local function rev(x, z)
+        local wp = bld:point(x, z, "turn", { reverse = true, maneuver = "coin-eventail" })
+        wp.reverse = true
+        return wp
+    end
+    -- recul de c1 au départ de la passe 1 (sur sa trace, côté qui arrive)
+    local function revLine(from, to)
+        local d = geo.dist(from, to)
+        local n = math.max(1, math.ceil(d / O.STEP))
+        for k = 1, n do
+            rev(from.x + (to.x - from.x) * k / n, from.z + (to.z - from.z) * k / n)
+        end
+    end
+    revLine(c1, starts[1])
+    for j, pts in ipairs(passes) do
+        bld.pass = bld.pass + 1
+        bld.pendingReverse = false
+        for k = 2, #pts do
+            local wp = bld:point(pts[k].x, pts[k].z, "headland", tag)
+            wp.reverse = false
+            if k == 2 then
+                wp.lower = true -- baisse en marche avant, au premier point après le rebroussement
+            end
+        end
+        bld:last().raise = true
+        -- recul sur sa trace jusqu'au côté qui arrive, puis jusqu'au départ de la passe suivante
+        for k = #pts - 1, 1, -1 do
+            rev(pts[k].x, pts[k].z)
+        end
+        if j < #passes then
+            revLine(starts[j], starts[j + 1])
+        end
+    end
+    -- jaune : en avant, coupe levée, sur la trace de la passe 1, baisse avant la fin du déjà récolté
+    bld.pendingReverse = false
+    local first = passes[1]
+    if #passes > 1 then
+        local from = starts[#starts]
+        local d = geo.dist(from, starts[1])
+        local n = math.max(1, math.ceil(d / O.STEP))
+        for k = 1, n do
+            local wp = bld:point(from.x + (starts[1].x - from.x) * k / n, from.z + (starts[1].z - from.z) * k / n, "turn", { maneuver = "coin-eventail" })
+            wp.reverse = false
+        end
+    end
+    local lowerAt = math.max(2, #first - math.ceil(O.CORNER_FAN_LOWER_BACK / O.CORNER_FAN_STEP))
+    for k = 2, #first do
+        local q = first[k]
+        local wp = bld:point(q.x, q.z, k >= lowerAt and "headland" or "turn", k >= lowerAt and ring or { maneuver = "coin-eventail" })
+        wp.reverse = false
+        if k == lowerAt then
+            wp.lower = true
+        end
+    end
+    o.corner = true
+    local st = bld.stats
+    st.count = st.count + 1
+    st.reverse = st.reverse + 1
+    plog("coin (%.1f, %.1f) du 1er tour : coin en éventail, %d passe(s) de %.0f m, rayon %.1f m, recul jusqu'à %.1f m du coin",
+        p.x, p.z, #passes, Lp, R, geo.dist(p, lastA))
+    return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (26/11, Lexion champ 80, réglage « coins droit ») COIN DROIT de la récolte, 1er tour, machine qui peut reculer,
+-- coin de 60 à 120° :
+--   1. passe 1 : elle arrive coupe baissée tout droit jusqu'au bord, lève, recule sur sa trace ;
+--   2. passe 2 (et une de plus par tour de fourrière au-delà de 2) : coupe baissée, glissement en S d'une largeur
+--      vers l'intérieur puis tout droit, à côté de la passe 1, elle aussi jusqu'au bord ; levée ; recul sur sa trace ;
+--   3. en avant, coupe levée, sur la trace de la passe 1, virage au rayon de braquage dans le carré dégagé jusqu'à la
+--      ligne du côté suivant ; coupe baissée, le tour continue.
+-- Un point (coupe, bouts de la coupe) hors du champ ou sur un obstacle fixe, côté suivant trop court : false (le
+-- coin en éventail est essayé, puis le coin habituel).
+-- ------------------------------------------------------------------------------------------------------------
+O.CORNER_SQUARE_STEP = 1.0   -- m entre deux points
+O.CORNER_SQUARE_BACK = 2     -- m de recul en plus du glissement en S
+function O.cornerSquare(bld, p, h0, h1, nextP, o)
+    local geo = G()
+    local job, v = bld.job, bld.vehicle
+    if not job.harvest or job.chopper or job.cornerStyle ~= "droit" or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil
+        or v.canReverse == false then
+        return false
+    end
+    local w, R = bld.width or 0, math.max(bld.radius or 0, 3)
+    if w < 1 or job.boundary == nil or nextP == nil then
+        return false
+    end
+    local turn = geo.wrap(h1 - h0)
+    local phi = math.abs(turn)
+    if phi < math.rad(O.CORNER_FAN_MIN_DEG) or phi > math.rad(O.CORNER_FAN_MAX_DEG) then
+        return false
+    end
+    local sg = turn > 0 and 1 or -1
+    local d0 = { x = math.cos(h0), z = math.sin(h0) }
+    local d1 = { x = math.cos(h1), z = math.sin(h1) }
+    local n0 = { x = -sg * d0.z, z = sg * d0.x } -- vers l'intérieur du champ, d'équerre au côté qui arrive
+    local sinPhi = math.sin(phi)
+    local t = R * math.tan(phi / 2)
+    local room = o.fanAhead or geo.dist(p, nextP)
+    if room < t + 2 then
+        plog("coin (%.1f, %.1f) : coin droit impossible, côté suivant trop court (%.1f m)", p.x, p.z, room)
+        return false
+    end
+    local poly = job.boundary
+    local hw = math.max(0.1, w / 2 - O.CORNER_FAN_EDGE)
+    local check = FPManeuverCheck
+    local octx = { obstacleAt = job.obstacleAt, obstacleCache = job.obstacleCache }
+    local fieldIdx = (check ~= nil and job.obstacleAt ~= nil) and check.index(poly) or nil
+    local why = nil
+    local function ok(x, z, h)
+        local lx, lz = -math.sin(h) * hw, math.cos(h) * hw
+        for _, q in ipairs({ { x, z }, { x + lx, z + lz }, { x - lx, z - lz }, { x + lx / 2, z + lz / 2 }, { x - lx / 2, z - lz / 2 } }) do
+            if not geo.inside(poly, q[1], q[2]) then
+                why = string.format("hors du champ en (%.1f, %.1f)", q[1], q[2])
+                return false
+            end
+            if fieldIdx ~= nil then
+                local what = check.obstacle(octx, fieldIdx, q[1], q[2])
+                if what ~= nil then
+                    why = "obstacle (" .. what .. ")"
+                    return false
+                end
+            end
+        end
+        return true
+    end
+    local function fail(what)
+        plog("coin (%.1f, %.1f) : coin droit impossible, %s %s", p.x, p.z, what, tostring(why))
+        return false
+    end
+    -- avance au plus loin vers le bord depuis le point q, cap h0 : dernière position où toute la coupe est dans le champ
+    local eMax = (w / 2) / sinPhi + w * math.abs(math.cos(phi)) / sinPhi + 2
+    local function reach(q)
+        local best = nil
+        local u = 0
+        while u <= eMax do
+            if ok(q.x + d0.x * u, q.z + d0.z * u, h0) then
+                best = u
+            elseif best ~= nil then
+                break
+            end
+            u = u + 0.5
+        end
+        return best
+    end
+    -- passe 1 : tout droit jusqu'au bord
+    local e1 = reach(p)
+    if e1 == nil then
+        return fail("passe 1")
+    end
+    local c1 = { x = p.x + d0.x * e1, z = p.z + d0.z * e1 }
+    -- passes à côté : décalées de j largeurs vers l'intérieur, glissement en S depuis le point de recul
+    local nSide = math.max(1, #(v.rings or {}) - 1)
+    local sides = {}
+    local back = 0
+    for j = 1, nSide do
+        local c = j * w
+        local T = math.max(O.FAN_T_MIN, O.FAN_T_K * math.sqrt(6 * c * math.max(R, 4)))
+        back = math.max(back, T + O.CORNER_SQUARE_BACK)
+    end
+    local S = { x = p.x - d0.x * back, z = p.z - d0.z * back }
+    if not ok(S.x, S.z, h0) then
+        return fail("recul")
+    end
+    for j = 1, nSide do
+        local c = j * w
+        local T = math.max(O.FAN_T_MIN, O.FAN_T_K * math.sqrt(6 * c * math.max(R, 4)))
+        local q = { x = p.x + n0.x * c, z = p.z + n0.z * c }
+        local e2 = reach(q)
+        if e2 == nil then
+            return fail(string.format("passe %d", j + 1))
+        end
+        local L = back + e2
+        local n = math.max(2, math.ceil(L / O.CORNER_SQUARE_STEP))
+        local pts = {}
+        for k = 0, n do
+            local u = L * k / n
+            local tt = math.max(0, math.min(1, u / T))
+            local s = c * tt * tt * (3 - 2 * tt)
+            pts[#pts + 1] = { x = S.x + d0.x * u + n0.x * s, z = S.z + d0.z * u + n0.z * s }
+        end
+        for k = 2, #pts do
+            local h = geo.heading(pts[k - 1], pts[k])
+            if not ok(pts[k].x, pts[k].z, h) then
+                return fail(string.format("passe %d", j + 1))
+            end
+        end
+        sides[#sides + 1] = pts
+    end
+    -- sortie : trace de la passe 1 jusqu'à A, arc jusqu'à la ligne du côté suivant
+    local A = { x = p.x - d0.x * t, z = p.z - d0.z * t }
+    local C = { x = A.x + n0.x * R, z = A.z + n0.z * R }
+    local a0 = math.atan2(A.z - C.z, A.x - C.x)
+    local arc = {}
+    local nArc = math.max(2, math.ceil(phi * R / O.CORNER_SQUARE_STEP))
+    for k = 1, nArc do
+        local th = phi * k / nArc
+        local a = a0 + sg * th
+        arc[#arc + 1] = { x = C.x + R * math.cos(a), z = C.z + R * math.sin(a), h = h0 + sg * th }
+        if not ok(arc[#arc].x, arc[#arc].z, arc[#arc].h) then
+            return fail("sortie")
+        end
+    end
+    -- trace
+    local ring = { ring = o.ring, island = o.island, corner = true }
+    local name = "coin-droit"
+    bld:lineTo(c1.x, c1.z, "headland", ring)
+    bld:last().raise = true
+    local function rev(x, z)
+        local wp = bld:point(x, z, "turn", { reverse = true, maneuver = name })
+        wp.reverse = true
+    end
+    local d = geo.dist(c1, S)
+    local n = math.max(1, math.ceil(d / O.STEP))
+    for k = 1, n do
+        rev(c1.x + (S.x - c1.x) * k / n, c1.z + (S.z - c1.z) * k / n)
+    end
+    for _, pts in ipairs(sides) do
+        bld.pass = bld.pass + 1
+        bld.pendingReverse = false
+        for k = 2, #pts do
+            local wp = bld:point(pts[k].x, pts[k].z, "headland", { ring = o.ring, maneuver = name })
+            wp.reverse = false
+            if k == 2 then
+                wp.lower = true -- baisse en marche avant, au premier point après le rebroussement
+            end
+        end
+        bld:last().raise = true
+        for k = #pts - 1, 1, -1 do
+            rev(pts[k].x, pts[k].z)
+        end
+    end
+    bld.pendingReverse = false
+    d = geo.dist(S, A)
+    n = math.max(1, math.ceil(d / O.STEP))
+    for k = 1, n do
+        local wp = bld:point(S.x + (A.x - S.x) * k / n, S.z + (A.z - S.z) * k / n, "turn", { maneuver = name })
+        wp.reverse = false
+    end
+    for k = 1, #arc - 1 do
+        local wp = bld:point(arc[k].x, arc[k].z, "turn", { maneuver = name })
+        wp.reverse = false
+    end
+    local last = bld:point(arc[#arc].x, arc[#arc].z, "headland", ring)
+    last.reverse = false
+    last.lower = true
+    o.corner = true
+    local st = bld.stats
+    st.count = st.count + 1
+    st.reverse = st.reverse + 1
+    plog("coin (%.1f, %.1f) du 1er tour : coin droit, passe 1 au bord, %d passe(s) à côté jusqu'au bord, recul de %.0f m, sortie au rayon %.1f m",
+        p.x, p.z, #sides, back + e1, R)
+    return true
+end
+
+-- coin vif p d'un tour (cap h0 en arrivant, h1 en repartant) : travail jusqu'au point de levée du candidat
+-- (startTool), manœuvre, reprise au point de baisse (endTool) ; coin arrondi du catalogue : l'outil reste baissé.
+-- Sans catalogue : côté qui arrive prolongé jusqu'au bord, reprise juste après la bande déjà faite, Dubins.
+function O.corner(bld, p, h0, h1, nextP, o)
+    local geo = G()
+    -- (21/11, 1.2.0.0) récolte, 1er tour : coin en éventail, sinon le coin habituel
+    if O.cornerSquare(bld, p, h0, h1, nextP, o) then
+        return -- (26/11) récolte, réglage « coins droit » : coin droit en deux passes jusqu'au bord
+    end
+    if O.cornerFan(bld, p, h0, h1, nextP, o) then
+        return
+    end
+    local cand, why, present, ctx = O.callCatalog(bld, p, h0, p, h1, true)
+    -- attelage déjà hors zone en arrivant au coin (outil traîné : le tracteur dépasse le bord) : en mode auto,
+    -- essai du coin arrondi ; sinon (ou s'il ne passe pas) passe raccourcie avant le coin, le manque est compté
+    if cand ~= nil and cand.rowConflict ~= nil then
+        local style = bld.job.cornerStyle
+        local done = false
+        if style == "auto" then
+            local c2, w2, _, ctx2 = O.callCatalog(bld, p, h0, p, h1, true, "arrondi")
+            if c2 ~= nil and c2.rowConflict == nil and c2.valid ~= false then
+                cand, why, ctx, done = c2, w2, ctx2, true
+            end
+        end
+        if not done then
+            local sLen = O.conflictLength(ctx)
+            local back = { x = p.x - sLen * math.cos(h0), z = p.z - sLen * math.sin(h0) }
+            local c3, w3, _, ctx3 = O.callCatalog(bld, back, h0, p, h1, true, style == "auto" and "droit" or style)
+            if c3 ~= nil then
+                cand, why, ctx = c3, w3, ctx3
+            end
+            bld.stats.shortened = bld.stats.shortened + 1
+        end
+        if cand.rowConflict ~= nil then
+            warnManeuver(bld, string.format("coin de fourrière (%.0f, %.0f) : attelage hors zone même raccourci (%s)", p.x, p.z,
+                tostring(cand.rowConflict)))
+        end
+    end
+    -- (17/11) auto : coin vif sans manœuvre valide (coin carré qui sort du champ ou passe sur la culture) : coin
+    -- arrondi du catalogue s'il passe, l'outil reste au travail
+    if cand ~= nil and cand.valid == false and bld.job.cornerStyle == "auto" then
+        local c2, w2, p2, ctx2 = O.callCatalog(bld, p, h0, p, h1, true, "arrondi")
+        if c2 ~= nil and c2.valid ~= false and c2.rowConflict == nil then
+            cand, why, present, ctx = c2, w2, p2, ctx2
+        end
+    end
+    -- (18/11) manœuvre qui s'éloigne du coin (coin carré invalide de 160 m, Champ 52) : arrondi s'il reste près ;
+    -- sinon une manœuvre invalide est remplacée par le demi-tour Dubins local (levée -> baisse), une valide (contrôlée
+    -- par le catalogue : champ, bordure permise) est gardée et tracée
+    if cand ~= nil and ctx ~= nil then
+        local lim = O.CORNER_REACH * ((bld.width or 0) + (bld.radius or 0))
+        local far = O.reach(bld, ctx, cand, p)
+        if far > lim then
+            local kind = cand.kind
+            local c2, w2, p2, ctx2 = nil, nil, nil, nil
+            if bld.job.cornerStyle == "auto" then
+                c2, w2, p2, ctx2 = O.callCatalog(bld, p, h0, p, h1, true, "arrondi")
+            end
+            local kept = false
+            if c2 ~= nil and c2.valid ~= false and c2.rowConflict == nil and O.reach(bld, ctx2, c2, p) <= lim then
+                cand, why, present, ctx = c2, w2, p2, ctx2
+            elseif cand.valid ~= false then
+                kept = true -- manœuvre contrôlée par le catalogue (champ, bordure permise) : gardée, tracée
+            else
+                cand = nil
+            end
+            plog("coin (%.1f, %.1f) : manœuvre %s trop loin, s'éloigne à %.0f m du coin (limite %.1f m) : %s", p.x, p.z,
+                tostring(kind), far, lim, kept and "gardée (valide)" or (cand ~= nil and tostring(cand.kind) or "demi-tour local"))
+        end
+    end
+    local where = string.format("(%.0f, %.0f)", p.x, p.z)
+    local ring = { ring = o.ring, island = o.island }
+    local hasReverse = false
+    local startTool, endTool
+    if cand ~= nil and cand.startTool ~= nil and cand.endTool ~= nil then
+        startTool, endTool = cand.startTool, cand.endTool
+    else
+        local phi = math.abs(geo.wrap(h1 - h0))
+        local w = bld.width or 0
+        local e = math.min(w, (w / 2) / math.max(math.sin(math.min(phi, math.pi / 2)), 0.5))
+        local eB = math.min(e, 0.9 * geo.dist(p, nextP))
+        startTool = { x = p.x + e * math.cos(h0), z = p.z + e * math.sin(h0) }
+        endTool = { x = p.x + eB * math.cos(h1), z = p.z + eB * math.sin(h1) }
+    end
+    o.corner = true
+    -- passe raccourcie : points déjà posés au-delà du point de levée retirés (même passe seulement)
+    local wps = bld.wps
+    local cx, cz = math.cos(h0), math.sin(h0)
+    while #wps > 1 and wps[#wps].row == bld.pass and not wps[#wps].lower
+        and (wps[#wps].x - startTool.x) * cx + (wps[#wps].z - startTool.z) * cz > 0.05 do
+        wps[#wps] = nil
+    end
+    bld:lineTo(startTool.x, startTool.z, "headland", o)
+    if cand ~= nil and cand.working then
+        -- coin arrondi : l'outil reste au travail sur l'arc
+        local extra = { maneuver = cand.kind, ring = o.ring, island = o.island }
+        if cand.valid == false then
+            extra.invalid = true
+        end
+        hasReverse = emit(bld, O.candidatePoints(bld, ctx, cand), startTool, endTool, "headland", extra)
+        bld:lineTo(endTool.x, endTool.z, "headland", ring)
+    else
+        bld:last().raise = true
+        if cand == nil then
+            dubinsTurn(bld, startTool, h0, endTool, h1, present)
+        else
+            local extra = { maneuver = cand.kind }
+            if cand.valid == false then
+                extra.invalid = true
+            end
+            hasReverse = emit(bld, O.candidatePoints(bld, ctx, cand), startTool, endTool, "turn", extra)
+        end
+        bld:point(endTool.x, endTool.z, "headland", { ring = o.ring, island = o.island, lower = true })
+    end
+    account(bld, cand, why, present, where, "coin de fourrière", hasReverse)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils : blocs
+-- ------------------------------------------------------------------------------------------------------------
+
+-- parcours d'un bloc pour une entrée (1..4) : liste de { a, b } en coordonnées monde
+function O.traverse(frame, block, entry)
+    if frame.pipeSide ~= nil and FPPlanHarvest ~= nil then return FPPlanHarvest.traverse(frame, block, entry) end -- (récolte) goulotte vers le récolté, voir FieldPlanHarvest.lua
+    local R = FPPlanRows
+    local rows = block.rows
+    local n = #rows
+    local list = {}
+    local fromLast = entry > 2
+    local lowFirst = entry % 2 == 1
+    for i = 1, n do
+        local r = fromLast and rows[n + 1 - i] or rows[i]
+        local low = lowFirst
+        if i % 2 == 0 then
+            low = not low
+        end
+        local ua, ub = r.u1, r.u2
+        if not low then
+            ua, ub = r.u2, r.u1
+        end
+        local ax, az = R.toXZ(frame, ua, r.v)
+        local bx, bz = R.toXZ(frame, ub, r.v)
+        list[i] = { a = { x = ax, z = az }, b = { x = bx, z = bz } }
+    end
+    return list
+end
+
+-- coût d'une liaison : par la fourrière intérieure (bouts droits pour la rejoindre et la quitter) ;
+-- ringOnly (fourrières déjà récoltées) : les bouts droits traversent la culture, ils coûtent LEG_WEIGHT fois plus ;
+-- sinon : la plus courte entre la ligne droite et le chemin par la fourrière
+O.LEG_WEIGHT = 6
+
+function O.linkCoster(ring, ringOnly)
+    local geo = G()
+    if ring == nil then
+        return function(a, b)
+            return geo.dist(a, b)
+        end
+    end
+    local n = #ring
+    local cum = geo.cumul(ring)
+    local total = cum[n + 1]
+    local cache = {}
+    local function proj(p)
+        local c = cache[p]
+        if c == nil then
+            local i, t, _, d = geo.project(ring, p.x, p.z)
+            c = { s = cum[i] + t * (cum[i + 1] - cum[i]), d = d }
+            cache[p] = c
+        end
+        return c
+    end
+    return function(a, b)
+        local pa, pb = proj(a), proj(b)
+        local arc = math.abs(pa.s - pb.s)
+        arc = math.min(arc, total - arc)
+        if ringOnly then
+            return arc + O.LEG_WEIGHT * (pa.d + pb.d)
+        end
+        return math.min(geo.dist(a, b), arc + pa.d + pb.d)
+    end
+end
+
+-- ordre exact des blocs : renvoie { {block, entry} ... }
+-- finishWeight / startWeight (facultatifs, 1 par défaut) : poids des distances fin -> finish et start -> début
+function O.orderBlocks(frame, blocks, start, finish, tick, ring, ringOnly, windrowSide, finishWeight, startWeight)
+    local nB = #blocks
+    if nB == 0 then
+        return {}
+    end
+    local ent, ext = {}, {}
+    for b = 1, nB do
+        ent[b], ext[b] = {}, {}
+        local any = false
+        for e = 1, 4 do
+            local t = O.traverse(frame, blocks[b], e)
+            -- andaineur latéral : seulement les coins qui posent l'andain du côté des lignes suivantes (FieldPlanGrass.lua)
+            if windrowSide == nil or FPPlanGrass == nil or FPPlanGrass.entryAllowed(t, windrowSide) then
+                ent[b][e] = t[1].a
+                ext[b][e] = t[#t].b
+                any = true
+            end
+        end
+        if not any then
+            for e = 1, 4 do
+                local t = O.traverse(frame, blocks[b], e)
+                ent[b][e], ext[b][e] = t[1].a, t[#t].b
+            end
+        end
+    end
+    local dist = O.linkCoster(ring, ringOnly)
+    if nB > O.EXACT_MAX_BLOCKS then
+        local done, order = {}, {}
+        local pos = start
+        for _ = 1, nB do
+            local bb, be, bd = nil, nil, math.huge
+            for b = 1, nB do
+                if not done[b] then
+                    for e = 1, 4 do
+                        local d = ent[b][e] ~= nil and dist(pos, ent[b][e]) or math.huge
+                        if d < bd then
+                            bb, be, bd = b, e, d
+                        end
+                    end
+                end
+            end
+            done[bb] = true
+            order[#order + 1] = { block = blocks[bb], entry = be }
+            pos = ext[bb][be]
+        end
+        return order
+    end
+    -- programmation dynamique : état = (sous-ensemble, dernier bloc, entrée)
+    local function key(mask, b, e)
+        return mask * 64 + (b - 1) * 4 + e
+    end
+    local cost, prev = {}, {}
+    for b = 1, nB do
+        for e = 1, 4 do
+            if ent[b][e] ~= nil then
+                local k = key(bit32.lshift(1, b - 1), b, e)
+                cost[k] = (startWeight or 1) * dist(start, ent[b][e])
+            end
+        end
+    end
+    local full = bit32.lshift(1, nB) - 1
+    for mask = 1, full do
+        for b = 1, nB do
+            if bit32.band(mask, bit32.lshift(1, b - 1)) ~= 0 then
+                for e = 1, 4 do
+                    local c = cost[key(mask, b, e)]
+                    if c ~= nil then
+                        local p = ext[b][e]
+                        for b2 = 1, nB do
+                            local bit = bit32.lshift(1, b2 - 1)
+                            if bit32.band(mask, bit) == 0 then
+                                local m2 = bit32.bor(mask, bit)
+                                for e2 = 1, 4 do
+                                    local k2 = key(m2, b2, e2)
+                                    local c2 = ent[b2][e2] ~= nil and c + dist(p, ent[b2][e2]) or nil
+                                    if c2 ~= nil and (cost[k2] == nil or c2 < cost[k2] - 1e-9) then
+                                        cost[k2] = c2
+                                        prev[k2] = key(mask, b, e)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if tick then
+            tick(nB * 4)
+        end
+    end
+    local bestK, bestC = nil, math.huge
+    for b = 1, nB do
+        for e = 1, 4 do
+            local k = key(full, b, e)
+            local c = cost[k]
+            if c ~= nil then
+                c = c + (finish and (finishWeight or 1) * dist(ext[b][e], finish) or 0)
+                if c < bestC - 1e-9 then
+                    bestK, bestC = k, c
+                end
+            end
+        end
+    end
+    local order = {}
+    local k = bestK
+    while k ~= nil do
+        local rest = k % 64
+        local b = math.floor(rest / 4) + 1
+        local e = rest % 4
+        if e == 0 then
+            e = 4
+            b = b - 1
+        end
+        table.insert(order, 1, { block = blocks[b], entry = e })
+        k = prev[k]
+    end
+    return order
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Fonctions principales : morceaux du parcours
+-- ------------------------------------------------------------------------------------------------------------
+
+-- liaison outil levé, par la fourrière intérieure si elle existe
+-- distance de (x, z) au contour dans la direction (dx, dz) (math.huge si rien)
+local function rayDist(poly, x, z, dx, dz)
+    local best = math.huge
+    local n = #poly
+    for i = 1, n do
+        local a, b = poly[i], poly[i % n + 1]
+        local ex, ez = b.x - a.x, b.z - a.z
+        local den = dx * ez - dz * ex
+        if math.abs(den) > 1e-12 then
+            local qx, qz = a.x - x, a.z - z
+            local t = (qx * ez - qz * ex) / den
+            local u = (qx * dz - qz * dx) / den
+            if t >= 0 and t < best and u >= 0 and u <= 1 then
+                best = t
+            end
+        end
+    end
+    return best
+end
+
+-- le tracteur peut-il être en (x, z) : dans le champ (0,5 m de tolérance), ou dans la bordure permise
+function O.tractorAllowed(bld, x, z)
+    local poly = bld.job.boundary
+    if G().inside(poly, x, z) then
+        return true
+    end
+    local d = G().distToPoly(poly, x, z, true)
+    if d <= 0.5 then
+        return true
+    end
+    local out = bld.job.outside
+    return out ~= nil and d <= O.OUTSIDE_BAND and out(x, z) == true
+end
+
+-- fin de passe suivie d'une liaison : le tracteur, devant l'outil, doit pouvoir tourner (rayon) sans sortir du champ
+-- (ni de la bordure permise) ; sinon la passe est raccourcie d'autant, le manque est compté
+function O.roomBeforeLink(bld)
+    local last = bld:last()
+    local i0 = bld.rowStartIndex
+    if last == nil or last.kind ~= "row" or not last.raise or i0 == nil or bld.wps[i0] == nil or (bld.reachAhead or 0) <= 0
+        or bld.job.boundary == nil then
+        return
+    end
+    local a = bld.wps[i0]
+    local L = G().dist(a, last)
+    if L < 1e-6 then
+        return
+    end
+    local dx, dz = (last.x - a.x) / L, (last.z - a.z) / L
+    local avail = rayDist(bld.job.boundary, last.x, last.z, dx, dz)
+    if bld.job.outside ~= nil then
+        avail = avail + O.OUTSIDE_BAND
+    end
+    local need = bld.reachAhead + bld.radius + O.CONFLICT_MARGIN
+    if avail < need and O.shortenEnd(bld, need - avail) ~= nil then
+        bld.stats.shortened = bld.stats.shortened + 1
+    end
+end
+
+function O.link(bld, target, viaRing, kind, opts)
+    O.roomBeforeLink(bld)
+    local last = bld:last()
+    kind = kind or "link"
+    if last == nil then
+        bld:point(target.x, target.z, kind, opts)
+        return
+    end
+    if G().dist(last, target) < 0.3 then
+        return
+    end
+    if viaRing ~= nil and G().dist(last, target) > 1 then
+        local arc = G().shortArc(viaRing, last, target)
+        local direct = G().dist(last, target)
+        local viaLen = G().dist(last, arc[1]) + G().length(arc, false) + G().dist(arc[#arc], target)
+        if bld.ringOnly or viaLen < direct * 3 + 20 then
+            -- on rejoint la fourrière en biais, un peu en avant : pas d'arrivée perpendiculaire vers le bord, où
+            -- le tracteur (devant un outil traîné) sortirait du champ
+            -- distance contrôlée devant l'outil : tracteur + place pour tourner
+            local lead = (bld.reachAhead or 0) > 0 and (bld.reachAhead + bld.radius) or 0
+            if lead > 0 and #arc >= 2 and bld.job.boundary ~= nil then
+                -- premier point du tour (tous les mètres) où le tracteur, au bout de la ligne droite qui y mène,
+                -- reste dans le champ (ou dans la bordure permise)
+                local pick, seg, pt = nil, nil, nil
+                -- sommets suivants du tour : le tracteur, au bout de chaque morceau, doit lui aussi rester permis
+                local na = #arc
+                local suffixOk = {}
+                suffixOk[na + 1] = true
+                for j = na, 2, -1 do
+                    local p0, p1 = arc[j - 1], arc[j]
+                    local d = G().dist(p0, p1)
+                    local ok = d < 1e-3 or O.tractorAllowed(bld, p1.x + (p1.x - p0.x) / d * lead, p1.z + (p1.z - p0.z) / d * lead)
+                    suffixOk[j] = ok and suffixOk[j + 1]
+                end
+                for k = 1, #arc - 1 do
+                    local p0, p1 = arc[k], arc[k + 1]
+                    local L = G().dist(p0, p1)
+                    local n = math.max(1, math.ceil(L))
+                    for j = 0, n do
+                        local t = j / n
+                        local q = { x = p0.x + t * (p1.x - p0.x), z = p0.z + t * (p1.z - p0.z) }
+                        local d = G().dist(last, q)
+                        if d > 1e-3 then
+                            local fx = q.x + (q.x - last.x) / d * lead
+                            local fz = q.z + (q.z - last.z) / d * lead
+                            if suffixOk[k + 1] and O.tractorAllowed(bld, fx, fz) then
+                                pick, seg, pt = true, k, q
+                                break
+                            end
+                        end
+                    end
+                    if pick then
+                        break
+                    end
+                end
+                if pick then
+                    local trimmed = { pt }
+                    for j = seg + 1, #arc do
+                        trimmed[#trimmed + 1] = arc[j]
+                    end
+                    arc = trimmed
+                end
+            end
+            bld:polyline(arc, kind, opts)
+        end
+    end
+    bld:lineTo(target.x, target.z, kind, opts)
+end
+
+-- (18/11) place d'un coin vif pts[i] (coins « auto », FieldPlanAutoCorner.lua) : back = ligne droite déjà faite
+-- depuis le dernier point posé (fin du coin précédent ou début du tour), ahead = côté suivant, nextTurn = angle du
+-- coin vif qui le termine (nil si le côté finit sans coin à manœuvrer)
+function O.cornerRoom(bld, pts, i, n)
+    local geo = G()
+    local p, prev, nxt = pts[i], pts[i - 1], pts[i + 1]
+    local last = bld:last() or prev
+    local h0 = geo.heading(prev, p)
+    local back = math.max(0, (p.x - last.x) * math.cos(h0) + (p.z - last.z) * math.sin(h0))
+    local nextTurn = nil
+    if nxt.corner and i + 1 < n and pts[i + 2] ~= nil then
+        nextTurn = math.abs(geo.wrap(geo.heading(nxt, pts[i + 2]) - geo.heading(p, nxt)))
+    end
+    return { back = back, ahead = geo.dist(p, nxt), nextTurn = nextTurn }
+end
+
+-- (18/11) distance au coin p du point de la manœuvre le plus loin (outil et tracteur)
+function O.reach(bld, ctx, cand, p)
+    local far = 0
+    if cand.segs == nil and cand.waypoints == nil then
+        return 0
+    end
+    for _, q in ipairs(O.candidatePoints(bld, ctx, cand)) do
+        far = math.max(far, math.sqrt((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2))
+        if q.tx ~= nil then
+            far = math.max(far, math.sqrt((q.tx - p.x) ^ 2 + (q.tz - p.z) ^ 2))
+        end
+    end
+    return far
+end
+
+-- (18/11) virage net au sommet i du tour, caps pris à dist m avant et après (le long du tour) : une marche du
+-- contour (deux sommets vifs proches de sens contraires) ne compte que pour son virage réel
+function O.netTurn(pts, i, dist)
+    local geo = G()
+    local n = #pts
+    local function walk(k, step)
+        local acc = 0
+        local j = k
+        while acc < dist do
+            local nj = j + step
+            if nj < 1 or nj > n then
+                break
+            end
+            acc = acc + geo.dist(pts[j], pts[nj])
+            j = nj
+        end
+        return pts[j]
+    end
+    local a, b = walk(i, -1), walk(i, 1)
+    local p = pts[i]
+    if geo.dist(a, p) < 1e-3 or geo.dist(p, b) < 1e-3 then
+        return math.huge
+    end
+    return math.abs(geo.wrap(geo.heading(p, b) - geo.heading(a, p)))
+end
+
+-- (22/11, 1.2.0.8) longueur droite du côté qui part du coin pts[i] : le long du tour jusqu'au coin vif suivant (ou la
+-- fin du tour), en s'arrêtant où le tour tourne de plus de SIDE_AHEAD_DEG par rapport au départ du côté. Le 1er tour
+-- est redécoupé tous les 2 m par FieldPlanTreeShift : pts[i + 1] n'est plus le coin suivant (1.2.0.1 mesurait 2 m
+-- jusqu'à lui et refusait tous les coins en éventail, « côté suivant trop court (2.1 m) », champ 56)
+O.SIDE_AHEAD_DEG = 12
+function O.sideAhead(pts, i, n)
+    local geo = G()
+    local p = pts[i]
+    if pts[i + 1] == nil then
+        return 0
+    end
+    local h1 = geo.heading(p, pts[i + 1])
+    local ahead = 0
+    for k = i, n - 1 do
+        local q = pts[k + 1]
+        if k > i and math.abs(geo.wrap(geo.heading(pts[k], q) - h1)) > math.rad(O.SIDE_AHEAD_DEG) then
+            break
+        end
+        ahead = ahead + geo.dist(pts[k], q)
+        if q.corner then
+            break
+        end
+    end
+    return ahead
+end
+
+-- un tour de fourrière (ou d'îlot) en entier depuis le point le plus proche de start ;
+-- down = l'outil est déjà baissé (enchaînement de tours, entrée outil baissé)
+-- (22/11, Big X champ 27) ensileuse, début du 1er tour : départ à moins de START_CORNER_SNAP m d'un coin =
+-- départ PILE au coin (le tour commence sur le côté suivant et finit au coin) : plus de manœuvre de coin (« spaghetti »)
+-- dès le départ
+O.START_CORNER_SNAP = 10
+function O.startCornerSnap(bld, path, start, ringIndex, island, down)
+    local job = bld ~= nil and bld.job or nil
+    -- (22/11, 1.2.1.5) pas de test de down : au départ normal la machine entre outil baissé depuis l'entrée (down = true),
+    -- la règle ne jouait jamais ; tour 1 seulement (ringIndex) suffit
+    if job == nil or job.chopper ~= true or island ~= nil or ringIndex ~= 1 or type(path) ~= "table" or start == nil then
+        return start
+    end
+    local geo = G()
+    local best, bd = nil, O.START_CORNER_SNAP
+    for _, p in ipairs(path) do
+        if p.corner then
+            local d = geo.dist(p, start)
+            if d < bd then
+                best, bd = p, d
+            end
+        end
+    end
+    if best == nil then
+        return start
+    end
+    plog("ensileuse : départ du tour 1 à %.1f m du coin (%.1f, %.1f) : départ au coin, pas de manœuvre de coin au départ", bd, best.x, best.z)
+    return { x = best.x, z = best.z, snapped = true }
+end
+
+-- (22/11) ensileuse, départ au coin : la bande de l'entrée restait debout. Recul tout droit dans l'axe du
+-- 1er tour jusqu'au début de la culture (bord du champ), au plus START_BACK_MAX m (en général 1 à 2 m), coupe levée ;
+-- coupe baissée là, puis en avant : la coupe part du début du maïs. Obstacles pendant le recul : capteurs habituels.
+O.START_BACK_MAX = 6
+O.START_BACK_STEP = 0.5
+function O.startBackUp(bld, pts)
+    local job = bld ~= nil and bld.job or nil
+    if job == nil or job.boundary == nil or pts == nil or #pts < 2 then
+        return false
+    end
+    local geo = G()
+    local a, b = pts[1], pts[2]
+    local l = geo.dist(a, b)
+    if l < 0.01 then
+        return false
+    end
+    local hx, hz = (b.x - a.x) / l, (b.z - a.z) / l
+    local d = 0
+    local t = O.START_BACK_STEP
+    while t <= O.START_BACK_MAX + 1e-6 and geo.inside(job.boundary, a.x - hx * t, a.z - hz * t) do
+        d = t
+        t = t + O.START_BACK_STEP
+    end
+    if d < O.START_BACK_STEP then
+        plog("ensileuse : départ au coin, culture déjà au bord derrière (recul 0 m)")
+        return false
+    end
+    local last = bld:last()
+    if last ~= nil then
+        last.raise = true
+        last.lower = false
+    end
+    bld:point(a.x, a.z, "headland", { ring = 1, raise = true })
+    bld.pendingReverse = true
+    bld:point(a.x - hx * d, a.z - hz * d, "headland", { ring = 1, lower = true }) -- recul, coupe baissée au bout
+    bld.pendingReverse = false
+    plog("ensileuse : départ au coin, recul de %.1f m dans l'axe du 1er tour jusqu'au début de la culture, puis coupe baissée", d)
+    return true
+end
+
+-- (24/11, broyeur traîné champ 27) départ du 1er tour : jamais un angle de départ impossible depuis l'entrée. Le
+-- tour commence au premier point (dans le sens du tour, au plus START_ALIGN_MAX m plus loin) :
+-- - dont les START_ALIGN_AHEAD premiers mètres sont dans la continuité de l'arrivée au champ (chaque morceau à
+--   START_ALIGN_DEG° au plus ; 1.2.8.6 : un premier morceau de 2 m suivi d'un coin ne compte plus comme « dans l'axe ») ;
+-- - avec derrière lui, tout droit, la place de s'aligner (outil traîné : TRAILED_MIN_K x (h + L) + 2 m, sinon
+--   START_ALIGN_ROOM m) sur le champ ou sa bordure permise, sans obstacle fixe (arbre, haie, poteau) ;
+-- le tour étant une boucle, le bout sauté est fait à la fin du tour (rien n'est laissé). Aucun point ne va : départ
+-- habituel (au plus près de l'entrée). Pas pour l'ensileuse (départ au coin, startCornerSnap), ni avec
+-- « Commencer ici » (choix du joueur), ni pour les îlots.
+O.START_ALIGN_MAX = 60
+O.START_ALIGN_DEG = 45
+O.START_ALIGN_ROOM = 6
+O.START_ALIGN_K = 2.5
+O.START_ALIGN_OBST = 2.5     -- m autour de l'axe (même sonde que la ligne d'approche de la tâche)
+O.START_ALIGN_AHEAD = 12     -- m de tour devant le départ qui doivent être dans l'axe
+function O.startAligned(bld, path, start, ringIndex, island)
+    local job = bld ~= nil and bld.job or nil
+    if job == nil or job.chopper == true or job.startPoint ~= nil or island ~= nil or ringIndex ~= 1 or start == nil
+        or start.snapped or type(path) ~= "table" or #path < 3 or job.boundary == nil then
+        return start
+    end
+    local last = bld:last()
+    -- (1.2.8.6) fourrières d'abord : le parcours commence par un point de fourrière à l'entrée (outil baissé), pas
+    -- par une liaison ; seul compte que rien n'ait encore été travaillé
+    if last ~= nil and last.kind ~= "link" and #bld.wps > 1 then
+        return start -- le 1er tour n'est pas le début du travail
+    end
+    local geo = G()
+    local v = bld.vehicle or {}
+    local need = O.START_ALIGN_ROOM
+    if type(v.hitch) == "table" and v.hitch.kind ~= "porte" then
+        need = math.max(need, O.START_ALIGN_K * ((v.hitch.h or 0) + (v.hitch.L or 0)) + 2)
+    end
+    local arr = job.arrival
+    local cosMax = math.cos(math.rad(O.START_ALIGN_DEG))
+    local function allowed(x, z)
+        if not geo.inside(job.boundary, x, z) and not (job.outside ~= nil and job.outside(x, z) == true) then
+            return false
+        end
+        if job.obstacleAt ~= nil then
+            local ok, what = pcall(job.obstacleAt, x, z, O.START_ALIGN_OBST)
+            if ok and what ~= nil then
+                return false
+            end
+        end
+        return true
+    end
+    local pts = geo.loopFrom(path, start.x, start.z)
+    local n = #pts
+    local walked = 0
+    local why1 = nil
+    for k = 1, n - 1 do
+        local a, b = pts[k], pts[k + 1]
+        local l = geo.dist(a, b)
+        if k > 1 then
+            walked = walked + geo.dist(pts[k - 1], a)
+        end
+        if walked > O.START_ALIGN_MAX then
+            break
+        end
+        if l > 0.2 then
+            local hx, hz = (b.x - a.x) / l, (b.z - a.z) / l
+            -- les START_ALIGN_AHEAD m devant : chaque morceau dans l'axe de l'arrivée (sans arrivée : du premier morceau)
+            local rx, rz = hx, hz
+            if arr ~= nil then
+                rx, rz = arr.x, arr.z
+            end
+            local okAngle = true
+            local ahead, m = 0, k
+            while m < n and ahead < O.START_ALIGN_AHEAD do
+                local p1, p2 = pts[m], pts[m + 1]
+                local lm = geo.dist(p1, p2)
+                if lm > 0.05 and ((p2.x - p1.x) * rx + (p2.z - p1.z) * rz) / lm < cosMax then
+                    okAngle = false
+                    break
+                end
+                ahead = ahead + lm
+                m = m + 1
+            end
+            local okRoom = okAngle
+            if okRoom then
+                local t = 1
+                while t <= need + 1e-6 do
+                    if not allowed(a.x - hx * t, a.z - hz * t) then
+                        okRoom = false
+                        break
+                    end
+                    t = t + 1
+                end
+            end
+            if okAngle and okRoom then
+                if k > 1 then
+                    plog("départ du 1er tour décalé de %.0f m (point %d du tour) : %s au point le plus proche de l'entrée ; bout sauté fait à la fin du tour",
+                        walked, k, why1 or "pas de départ possible")
+                    return { x = a.x, z = a.z, aligned = true }
+                end
+                return start
+            end
+            if k == 1 then
+                why1 = not okAngle and string.format("angle de départ impossible depuis l'arrivée (plus de %d°)", O.START_ALIGN_DEG)
+                    or string.format("pas %.0f m tout droit derrière pour s'aligner (bord, arbre)", need)
+            end
+        end
+    end
+    plog("départ du 1er tour : aucun point dans les %d m ne permet un départ aligné (%s) : départ habituel", O.START_ALIGN_MAX, why1 or "aucun morceau dans l'axe de l'arrivée")
+    return start
+end
+
+function O.ring(bld, path, start, ringIndex, island, down)
+    local geo = G()
+    start = O.startCornerSnap(bld, path, start, ringIndex, island, down)
+    start = O.startAligned(bld, path, start, ringIndex, island)
+    local pts = geo.loopFrom(path, start.x, start.z)
+    if start.snapped and O.startBackUp(bld, pts) then
+        down = true -- coupe déjà baissée au point de recul
+    end
+    bld.pass = bld.pass + 1
+    local n = #pts
+    for i, p in ipairs(pts) do
+        local o = { ring = ringIndex, island = island, corner = p.corner }
+        if i == 1 and not down then
+            o.lower = true
+        end
+        local corner = p.corner and i > 1 and i < n
+        if corner then
+            local net = O.netTurn(pts, i, math.max(bld.width or 0, 5))
+            if net < math.rad(O.FLAT_CORNER_DEG) then
+                corner = false
+                o.corner = nil
+                plog("coin (%.1f, %.1f) du tour %s : virage net %.0f° sous %d°, pas de manœuvre", p.x, p.z,
+                    tostring(ringIndex or island), math.deg(net), O.FLAT_CORNER_DEG)
+            end
+        end
+        local last = bld:last()
+        local back = false
+        if not corner and i > 1 and last ~= nil and not o.lower then
+            -- (18/11) garde-fou : jamais un morceau de fourrière à contresens de son tour (point déjà dépassé)
+            local h = geo.heading(pts[i - 1], p)
+            local along = (p.x - last.x) * math.cos(h) + (p.z - last.z) * math.sin(h)
+            if along < -O.BACKTRACK_TOL then
+                back = true
+                plog("fourrière %s : point (%.1f, %.1f) à %.1f m en arrière du dernier point posé (contresens), retiré",
+                    tostring(ringIndex or island), p.x, p.z, -along)
+            end
+        end
+        if corner then
+            bld.cornerRoom = O.cornerRoom(bld, pts, i, n) -- (18/11) place du coin auto, voir FieldPlanAutoCorner.lua
+            o.fanAhead = O.sideAhead(pts, i, n) -- (22/11, 1.2.0.8) place du coin en éventail sur le côté suivant
+            O.corner(bld, p, geo.heading(pts[i - 1], p), geo.heading(p, pts[i + 1]), pts[i + 1], o)
+            bld.cornerRoom = nil
+        elseif not back then
+            bld:lineTo(p.x, p.z, "headland", o, O.HEADLAND_STEP)
+        end
+    end
+end
+
+-- avance de la diagonale qui mène au tour ring (outil baissé)
+function O.ringAdvance(bld, ring, advance)
+    local adv = advance
+    if ring.index == 1 and (bld.reachAhead or 0) > 0 then
+        -- vers le tour extérieur : diagonale assez longue pour que le tracteur, devant l'outil, reste dans
+        -- le champ (écart latéral au plus demi-largeur - 0,5 m au-delà du tour)
+        local margin = math.max(0.5, bld.width / 2 - 0.5)
+        local D = bld.reachAhead
+        if D > margin then
+            adv = math.max(adv, bld.width * math.sqrt((D / margin) ^ 2 - 1))
+        end
+    end
+    return adv
+end
+
+-- (22/11, 1.2.1.9, Lexion champ 56, coin de la maison : rangs 10, 11, 12 dans 3 blocs, liaisons par la fourrière
+-- avec des cassures à 90°, « elle tourne dans tous les sens en bout de ligne ») passage d'un bloc au suivant quand
+-- le rang suivant commence près de la fin du rang fait :
+--   - dans son prolongement (même cap, même ligne, devant) : tout droit, outil levé, si le tracteur reste permis ;
+--   - sinon, à moins de BLOCK_TURN_K x largeur + 2 x rayon : manœuvre de bout de rang du catalogue (rayon de la
+--     machine et de son outil), si elle est valide et sans conflit ;
+-- sinon nil : liaison habituelle par la fourrière.
+O.BLOCK_STRAIGHT_DEG = 10   -- ° d'écart de cap au plus pour « dans le prolongement »
+O.BLOCK_STRAIGHT_SIDE = 1.0 -- m d'écart de côté au plus
+O.BLOCK_STRAIGHT_MAX = 40   -- m de trou au plus
+O.BLOCK_TURN_K = 3
+
+function O.blockJoin(bld, t)
+    local last = bld:last()
+    local i0 = bld.rowStartIndex
+    if last == nil or last.kind ~= "row" or not last.raise or i0 == nil or bld.wps[i0] == nil then
+        return nil
+    end
+    local a = bld.wps[i0]
+    local geo = G()
+    if geo.dist(a, last) < 1 or geo.dist(t.a, t.b) < 1 then
+        return nil
+    end
+    local h0 = geo.heading(a, last)
+    local h1 = geo.heading(t.a, t.b)
+    local gap = geo.dist(last, t.a)
+    if gap < 0.3 then
+        return nil
+    end
+    local dx, dz = math.cos(h0), math.sin(h0)
+    local along = (t.a.x - last.x) * dx + (t.a.z - last.z) * dz
+    local side = math.abs(-(t.a.x - last.x) * dz + (t.a.z - last.z) * dx)
+    if math.abs(geo.wrap(h1 - h0)) <= math.rad(O.BLOCK_STRAIGHT_DEG) and side <= O.BLOCK_STRAIGHT_SIDE and along > 0
+        and along <= O.BLOCK_STRAIGHT_MAX then
+        local n = math.max(1, math.ceil(gap))
+        local okLine = true
+        for k = 0, n do
+            local q = k / n
+            if not O.tractorAllowed(bld, last.x + q * (t.a.x - last.x), last.z + q * (t.a.z - last.z)) then
+                okLine = false
+                break
+            end
+        end
+        if okLine then
+            plog("passage de bloc (%.1f, %.1f) : rang suivant dans le prolongement (%.0f m) : tout droit, outil levé", last.x, last.z, gap)
+            bld:lineTo(t.a.x, t.a.z, "link", nil)
+            return { start = t.a, early = false }
+        end
+    end
+    local w, R = bld.width or 0, bld.radius or 0
+    if gap > O.BLOCK_TURN_K * w + 2 * R then
+        return nil
+    end
+    local cand = O.callCatalog(bld, last, h0, t.a, h1, false)
+    if cand == nil or cand.valid == false or cand.rowConflict ~= nil then
+        plog("passage de bloc (%.1f, %.1f) : pas de manœuvre valide vers le rang suivant (%.0f m) : liaison par la fourrière", last.x, last.z, gap)
+        return nil
+    end
+    plog("passage de bloc (%.1f, %.1f) : rang suivant à %.0f m : manœuvre de bout de rang %s", last.x, last.z, gap, tostring(cand.kind))
+    local start, early = O.maneuver(bld, last, h0, t.a, h1, t.b)
+    return { start = start, early = early }
+end
+
+-- suite de tours enchaînés outil baissé (diagonale vers le tour suivant, un peu en avant), levée à la fin
+function O.ringSeries(bld, rings, from, advance, down)
+    local cur = from
+    for i, ring in ipairs(rings) do
+        local start = cur
+        if i > 1 then
+            start = G().ahead(ring.path, cur.x, cur.z, O.ringAdvance(bld, ring, advance))
+        end
+        bld.ringBounds = ring.bounds
+        O.ring(bld, ring.path, start, ring.index, nil, down or i > 1)
+        bld.ringBounds = nil
+        cur = bld:last()
+    end
+    local last = bld:last()
+    if last ~= nil and #rings > 0 then
+        last.raise = true
+    end
+end
+
+-- passes d'un ensemble de blocs dans l'ordre donné ;
+-- islands (récolte) : chaque tour d'îlot est fait au bout du premier rang qui arrive sur lui (on y arrive en récoltant)
+function O.rows(bld, frame, order, radius, viaRing, islands, width)
+    local rowNo = 0
+    local pending = islands or {}
+    local done = {}
+    local afterIsland = false
+    for bi, item in ipairs(order) do
+        local list = O.traverse(frame, item.block, item.entry)
+        for i, t in ipairs(list) do
+            local start, lowered = t.a, false
+            local blockTurn = nil
+            if i == 1 and not afterIsland then
+                blockTurn = O.blockJoin(bld, t)
+            end
+            if blockTurn ~= nil then
+                start, lowered = blockTurn.start, blockTurn.early
+            elseif i == 1 or afterIsland then
+                O.link(bld, t.a, (i == 1) and viaRing or nil, "link")
+                afterIsland = false
+            else
+                -- manœuvre de bout de rang : de la fin de la passe précédente au début de celle-ci
+                local prev = list[i - 1]
+                local h0 = G().heading(prev.a, prev.b)
+                local h1 = G().heading(t.a, t.b)
+                local early
+                start, early = O.maneuver(bld, bld:last(), h0, t.a, h1, t.b)
+                lowered = early
+            end
+            bld.pass = bld.pass + 1
+            rowNo = rowNo + 1
+            bld:point(start.x, start.z, "row", { lower = not lowered, block = bi })
+            bld.rowStartIndex = #bld.wps
+            bld:lineTo(t.b.x, t.b.z, "row", { block = bi })
+            bld:last().raise = true
+            for k, isl in ipairs(pending) do
+                if not done[k] then
+                    local _, _, q, d = G().project(isl.path, t.b.x, t.b.z)
+                    if d <= width + 1 then
+                        done[k] = true
+                        O.link(bld, q, nil, "link")
+                        O.ring(bld, isl.path, q, 0, isl.index, false)
+                        bld:last().raise = true
+                        afterIsland = true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    -- îlot qu'aucun rang n'a touché : fait à la fin
+    local rest = {}
+    for k, isl in ipairs(pending) do
+        if not done[k] then
+            rest[#rest + 1] = isl
+        end
+    end
+    return rowNo, rest
+end
+
+-- carré d'entrée : passes perpendiculaires au bord, la plus proche de l'entrée d'abord
+function O.entrySquare(bld, boundary, entry, width, radius)
+    local geo = G()
+    local i = geo.project(boundary, entry.x, entry.z)
+    local a, b = boundary[i], boundary[i % #boundary + 1]
+    local h = geo.heading(a, b)
+    local tx, tz = math.cos(h), math.sin(h)
+    local nx, nz = -tz, tx
+    -- normale vers l'intérieur
+    if not geo.inside(boundary, entry.x + nx * 2, entry.z + nz * 2) then
+        nx, nz = -nx, -nz
+    end
+    local half = O.SQUARE_SIZE / 2
+    local offs = FPPlanRows.positions(-half, half, width)
+    table.sort(offs, function(p, q)
+        if math.abs(p) ~= math.abs(q) then
+            return math.abs(p) < math.abs(q)
+        end
+        return p < q
+    end)
+    local prev = nil
+    local inward = true
+    for _, c in ipairs(offs) do
+        local px, pz = entry.x + c * tx, entry.z + c * tz
+        -- la passe va du bord jusqu'à 20 m, coupée au contour du champ
+        local d0, d1 = 0, O.SQUARE_SIZE
+        while d0 < d1 and not geo.inside(boundary, px + nx * d0, pz + nz * d0) do
+            d0 = d0 + 0.5
+        end
+        if d1 - d0 >= width then
+            local s = { x = px + nx * (d0 + 0.5), z = pz + nz * (d0 + 0.5) }
+            local e = { x = px + nx * d1, z = pz + nz * d1 }
+            if not inward then
+                s, e = e, s
+            end
+            if prev ~= nil then
+                local pts = geo.dubins(prev.b, geo.heading(prev.a, prev.b), s, geo.heading(s, e), radius, O.CURVE_STEP)
+                for k = 1, #pts - 1 do
+                    bld:point(pts[k].x, pts[k].z, "turn", nil)
+                end
+            end
+            bld.pass = bld.pass + 1
+            if prev == nil then
+                -- on entre outil baissé depuis l'entrée
+                bld:point(entry.x, entry.z, "entry", { lower = true })
+                bld:lineTo(s.x, s.z, "entry", nil)
+            else
+                bld:point(s.x, s.z, "entry", { lower = true })
+            end
+            bld:lineTo(e.x, e.z, "entry", nil)
+            bld:last().raise = true
+            prev = { a = s, b = e }
+            inward = not inward
+        end
+    end
+end
+
+-- (21/11, 1.1.9.5, Lexion champ 56) carré d'entrée de la RÉCOLTE en éventail, au lieu des
+-- passes aller-retour reliées par des demi-tours dans la culture (« spaghetti ») :
+-- - toutes les passes partent du point d'entrée (au bord, dans le champ) ; passe i : coupe baissée, glissement en S
+--   doux jusqu'à son décalage le long du bord (une largeur de coupe de plus à chaque passe, la plus proche de l'entrée
+--   d'abord), puis tout droit vers l'intérieur jusqu'à FAN_LENGTH m au moins ; coupe levée ; RECUL sur sa trace jusqu'au
+--   point d'entrée ; passe suivante ; la dernière passe n'a pas de recul (le plan continue depuis son bout) ;
+-- - au moins FAN_WIDTH m dégagés en largeur (passes = largeur / largeur de coupe, arrondi au-dessus, au moins 2) ;
+-- - une passe qui sortirait du champ est retirée ; moins de 2 passes possibles : ancien carré d'entrée (false).
+O.FAN_LENGTH = 20      -- m de passe droite vers l'intérieur, au moins
+O.FAN_WIDTH = 15       -- m dégagés en largeur, au moins
+O.FAN_STEP = 1.0       -- m entre deux points d'une passe
+O.FAN_T_MIN = 8        -- m : glissement en S au moins
+O.FAN_FIRST_MORE = 4   -- m en plus pour la passe 1
+O.FAN_NEXT_LESS = 8    -- m en moins pour les passes suivantes
+O.FAN_BACK_MAX = 10    -- m de recul hors du champ par l'entrée, au plus
+O.FAN_T_K = 1.15       -- marge sur la longueur du S tenue par le rayon de braquage
+
+function O.entryFan(bld, boundary, entry, width, radius, ringPath)
+    local geo = G()
+    if boundary == nil or entry == nil or (width or 0) < 1 then
+        return false
+    end
+    local i = geo.project(boundary, entry.x, entry.z)
+    local a, b = boundary[i], boundary[i % #boundary + 1]
+    local h = geo.heading(a, b)
+    local tx, tz = math.cos(h), math.sin(h)
+    local nx, nz = -tz, tx
+    if not geo.inside(boundary, entry.x + nx * 2, entry.z + nz * 2) then
+        nx, nz = -nx, -nz
+    end
+    -- point de départ : premier point dans le champ en entrant
+    local d0 = 0
+    while d0 < 10 and not geo.inside(boundary, entry.x + nx * d0, entry.z + nz * d0) do
+        d0 = d0 + 0.5
+    end
+    local P0 = { x = entry.x + nx * (d0 + 0.5), z = entry.z + nz * (d0 + 0.5) }
+    local n = math.max(2, math.ceil(O.FAN_WIDTH / width - 1e-6))
+    -- décalages le long du bord : 0, puis une largeur de plus à chaque passe, du côté où le champ continue
+    local function sideRoom(sg)
+        local k = 0
+        for j = 1, n - 1 do
+            local c = sg * j * width
+            if geo.inside(boundary, P0.x + tx * c + nx * O.FAN_LENGTH, P0.z + tz * c + nz * O.FAN_LENGTH) then
+                k = k + 1
+            end
+        end
+        return k
+    end
+    local sg = sideRoom(1) >= sideRoom(-1) and 1 or -1
+    -- départ du 1er tour depuis l'entrée (O.entryStart) : passes du côté où part le tour, à place égale
+    local q0, q1 = nil, nil
+    if ringPath ~= nil and #ringPath >= 3 then
+        q0 = select(3, geo.project(ringPath, P0.x, P0.z))
+        q1 = geo.ahead(ringPath, P0.x, P0.z, 2)
+        local along = (q1.x - q0.x) * tx + (q1.z - q0.z) * tz
+        local pref = along >= 0 and 1 or -1
+        if sideRoom(pref) >= sideRoom(-pref) then
+            sg = pref
+        end
+    end
+    local passes = {}
+    for j = 0, n - 1 do
+        local c = sg * j * width
+        local T = c == 0 and 0 or math.max(O.FAN_T_MIN, O.FAN_T_K * math.sqrt(6 * math.abs(c) * math.max(radius or 5, 4)))
+        -- passe 1 (tout droit) un peu plus longue, passes suivantes un peu plus courtes (essai en jeu du 26/11)
+        local L = math.max(O.FAN_LENGTH, T + width) + (j == 0 and O.FAN_FIRST_MORE or -O.FAN_NEXT_LESS)
+        L = math.max(L, T + 2)
+        local pts = {}
+        local ok = true
+        local m = math.ceil(L / O.FAN_STEP)
+        for k = 0, m do
+            local u = L * k / m
+            local t = T > 0 and math.max(0, math.min(1, u / T)) or 1
+            local v = c * t * t * (3 - 2 * t)
+            local x, z = P0.x + nx * u + tx * v, P0.z + nz * u + tz * v
+            if not geo.inside(boundary, x, z) then
+                ok = false
+                break
+            end
+            pts[#pts + 1] = { x = x, z = z }
+        end
+        if ok then
+            passes[#passes + 1] = pts
+        end
+    end
+    if #passes < 2 then
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("carre d'entree en eventail impossible (%d passe(s) dans le champ) : carre d'entree habituel", #passes)
+        end
+        return false
+    end
+    -- distance de la coupe devant la machine (repères de l'outil) + retrait du point d'entrée dans le champ
+    local backOut = 0
+    local bv = bld.vehicle or {}
+    if type(bv.frontMarker) == "number" and type(bv.backMarker) == "number" and (bv.frontMarker + bv.backMarker) / 2 > 0.5 then
+        backOut = math.min(O.FAN_BACK_MAX, math.ceil((bv.frontMarker + bv.backMarker) / 2 + d0 + 0.5))
+    end
+    for j, pts in ipairs(passes) do
+        bld.pass = bld.pass + 1
+        bld.pendingReverse = false
+        -- passe 1 : baisse au point d'entrée ; suivantes : le recul finit au point d'entrée (rebroussement, gardé en
+        -- recul), la baisse est posée au point suivant, en marche avant (jamais de baisse pendant un recul)
+        local k0 = j == 1 and 1 or 2
+        for k = k0, #pts do
+            local wp = bld:point(pts[k].x, pts[k].z, "entry", nil)
+            wp.reverse = false
+            if k == k0 then
+                wp.lower = true
+            end
+        end
+        bld:last().raise = true
+        if j < #passes or q0 ~= nil then
+            -- recul sur sa trace jusqu'au point d'entrée, coupe levée
+            for k = #pts - 1, 1, -1 do
+                local wp = bld:point(pts[k].x, pts[k].z, "turn", { reverse = true })
+                wp.reverse = true
+            end
+            -- le recul continue hors du champ par l'entrée, jusqu'à ce que la coupe (portée devant) soit revenue au
+            -- bord : la passe suivante coupe depuis le bord. Arrêt avant un obstacle connu.
+            for u = 1, backOut do
+                local x, z = P0.x - nx * u, P0.z - nz * u
+                local job = bld.job
+                if job ~= nil and job.obstacleAt ~= nil then
+                    local okCall, what = pcall(job.obstacleAt, x, z, 2)
+                    if okCall and what ~= nil then
+                        break
+                    end
+                end
+                local wp = bld:point(x, z, "turn", { reverse = true, entryBack = true })
+                wp.reverse = true
+                wp.entryBack = true
+            end
+        end
+    end
+    bld.pendingReverse = false
+    if FPManeuver ~= nil and FPManeuver.log ~= nil then
+        FPManeuver.log("carre d'entree en eventail : %d passes de %.1f m depuis (%.1f, %.1f), avance puis recul", #passes, width, P0.x, P0.z)
+    end
+    if q0 ~= nil then
+        return true, P0, math.atan2(nz, nx)
+    end
+    return true
+end
+
+-- (26/11, Lexion champ 80 : éventail d'entrée, liaison, coin voisin en éventail, tout dans les mêmes 40 m) récolte
+-- hors ensileuse : après le carré d'entrée en éventail (dernière passe reculée aussi jusqu'à l'entrée), le 1er tour
+-- part de l'entrée : courbe coupe baissée du point d'entrée jusqu'au tour, dans le sens du tour ; le tour commence
+-- au bout de la courbe, le bout sauté (et le coin voisin de l'entrée) est fait à la fin du tour.
+-- Renvoie le point de départ du tour, ou nil (courbe hors du champ : rien n'est posé).
+O.ENTRY_START_MIN = 6   -- m d'avance sur le tour au moins
+O.ENTRY_START_MAX = 30  -- m d'avance au plus
+O.ENTRY_START_K = 1.6   -- longueur de courbe au plus = K x distance droite + 2 m (pas de boucle)
+function O.entryStart(bld, boundary, ringPath, P0, h0, radius, ringIndex)
+    local geo = G()
+    local adv = O.ENTRY_START_MIN
+    while adv <= O.ENTRY_START_MAX do
+        local q = geo.ahead(ringPath, P0.x, P0.z, adv)
+        local q2 = geo.ahead(ringPath, P0.x, P0.z, adv + 1)
+        local pts = geo.dubins(P0, h0, q, geo.heading(q, q2), radius, O.FAN_STEP)
+        local ok = pts ~= nil and #pts >= 2
+        local len, prev = 0, P0
+        if ok then
+            for _, p in ipairs(pts) do
+                len = len + geo.dist(prev, p)
+                prev = p
+                if not geo.inside(boundary, p.x, p.z) then
+                    ok = false
+                    break
+                end
+            end
+        end
+        if ok and len <= O.ENTRY_START_K * geo.dist(P0, q) + 2 then
+            bld.pass = bld.pass + 1
+            bld.pendingReverse = false
+            for k, p in ipairs(pts) do
+                local wp = bld:point(p.x, p.z, "headland", { ring = ringIndex })
+                wp.reverse = false
+                if k == 1 then
+                    wp.lower = true
+                    wp.entryStart = true
+                end
+            end
+            bld.pass = bld.pass - 1
+            if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                FPManeuver.log("depart du 1er tour depuis l'entree : courbe de %.0f m coupe baissee jusqu'au tour en (%.1f, %.1f)", len, q.x, q.z)
+            end
+            return q
+        end
+        adv = adv + 2
+    end
+    if FPManeuver ~= nil and FPManeuver.log ~= nil then
+        FPManeuver.log("depart du 1er tour depuis l'entree impossible (courbe hors du champ) : liaison habituelle")
+    end
+    return nil
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Assemblage du parcours d'un véhicule
+-- ------------------------------------------------------------------------------------------------------------
+
+-- job = données du plan ; v = { id, width, rings, islands, blocks, square }
+function O.assemble(job, v, tick)
+    local geo = G()
+    local bld = O.newBuilder()
+    bld.tick = tick
+    bld.job = job
+    bld.vehicle = v
+    bld.width = v.width
+    bld.radius = job.radius
+    -- distance outil -> avant du tracteur (attelage droit) : repères de l'outil, sinon attelage, + 3,5 m de tracteur
+    local fm, bm = v.frontMarker, v.backMarker
+    local behind = 2
+    if type(fm) == "number" and type(bm) == "number" and fm > bm + 0.1 then
+        behind = -(fm + bm) / 2
+    elseif type(v.hitch) == "table" and v.hitch.kind ~= "porte" then
+        behind = (v.hitch.h or 0) + (v.hitch.L or 0)
+    end
+    bld.reachAhead = math.max(0, behind + 3.5)
+    bld.warnings = job.warnings
+    bld.stats = { count = 0, reverse = 0, invalid = 0, warned = 0, shortened = 0 }
+    -- récolte avec catalogue de manœuvres : zone déjà récoltée tenue à jour au fil du parcours
+    if job.headlandFirst and job.standingCrop ~= false and FPManeuver ~= nil and job.boundary ~= nil then
+        bld.free = O.newFree(job.boundary, tick)
+    end
+    -- fourrières déjà travaillées (récolte) : les liaisons passent toujours par elles, jamais dans la culture
+    bld.ringOnly = job.headlandFirst
+    local entry = job.entry
+    local innerPath = job.innerRingPath
+    local radius = job.radius
+    local advance = math.max(radius, 2 * v.width)
+    local frame = job.frame
+
+    -- le parcours part de l'entrée (liaison jusqu'au premier travail, sauf récolte qui y baisse l'outil)
+    if not v.square and not (job.headlandFirst and #v.rings > 0) and job.startPoint == nil then
+        bld:point(entry.x, entry.z, "link", nil)
+    end
+
+    local entryStartAt = nil
+    if v.square then
+        -- (21/11, 1.1.9.5) récolte avec recul possible : carré d'entrée en éventail, avance puis recul (pas de spaghetti)
+        local fromEntry = job.harvest and not job.chopper and job.headlandFirst and job.startPoint == nil
+            and #v.rings > 0 and v.rings[1].index == 1
+        local okFan, P0, h0 = false, nil, nil
+        if job.harvest and v.canReverse ~= false then
+            okFan, P0, h0 = O.entryFan(bld, job.boundary, entry, v.width, radius, fromEntry and v.rings[1].path or nil)
+        end
+        if not okFan then
+            O.entrySquare(bld, job.boundary, entry, v.width, radius)
+        elseif P0 ~= nil then
+            entryStartAt = O.entryStart(bld, job.boundary, v.rings[1].path, P0, h0, radius, v.rings[1].index) or false
+        end
+    end
+
+    local function doIslands(list)
+        for _, isl in ipairs(list) do
+            local from = bld:last() or entry
+            local _, _, q = geo.project(isl.path, from.x, from.z)
+            O.link(bld, q, innerPath, "link")
+            O.ring(bld, isl.path, q, 0, isl.index, false)
+            bld:last().raise = true
+        end
+    end
+
+    -- récolte : les tours d'îlots se font au fil des rangs ; sol : après le centre
+    local function doCenter(start, withIslands)
+        if bld.free ~= nil then
+            -- toutes les fourrières (de tous les véhicules) sont faites avant les rangs
+            for _, r in ipairs(job.allRings or {}) do
+                bld.free:stampLoop(r.path, r.width / 2)
+            end
+            -- (17/11) hors récolte : les coins arrondis de la fourrière extérieure laissent un peu de culture au ras
+            -- du bord ; on peut y manœuvrer (bande d'une demi-largeur le long du contour)
+            if not job.harvest and job.boundary ~= nil and #v.rings > 0 and v.rings[1].index == 1 then
+                bld.free:stampLoop(job.boundary, v.rings[1].width / 2)
+            end
+        end
+        -- job.finish : point où finir les lignes (reste d'un camarade : à côté de lui), sinon l'entrée
+        -- job.endPoint (« Finir ici ») : fin des lignes vers le point choisi (pesée fort quand rien ne vient après)
+        local endRows = job.finish or job.endPoint or entry
+        local weight = job.finish == nil and job.endPoint ~= nil and (job.headlandFirst or #v.rings == 0) and O.END_WEIGHT or nil
+        local sWeight = nil
+        if job.startPoint ~= nil and (not job.headlandFirst or #v.rings == 0) then
+            start, sWeight = job.startPoint, O.END_WEIGHT -- (17/11) « Commencer ici » : lignes commencées au point choisi
+        end
+        if weight == nil and job.headlandFirst and job.finish == nil and job.endPoint == nil and not job.finishAtEntry then
+            -- (17/11) fourrières d'abord, fin libre : les lignes partent au plus près de la fin des fourrières (pas de
+            -- grande liaison en travers du champ) ; la fin près de l'entrée ne sert plus qu'à départager
+            weight = O.FREE_END_WEIGHT
+        end
+        local isles = withIslands and v.islands or nil
+        if weight == O.FREE_END_WEIGHT and #v.blocks > 0 then
+            -- (17/11) deux ordres essayés : départ au plus près (court) et fin près de l'entrée (d'origine) ; le court est
+            -- gardé sauf s'il donne plus de manœuvres invalides
+            local before = bld:snapshot()
+            local orderA = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, weight, sWeight)
+            local _, restA = O.rows(bld, frame, orderA, radius, innerPath, isles, v.width)
+            local invA = bld.stats.invalid
+            local afterA = bld:restore(before)
+            local orderB = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, nil, sWeight)
+            local _, restB = O.rows(bld, frame, orderB, radius, innerPath, isles, v.width)
+            if invA <= bld.stats.invalid then
+                bld:restore(afterA)
+                return restA
+            end
+            return restB
+        end
+        local order = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, weight, sWeight)
+        local _, rest = O.rows(bld, frame, order, radius, innerPath, isles, v.width)
+        return rest
+    end
+
+    if job.headlandFirst then
+        local from = bld:last() or entry
+        if #v.rings > 0 then
+            local down = false
+            if bld:last() == nil and job.startPoint ~= nil and v.rings[1].index == 1 then
+                -- (17/11) « Commencer ici » : premier tour commencé à hauteur du point, sans trajet depuis l'entrée
+                from = select(3, geo.project(v.rings[1].path, job.startPoint.x, job.startPoint.z))
+            elseif bld:last() == nil and v.rings[1].index ~= 1 then
+                -- tour intérieur : on rejoint son tour outil levé, sans travailler les tours des autres
+                bld:point(entry.x, entry.z, "link", nil)
+                O.link(bld, select(3, geo.project(v.rings[1].path, entry.x, entry.z)), nil, "link")
+            elseif bld:last() == nil then
+                -- la machine entre outil baissé depuis l'entrée
+                bld.pass = bld.pass + 1
+                bld:point(entry.x, entry.z, "headland", { lower = true, ring = v.rings[1].index })
+                bld.pass = bld.pass - 1
+                down = true
+            elseif entryStartAt then
+                from = entryStartAt
+                down = true
+            else
+                O.link(bld, select(3, geo.project(v.rings[1].path, from.x, from.z)), nil, "link")
+            end
+            O.ringSeries(bld, v.rings, from, advance, down)
+        end
+        doIslands(doCenter(bld:last() or entry, true))
+    else
+        doCenter(bld:last() or entry, false)
+        doIslands(v.islands)
+        if #v.rings > 0 then
+            local inner = {}
+            for i = #v.rings, 1, -1 do
+                inner[#inner + 1] = v.rings[i]
+            end
+            local from = bld:last() or entry
+            -- le dernier tour (extérieur) doit finir près de l'entrée (ou du point « Finir ici ») : on commence
+            -- chaque tour à sa hauteur
+            local target = job.endPoint or entry
+            local _, _, q = geo.project(inner[1].path, target.x, target.z)
+            if job.endPoint == nil and geo.dist(from, entry) > 2 * geo.dist(from, q) then
+                -- un peu en avant sur le tour : arrivée en biais, le tracteur ne file pas vers le bord
+                q = geo.ahead(inner[1].path, from.x, from.z, bld.reachAhead or 0)
+            elseif #inner > 1 then
+                -- (18/11) départ reculé des diagonales qui suivent : le dernier tour finit à hauteur de l'entrée (ou
+                -- du point « Finir ici »), pas une diagonale plus loin
+                local back = 0
+                for i = 2, #inner do
+                    back = back + O.ringAdvance(bld, inner[i], advance)
+                end
+                q = geo.ahead(inner[1].path, q.x, q.z, -back)
+            end
+            O.link(bld, q, innerPath, "link")
+            O.ringSeries(bld, inner, q, advance)
+        end
+    end
+
+    if job.finishAtEntry and #bld.wps > 0 then
+        -- le dernier passage continue outil baissé jusqu'à l'entrée
+        local last = bld:last()
+        last.raise = false
+        local outerFinal = not job.headlandFirst and #v.rings > 0 and v.rings[1].index == 1
+        local via = innerPath
+        if outerFinal then
+            via = nil -- déjà sur la fourrière extérieure : tout droit jusqu'à l'entrée
+        end
+        -- (17/11) rouleau : sortie lisse jusqu'à l'entrée quand elle reste dans le champ (FieldPlanGrass.lua)
+        local smooth = job.headlandFirst and FPPlanGrass ~= nil and FPPlanGrass.exitPath(job.boundary, bld.wps, entry, radius) or nil
+        if smooth ~= nil then
+            for k = 2, #smooth do
+                bld:point(smooth[k].x, smooth[k].z, "exit", nil)
+            end
+        else
+            O.link(bld, entry, via, "exit", nil)
+        end
+        bld:last().raise = true
+    end
+    O.tractorPositions(bld.wps, v.offsetX or 0)
+    if tick then
+        tick(2 * #bld.wps)
+    end
+    local st = bld.stats
+    if st.warned > O.MAX_WARNINGS and job.warnings ~= nil then
+        job.warnings[#job.warnings + 1] = string.format("véhicule %s : %d autre(s) manœuvre(s) à vérifier", tostring(v.id),
+            st.warned - O.MAX_WARNINGS)
+    end
+    return bld.wps, { count = st.count, reverse = st.reverse, invalid = st.invalid, shortened = st.shortened }
+end
+
+-- position du tracteur pour chaque point (tx, tz) : outil décalé de offsetX vers la gauche du véhicule
+function O.tractorPositions(wps, offsetX)
+    local n = #wps
+    for i, w in ipairs(wps) do
+        if w.tractorSet then
+            -- point de manœuvre : tracteur donné par le catalogue (outil supposé centré)
+            w.tractorSet = nil
+        elseif offsetX == 0 or n < 2 then
+            w.tx, w.tz = w.x, w.z
+        else
+            local a, b
+            local nxt = wps[i + 1]
+            if nxt ~= nil and (nxt.reverse == true) == (w.reverse == true) or i == 1 then
+                a, b = w, nxt
+            else
+                a, b = wps[i - 1], w
+            end
+            local dx, dz = b.x - a.x, b.z - a.z
+            local L = math.sqrt(dx * dx + dz * dz)
+            if L < 1e-6 then
+                w.tx, w.tz = w.x, w.z
+            else
+                dx, dz = dx / L, dz / L
+                if b.reverse == true then
+                    dx, dz = -dx, -dz -- en recul le véhicule regarde à l'opposé du déplacement
+                end
+                -- gauche du véhicule (x vers l'est, z vers le sud) : (dz, -dx)
+                w.tx, w.tz = w.x - offsetX * dz, w.z + offsetX * dx
+            end
+        end
+    end
+end
+
+return O

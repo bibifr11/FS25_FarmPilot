@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!--
+  FarmPilot : fenêtre « Charger et livrer » autonome (roue dentée de la ligne Remorque, mode Chargement et livraison),
+  comme la maquette validée le 23/11 : titre avec la remorque, tableau des tâches (#, Produit, Charger à, Livrer à,
+  Seuil, Prio., ✓), lignes Attente / Remorque / Vérifier les niveaux, niveaux suivis avec barres de couleur, boutons
+  Ajouter, Changer, Supprimer, Valider, Retour dans le cadre.
+  Tout (fond compris) est dessiné par le code dans la case contentArea (scripts/Gui/DeliverJobsGUI.lua), comme le
+  plan du champ : le cadre prend la hauteur de son contenu, centré dans la case.
+-->
+<GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
+    <GuiElement profile="newLayer"/>
+    <Bitmap profile="dialogFullscreenBg" />
+    <GuiElement profile="fs25_dialogBg" size="1240px 1000px">
+        <GuiElement profile="fp_deliverArea" position="30px 0px" id="contentArea"/>
+    </GuiElement>
+</GUI>

@@ -1,7 +1,7 @@
 -- ============================================================================================================
 -- FarmPilot : PathFinderModuleGrid.lua
 -- Complément de PathFinderModule : la grille de recherche (A*) et la courbe directe.
--- - Pas de trajet : nouvel essai avec des cases plus petites, 9 m -> 6 m -> 4,5 m -> 2 m (les virages du trajet
+-- - Pas de trajet : nouvel essai avec des cases plus petites, 9 m -> 6 m -> 4,5 m -> 2 m -> 1 m -> 0,5 m (22/11) (les virages du trajet
 --   final gardent le vrai rayon, voir PathFinderModuleCorners.lua).
 -- - Recherche bloquée vers la moissonneuse : plus de pas n'y changerait rien.
 -- - (17/11, Lexion vers sa remorque à coupe, champ 5 : 4 grilles de plus en plus fines, 30 s à 10 FPS chacune, cible
@@ -26,10 +26,17 @@
 -- smaller grid cells when no path is found: 9 m -> 6 m -> 4.5 m -> 2 m (turns of the final path keep the real radius)
 PathFinderModule.GRID_SCALES = {1, 2 / 3, 1 / 2}
 PathFinderModule.GRID_FINEST_SIZE = 2
-PathFinderModule.GRID_STEPS = #PathFinderModule.GRID_SCALES + 1
+-- (22/11, champ 27) après 2 m : 1 m puis 0,5 m (entrée de champ en biais, coin de culture au nez)
+PathFinderModule.GRID_FINE_SIZES = {2, 1, 0.5, 0.5}
+-- (22/11 17h16) le dernier pas refait la grille 0,5 m avec l'emprise réduite (largeur du tracteur, marge 0,2 m)
+PathFinderModule.GRID_STEPS = #PathFinderModule.GRID_SCALES + #PathFinderModule.GRID_FINE_SIZES
 
 function PathFinderModule:getGridScale(step)
-    return PathFinderModule.GRID_SCALES[step] or math.min(1, PathFinderModule.GRID_FINEST_SIZE / self.realTurnRadius)
+    if PathFinderModule.GRID_SCALES[step] ~= nil then
+        return PathFinderModule.GRID_SCALES[step]
+    end
+    local size = PathFinderModule.GRID_FINE_SIZES[step - #PathFinderModule.GRID_SCALES] or PathFinderModule.GRID_FINEST_SIZE
+    return math.min(1, size / self.realTurnRadius)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -42,6 +49,14 @@ function PathFinderModule:shrinkGrid()
     local scale = self:getGridScale(self.gridScaleStep)
     self.minTurnRadius = self.realTurnRadius * scale
     print(string.format("[AD-Fin] %s: pas de chemin avec des cases de %.1f m, essai avec %.1f m (%s)", self:getLogName(), oldSize, self.minTurnRadius, self:getDiagText()))
+    if self.gridScaleStep == PathFinderModule.GRID_STEPS and not self.slimTrain then
+        local oldHalf = self.trainHalfWidth or 0
+        self.slimTrain = true
+        self.trainHalfWidth = self:getSlimTrainWidth() / 2 + PathFinderModule.SLIM_MARGIN
+        self:updateCropHalfWidth()
+        print(string.format("[AD-Fin] %s: dernier essai, emprise reduite %.2f m -> %.2f m (largeur du tracteur, marge %.1f m)",
+            self:getLogName(), oldHalf * 2, self.trainHalfWidth * 2, PathFinderModule.SLIM_MARGIN))
+    end
 
     local angleRad = AutoDrive.normalizeAngle(math.atan2(self.targetVector.z, self.targetVector.x))
     self.vectorX = {x =   math.cos(angleRad) * self.minTurnRadius, z = math.sin(angleRad) * self.minTurnRadius}
@@ -142,6 +157,15 @@ function PathFinderModule:checkDirectCurve(path)
         return ADDubins.EDUBNOPATH
     end
     if not self:isChopperWork() then
+        -- (26/11) moissonneuse vers sa barre : pas de boucle non plus, la grille cherche un trajet plus court
+        if self.fpNoLoop then
+            local a, b = path[1], path[#path]
+            local distance = MathUtil.vector2Length(b.x - a.x, b.z - a.z)
+            if #path > math.max(PathFinderModule.DIRECT_CURVE_MAX_FACTOR * distance, PathFinderModule.DIRECT_CURVE_MIN_LENGTH) then
+                print(string.format("[AD-Fin] %s: courbe directe refusee : %d m pour une cible a %.0f m (boucle)", self:getLogName(), #path, distance))
+                return ADDubins.EDUBNOPATH
+            end
+        end
         return ADDubins.EDUBOK
     end
     local a, b = path[1], path[#path]
@@ -194,6 +218,7 @@ function PathFinderModule:isTargetWalledIn()
     if goalRefused or (seen > 0 and refused == seen) then
         print(string.format("[AD-Fin] %s: cible %.0f,%.0f emmuree (case de la cible refusee %s, %d/%d case(s) vues autour refusees : obstacle, pente ou hors zone), pas de grille plus fine : abandon tout de suite",
             self:getLogName(), self.target ~= nil and self.target.x or 0, self.target ~= nil and self.target.z or 0, tostring(goalRefused), refused, seen))
+        self.goalWalledFor = self.target -- (22/11) la sortie de champ ne force pas la bande vers une cible emmurée
         return true
     end
     return false

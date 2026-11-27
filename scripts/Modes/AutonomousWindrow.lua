@@ -14,7 +14,8 @@
 --   sinon presse repliée pour la route, puis la suite d'un champ fini (champ suivant, sinon garage : finishField) ;
 --   « refill » (plus de ficelle / filet) : presse repliée, trajet de recharge existant (ADBalerManager.preparePlan
 --   « back », AutonomousMode:startRefill), retour au champ, puis nouvelle recherche et NOUVELLE tâche (afterRefill) ;
---   « blocked » (rien de faisable) ou autre : presse arrêtée, message, arrêt et attente ;
+--   « blocked » (andains inatteignables, essais épuisés, 19/11) : champ laissé, la suite d'un champ fini (finishField) ;
+--   autre : presse arrêtée, message, arrêt et attente ;
 --   « detached » (presse dételée) : message, arrêt et attente.
 -- - (15/11) Avant la route (champ fini, recharge) : balle finie encore dans la presse = tracteur arrêté le temps que
 --   la presse la pose (ADWindrowEmptyTask, ADBalerControl.emptyStep, 30 s au plus), sinon le jeu refuse le repli et
@@ -324,6 +325,12 @@ function ADWindrowMode.afterBale(mode, task)
         log("%s : presse dételée : arrêt et attente", nameOf(vehicle))
         message(vehicle, "ERROR", "AD_autonomous_windrowDetached")
         ADWindrowMode.stopAndWait(mode)
+    elseif result == "blocked" then
+        -- (19/11) andains inatteignables, essais épuisés (recul, petits andains, autres bouts) : pas d'attente sans fin,
+        -- le champ est laissé et la suite d'un champ fini (champ suivant, sinon garage)
+        log("%s : champ %s : andains inatteignables, essais épuisés : champ laissé, champ suivant", nameOf(vehicle), ctx.fieldText)
+        message(vehicle, "INFO", "AD_autonomous_windrowSkip", ctx.fieldText)
+        ADWindrowMode.finishField(mode)
     else
         log("%s : pressage arrêté (%s) : arrêt et attente", nameOf(vehicle), tostring(result))
         message(vehicle, "ERROR", "AD_autonomous_windrowBlocked", ctx.fieldText)

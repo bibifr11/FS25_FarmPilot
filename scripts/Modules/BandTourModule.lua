@@ -23,13 +23,22 @@ ADBandTour.SAMPLE = 0.5 -- m between map samples of the disc
 ADBandTour.CELL = 1 -- m, closed set
 ADBandTour.BUDGET = 4 -- ms per frame
 ADBandTour.MAX_EXPANSIONS = 150000
-ADBandTour.MAX_TIME = 10000 -- ms from the start, the train waits meanwhile
+-- (23/11, champ 27) 10 s -> 30 s : la culture écrasée par les roues ne compte plus comme culture, le sol libre est
+-- bien plus grand (9105 points au lieu de 1285 sur la carte de l'essai) et le tour complet de 250 à 300 m demande
+-- 21 000 à 29 000 poses, jamais atteintes en jeu jusqu'ici (18 au plus) ; à 4 ms par image, 10 s pouvaient ne pas suffire
+ADBandTour.MAX_TIME = 30000 -- ms from the start, the train waits meanwhile
 ADBandTour.MAX_COST = 3000 -- m
 ADBandTour.GOAL_DISTANCE = 3 -- m around the target
 ADBandTour.GOAL_HEADING = math.rad(25) -- around the harvester direction
 ADBandTour.START_FREE = 3 -- m from the start not checked (the train stands there)
+-- (22/11 17h44, champ 27) départ à l'entrée, sur le chemin ou l'herbe : à moins de START_GRASS m
+-- du départ, le centre peut être hors du champ (toujours sans culture ; obstacles contrôlés à la fin par isStretchClear)
+ADBandTour.START_GRASS = 5
 ADBandTour.TURN_COST = 1.1 -- an arc costs a little more than a straight step
 ADBandTour.NO_BAND_PENALTY = 30 -- m added to the estimate where the strips do not reach
+-- (22/11 17h25) pas de tour complet : on roule le morceau construit et valable (arcs au rayon,
+-- sans culture) jusqu'à la pose la plus proche de la cible, s'il rapproche d'au moins PARTIAL_MIN_GAIN m
+ADBandTour.PARTIAL_MIN_GAIN = 10
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Outils
@@ -129,8 +138,13 @@ function ADBandTour.start(x, z, heading, tx, tz, th, radius, halfWidth, flood)
     local dh = 2 * math.pi / ADBandTour.HEADINGS
     tour.arcLength = radius * dh
     local h0 = math.floor(heading / dh + 0.5) % ADBandTour.HEADINGS
+    -- (22/11 18h10, champ 27) les 16 caps sont calés sur le cap réel du tracteur au départ : sans ce
+    -- décalage, le cap arrondi (jusqu'à 11°) faisait dériver la ligne droite de 2 m en 10 m vers le maïs
+    tour.headingOffset = heading - h0 * dh
     local node = {x = x, z = z, h = h0, g = 0, parent = nil}
     node.f = ADBandTour.defaultEstimate(tour, x, z)
+    tour.startDistance = math.sqrt((x - tx) ^ 2 + (z - tz) ^ 2)
+    tour.refused = {}
     heapPush(tour.heap, node)
     return tour
 end
@@ -156,23 +170,46 @@ function ADBandTour.isFree(tour, x, z)
     if v ~= nil then
         return v
     end
-    v = ADBandTour.onFieldAt(x, z)
+    local onField = ADBandTour.onFieldAt(x, z)
+    v = onField
+        or math.sqrt((x - tour.sx) ^ 2 + (z - tour.sz) ^ 2) <= ADBandTour.START_GRASS
+        -- (22/11 17h58, champ 27) herbe permise aussi dans le carré de 20 m de l'entrée (PathFinderModuleEntrance.lua)
+        or (PathFinderModule.isInEntranceSquare ~= nil and PathFinderModule.isInEntranceSquare(x, z))
+    -- (23/11, champ 27) herbe et chemin du bord : même règle que la grille (tour.grassAt, jamais un autre champ), sans
+    -- obstacle (tour.obstacleAt : haie, arbre). Sans elle, la benne à l'entrée restait enfermée dans le carré de 20 m
+    -- (maïs d'un côté, herbe refusée de l'autre) alors que la grille passait par l'herbe le long de la haie
+    if not v and tour.grassAt ~= nil and tour.grassAt(x, z) then
+        v = true
+    end
+    local why = not v and "hors champ" or nil
+    if v and not onField and tour.obstacleAt ~= nil and tour.obstacleAt(x, z) then
+        v = false
+        why = "obstacle"
+    end
     if v then
         for _, o in ipairs(tour.offsets) do
             if sampleBlocked(tour, si + o[1], sj + o[2]) then
                 v = false
+                why = "culture"
                 break
             end
         end
     end
     tour.free[key] = v
+    -- (22/11 17h47) premier point refusé et sa raison, pour la trace [AD-Tour]
+    if not v and tour.refused ~= nil then
+        tour.refused[why] = (tour.refused[why] or 0) + 1
+        if tour.firstRefused == nil then
+            tour.firstRefused = {x = x, z = z, why = why, d = math.sqrt((x - tour.sx) ^ 2 + (z - tour.sz) ^ 2)}
+        end
+    end
     return v
 end
 
 -- end pose and points every meter of one motion (turn -1, 0, 1) from x, z, heading index h
 local function motion(tour, x, z, h, turn)
     local dh = 2 * math.pi / ADBandTour.HEADINGS
-    local a = h * dh
+    local a = h * dh + (tour.headingOffset or 0)
     local points = {}
     if turn == 0 then
         local steps = ADBandTour.STEP
@@ -203,7 +240,23 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonction principale : la recherche (sur plusieurs images)
 -- ------------------------------------------------------------------------------------------------------------
--- runs the search for budget ms (nil: to the end). Returns true when done; tour.path holds the points if found
+local function buildPath(tour, node)
+    local path = {}
+    local n = node
+    while n ~= nil do
+        if n.points ~= nil then
+            for k = #n.points, 1, -1 do
+                table.insert(path, 1, n.points[k])
+            end
+        end
+        n = n.parent
+    end
+    table.insert(path, 1, {x = tour.sx, z = tour.sz})
+    return path
+end
+
+-- runs the search for budget ms (nil: to the end). Returns true when done; tour.path holds the points if found,
+-- else tour.partialPath (morceau valable vers la pose la plus proche) when it brings PARTIAL_MIN_GAIN m closer
 function ADBandTour.step(tour, budget)
     if tour.done then
         return true
@@ -224,22 +277,18 @@ function ADBandTour.step(tour, budget)
             local goalDistance = math.sqrt((node.x - tour.tx) ^ 2 + (node.z - tour.tz) ^ 2)
             if tour.closest == nil or goalDistance < tour.closest then
                 tour.closest = goalDistance
+                if node.parent ~= nil then
+                    tour.closestNode = node
+                end
+            end
+            -- (22/11 18h28) plus long morceau valable
+            if node.parent ~= nil and (tour.longestNode == nil or node.g > tour.longestNode.g) then
+                tour.longestNode = node
             end
             if goalDistance <= ADBandTour.GOAL_DISTANCE
-                and angleDiff(node.h * dh, tour.th) <= ADBandTour.GOAL_HEADING then
+                and angleDiff(node.h * dh + (tour.headingOffset or 0), tour.th) <= ADBandTour.GOAL_HEADING then
                 tour.done, tour.found = true, true
-                local path = {}
-                local n = node
-                while n ~= nil do
-                    if n.points ~= nil then
-                        for k = #n.points, 1, -1 do
-                            table.insert(path, 1, n.points[k])
-                        end
-                    end
-                    n = n.parent
-                end
-                table.insert(path, 1, {x = tour.sx, z = tour.sz})
-                tour.path = path
+                tour.path = buildPath(tour, node)
                 tour.length = node.g
                 break
             end
@@ -271,7 +320,21 @@ function ADBandTour.step(tour, budget)
     tour.done = true
     if not tour.found then
         tour.goalFree = ADBandTour.isFree(tour, tour.tx, tour.tz)
+        local c = tour.closestNode
+        if c ~= nil and (tour.startDistance or 0) - (tour.closest or math.huge) >= ADBandTour.PARTIAL_MIN_GAIN then
+            tour.partialPath = buildPath(tour, c)
+            tour.partialLength = c.g
+            tour.partialGain = tour.startDistance - tour.closest
+        elseif tour.longestNode ~= nil and tour.longestNode.g >= ADBandTour.PARTIAL_MIN_GAIN then
+            -- aucun morceau ne rapproche : le plus long morceau valable pour se dégager, nouveau calcul au bout
+            local c = tour.longestNode
+            tour.partialPath = buildPath(tour, c)
+            tour.partialLength = c.g
+            tour.partialGain = tour.startDistance - math.sqrt((c.x - tour.tx) ^ 2 + (c.z - tour.tz) ^ 2)
+            tour.partialClear = true
+        end
     end
+    tour.closestNode, tour.longestNode = nil, nil
     tour.heap, tour.closed, tour.samples, tour.free = {}, nil, nil, nil
     tour.seconds = (clock() - tour.startClock) / 1000
     return true

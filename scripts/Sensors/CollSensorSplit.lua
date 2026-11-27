@@ -152,8 +152,51 @@ function ADCollSensorSplit:buildBoxShape(x, y, z, width, height, length, vecZ, v
     return box
 end
 
+-- FarmPilot (19/11, 1.1.6.0) : moissonneuse avec sa coupe attelée devant, le capteur avant couvre toute la largeur de la
+-- coupe (+ HEADER_SIDE m de chaque côté) ; sans coupe : largeur d'origine. Coupe relue toutes les HEADER_EVERY ms
+-- et à chaque attelage / dételage (ad.frontToolWidth remis à nil).
+ADCollSensorSplit.HEADER_SIDE = 0.1
+ADCollSensorSplit.HEADER_EVERY = 5000
+
+function ADCollSensorSplit:headerWidth()
+    local vehicle = self.vehicle
+    if vehicle == nil or vehicle.ad == nil or vehicle.spec_combine == nil then
+        return nil
+    end
+    local now = g_time or 0
+    local c = self.fpHeader
+    if c ~= nil and vehicle.ad.frontToolWidth ~= nil and now - c.t < ADCollSensorSplit.HEADER_EVERY then
+        return c.w
+    end
+    local w = nil
+    local okI, implements = pcall(AutoDrive.getAllImplements, vehicle, false)
+    if okI and type(implements) == "table" then
+        for _, implement in pairs(implements) do
+            if implement.spec_cutter ~= nil and implement.components ~= nil and implement.components[1] ~= nil then
+                local x, y, z = getWorldTranslation(implement.components[1].node)
+                local _, _, dz = AutoDrive.worldToLocal(vehicle, x, y, z)
+                if dz > 0 then
+                    local okW, fw = pcall(AutoDrive.getFrontToolWidth, vehicle)
+                    if okW and type(fw) == "number" and fw > 0 then
+                        w = fw + 2 * ADCollSensorSplit.HEADER_SIDE
+                    end
+                    break
+                end
+            end
+        end
+    end
+    self.fpHeader = { t = now, w = w }
+    return w
+end
+
 function ADCollSensorSplit:getBoxShapes(minLength)
     local width, length = AutoDrive.getVehicleDimensions(self.vehicle, false)
+    if self.position == ADSensor.POS_FRONT then
+        local headerWidth = self:headerWidth()
+        if headerWidth ~= nil and headerWidth > width then
+            width = headerWidth
+        end
+    end
 
     local lookAheadDistance = math.clamp(self.vehicle.lastSpeedReal * 3600 * 15.5 / 40, minLength, 50)
     local steeringAngle = math.deg(math.abs(self.vehicle.rotatedTime))

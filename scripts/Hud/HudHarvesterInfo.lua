@@ -10,7 +10,7 @@ function HudHarvesterInfo:new(posX, posY, width, height)
 end
 
 function HudHarvesterInfo:onDraw(vehicle, uiScale)
-    if ((vehicle.ad.hasCombine) and (vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DELIVERTO or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_DRIVETO)) or vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+    if ((vehicle.ad.hasCombine) and (vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DELIVERTO or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_DRIVETO)) or vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then
         if AutoDrive.pullDownListExpanded == 0 or AutoDrive.Hud.targetPullDownList.direction == ADPullDownList.EXPANDED_UP then
 
             local text = ""

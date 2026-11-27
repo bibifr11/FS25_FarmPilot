@@ -320,6 +320,24 @@ function CatchCombinePipeTask:getClearBackRear()
     return last, x, y, z, dx, dz
 end
 
+-- (22/11 17h13, champ 27, 942 à l'entrée en biais) remorque au bord : le recul était refusé dès que l'herbe commençait
+-- derrière elle, aucune manœuvre ne pouvait commencer. L'herbe derrière est permise si la bande de recul (largeur du
+-- train, un pas de CLEAR_BACK_STEP m au-delà de l'arrière) est libre d'obstacle ; chaque pas est recontrôlé.
+function CatchCombinePipeTask:isClearBackGrassFree(x, z, dx, dz, back, half)
+    if g_currentMission == nil or g_currentMission.terrainRootNode == nil or overlapBox == nil or FollowCombineTask == nil
+        or FollowCombineTask.lineCollisionCallback == nil then
+        return false
+    end
+    local length = back + CatchCombinePipeTask.CLEAR_BACK_STEP
+    local cx, cz = x - dx * length / 2, z - dz * length / 2
+    local height = (PathFinderModule.getTrainHeight ~= nil and PathFinderModule.getTrainHeight(self.vehicle) or 4) + (PathFinderModule.OBSTACLE_HEIGHT_MARGIN or 0.5)
+    local y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, cx, 1, cz)
+    local angleRad = AutoDrive.normalizeAngle(math.atan2(-dz, dx))
+    local probe = {hits = 0, callback = FollowCombineTask.lineCollisionCallback}
+    overlapBox(cx, y + height / 2, cz, 0, angleRad, 0, length / 2, height / 2, half + 0.3, "callback", probe, AutoDrive.collisionMaskTerrain, true, true, true, true)
+    return probe.hits == 0
+end
+
 -- why the train cannot back off from here, nil if it can
 function CatchCombinePipeTask:getClearBackBlock()
     if ADTrafficYieldModule ~= nil and ADTrafficYieldModule.cannotReverse ~= nil then
@@ -334,8 +352,8 @@ function CatchCombinePipeTask:getClearBackBlock()
     local rx, rz = x - dx * back, z - dz * back
     for _, side in ipairs({0, -1, 1}) do
         local px, pz = rx - dz * half * side, rz + dx * half * side
-        if not AutoDrive.checkIsOnField(px, 0, pz) then
-            return string.format("bord du champ a %d m derriere la remorque", CatchCombinePipeTask.CLEAR_BACK_REAR_CHECK)
+        if not AutoDrive.checkIsOnField(px, 0, pz) and not self:isClearBackGrassFree(x, z, dx, dz, back, half) then
+            return string.format("bord du champ a %d m derriere la remorque (obstacle sur l'herbe)", CatchCombinePipeTask.CLEAR_BACK_REAR_CHECK)
         end
         if PathFinderModule.getMapCropAt(px, pz) ~= 0 then
             return string.format("culture a %d m derriere la remorque", CatchCombinePipeTask.CLEAR_BACK_REAR_CHECK)

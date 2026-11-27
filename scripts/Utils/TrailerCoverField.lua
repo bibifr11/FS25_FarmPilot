@@ -154,9 +154,40 @@ function ADCoverField.apply(vehicle, open, why, units)
     baseSetTrailerCoverOpen(vehicle, trailers, open)
 end
 
+-- (22/11, 1.2.4.0) moissonneuse conduite hors du champ (se garer, route) : trémie repliée. Lexion garée à la ferme
+-- trémie ouverte (« elle n'a pas replié la trémie ») : le jeu l'ouvre au travail, rien ne la refermait.
+ADCoverField.HARV_OUT = 3000 -- ms hors du champ avant de replier
+function ADCoverField.updateHarvesterTank(vehicle, dt)
+    local ad = vehicle.ad
+    local spec = vehicle.spec_cover
+    if ad.isHarvester ~= true or ad.isChopper == true or spec == nil or spec.state == nil or spec.state == 0
+        or vehicle.spec_combine == nil or ADCoverField.getActiveMode(vehicle) == nil then
+        ad.fpTankOut = nil
+        return
+    end
+    -- au travail (batteuse en marche, bout de fourrière qui déborde du champ) : jamais
+    if ADCoverField.isOnField(vehicle) or (vehicle.getIsTurnedOn ~= nil and vehicle:getIsTurnedOn()) then
+        ad.fpTankOut = nil
+        return
+    end
+    ad.fpTankOut = (ad.fpTankOut or 0) + dt
+    if ad.fpTankOut < ADCoverField.HARV_OUT then
+        return
+    end
+    ad.fpTankOut = nil
+    if vehicle.getIsNextCoverStateAllowed ~= nil and not vehicle:getIsNextCoverStateAllowed(0) then
+        return
+    end
+    vehicle:setCoverState(0, false)
+    print(string.format("[FarmPilot Bâche] %s : moissonneuse hors du champ, trémie repliée", vehicleName(vehicle)))
+end
+
 -- à chaque image de la benne (ADTaskModule:update)
 function ADCoverField.update(vehicle, dt)
     local ad = vehicle.ad
+    if ad ~= nil and ad.isHarvester == true then
+        ADCoverField.updateHarvesterTank(vehicle, dt)
+    end
     -- (15/11) changement de mode, arrêt ou reprise : la règle repart de zéro
     local mode = ADCoverField.getActiveMode(vehicle)
     if mode ~= ad.fpCoverMode then

@@ -204,6 +204,8 @@
 		<text name="gui_ad_useGlobalSetting"							text="Utiliser le réglage général" />
 		<text name="gui_ad_useBeaconLights"							text="Gyrophares" />
 		<text name="gui_ad_useBeaconLights_tooltip"					text="Oui - ils seront allumés automatiquement en dehors des champs / Non - pas d'allumage ou extinction automatique" />
+		<text name="gui_ad_useHighBeamAuto" text="Feux de route automatiques" />
+		<text name="gui_ad_useHighBeamAuto_tooltip" text="Oui - la nuit sur la route, feux de route, et feux de croisement dès qu'un véhicule est devant / Non - feux de croisement seulement" />
 		<text name="gui_ad_worklightsWhenLoading"						text="Feux de travail pendant le chargement/déchargement" />
 		<text name="gui_ad_worklightsWhenLoading_tooltip"				text="Oui - Allume les feux de travail pendant les opérations de chargement et déchargement sur un déclencheur" />
 		<text name="gui_ad_worklightsWhenSilo"							text="Feux de travail lors d'opérations dans un silo bunker" />
@@ -248,6 +250,8 @@
 		<text name="gui_ad_callSecondUnloader_tooltip"					text="Appelle le 2ème chauffeur (si disponible) pour venir décharger lorsque le 1er chauffeur a atteint la limite de chargement" />
 		<text name="gui_ad_followOnlyOnField"							text="Restreindre la détection au champ" />
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Restreindre le déchargement au champ pendant le déchargement en roulant" />
+		<text name="gui_ad_autoCallUnloaders" text="Appel auto des bennes" />
+		<text name="gui_ad_autoCallUnloaders_tooltip" text="Oui : la moissonneuse ou l'ensileuse choisit elle-même un tracteur et une benne libres quand elle récolte sans benne. Non : seulement les bennes choisies par le joueur." />
 		<text name="gui_ad_addSettingsToHUD"							text="Paramètres additionnels dans l'ATH" />
 		<text name="gui_ad_addSettingsToHUD_tooltip"					text="Ajoute des boutons à l'ATH pour modifier les paramètres sans ouvrir ce menu" />
 		<text name="gui_ad_iconSetToUse"								text="Personnalisation du logo" />
@@ -526,7 +530,14 @@
 		<text name="gui_ad_silo_dirFwd" text="Marche avant" />
 		<text name="gui_ad_silo_dirRev" text="Marche arrière" />
 		<text name="gui_ad_silo_width" text="Largeur de travail" />
+		<text name="gui_ad_silo_speed" text="Vitesse de tassage" />
 		<text name="gui_ad_silo_auto" text="Auto" />
+		<text name="gui_ad_silo_tools" text="Outils" />
+		<text name="gui_ad_silo_kindBlade" text="lame" />
+		<text name="gui_ad_silo_kindRoller" text="tasse" />
+		<text name="gui_ad_silo_noTools" text="aucun outil de silo (le tracteur tasse seul)" />
+		<text name="gui_ad_silo_fromTractor" text="tracteur" />
+		<text name="gui_ad_silo_fromName" text="lue dans le nom" />
 		<text name="gui_ad_silo_blade" text="Hauteur de la lame" />
 		<text name="gui_ad_silo_hudSilo" text="Silo %d (%d %%)" />
 		<text name="gui_ad_silo_hudSiloNone" text="Silo : aucun (choisir)" />
@@ -568,6 +579,11 @@
 		<text name="gui_ad_autonomousNoCp_tooltip" text="Ce que fait le mode Autonome quand Courseplay n'est pas installé, ou n'a aucun parcours de la largeur de l'outil sur le champ : le chauffeur s'arrête et attend, ou l'ouvrier du jeu prend le champ (mode Classique)" />
 		<text name="gui_ad_autonomousNoCp_wait" text="Attendre" />
 		<text name="gui_ad_autonomousNoCp_ai" text="Ouvrier du jeu" />
+		<text name="gui_ad_fieldPlanSource" text="Source du parcours (travail au champ)" />
+		<text name="gui_ad_fieldPlanSource_tooltip" text="Mode Autonome avec un outil de travail du sol, un semoir, un pulvé ou un épandeur (engrais, fumier, lisier) : parcours Courseplay, plan FarmPilot, ou Auto (plan FarmPilot quand Courseplay n'est pas installé ou n'a aucun parcours de la largeur de l'outil sur le champ)" />
+		<text name="gui_ad_fieldPlanSource_cp" text="Courseplay" />
+		<text name="gui_ad_fieldPlanSource_fp" text="FarmPilot" />
+		<text name="gui_ad_fieldPlanSource_auto" text="Auto" />
 		<text name="gui_ad_dirtRoads" text="Routes tertiaires" />
 		<text name="gui_ad_dirtRoads_tooltip" text="Points « route tertiaire » du réseau (lignes roses et violettes de l'éditeur). Seulement pour accéder à une destination qui est dessus ou au bout (ou pour en repartir), jamais en raccourci. Autorisées : à vitesse limitée. Jamais : seulement s'il n'y a pas d'autre route. Auto : selon le type de véhicule (roue dentée à gauche : Oui / Non par type, pour tous les véhicules)" />
 		<text name="gui_ad_dirtRoads_auto" text="Auto (selon le type)" />
@@ -582,6 +598,17 @@
 		<text name="gui_ad_dirtRoadSpeed_tooltip" text="Vitesse maximale sur les points « route tertiaire ». Le calcul de route en tient compte : une route tertiaire n'est prise que si elle fait gagner du temps" />
 		<text name="gui_ad_secondaryRoadSpeed" text="Vitesse maxi sur route secondaire" />
 		<text name="gui_ad_secondaryRoadSpeed_tooltip" text="Vitesse maximale sur les points « route secondaire ». Le calcul de route en tient compte : une route secondaire n'est prise que si elle fait gagner du temps" />
+		<text name="gui_ad_speedLimitMode" text="Limitation de vitesse" />
+		<text name="gui_ad_speedLimitMode_tooltip" text="Une seule limitation à la fois. Selon le sol : vitesse du véhicule x pourcentage du sol, réduite pour les petites roues (la plus petite roue au sol de l'attelage ; chenilles = grande roue). Routes : vitesses maxi des routes secondaires et tertiaires. Le calcul de route en tient compte" />
+		<text name="gui_ad_speedLimitMode_none" text="Aucune" />
+		<text name="gui_ad_speedLimitMode_ground" text="Selon le sol" />
+		<text name="gui_ad_speedLimitMode_roads" text="Routes secondaire et tertiaire" />
+		<text name="gui_ad_groundSpeedHard" text="Vitesse sur sol dur" />
+		<text name="gui_ad_groundSpeedHard_tooltip" text="Pourcentage de la vitesse du véhicule sur goudron, béton, pavés. La taille des roues ne compte pas sur sol dur" />
+		<text name="gui_ad_groundSpeedGravel" text="Vitesse sur gravier" />
+		<text name="gui_ad_groundSpeedGravel_tooltip" text="Pourcentage de la vitesse du véhicule sur gravier, réduit encore pour les petites roues (moitié pour 0,8 m, rien en moins dès 2 m)" />
+		<text name="gui_ad_groundSpeedSoft" text="Vitesse sur sol meuble" />
+		<text name="gui_ad_groundSpeedSoft_tooltip" text="Pourcentage de la vitesse du véhicule sur terre et herbe, réduit encore pour les petites roues (moitié pour 0,8 m, rien en moins dès 2 m)" />
 		<text name="gui_ad_roadTypes_title_secondary" text="Routes secondaires : types de véhicules" />
 		<text name="gui_ad_roadTypes_title_tertiary" text="Routes tertiaires : types de véhicules" />
 		<text name="gui_ad_roadTypes_info_secondary" text="Quand « Routes secondaires » est sur Auto, pour tous les véhicules. Oui : routes secondaires prises dès qu'elles font gagner du temps. Non : seulement s'il n'y a pas d'autre route." />
@@ -712,7 +739,20 @@
 		<text name="AD_autonomous_balerEmpty" text="presse : plus de ficelle / filet, recharge à « %s », puis retour au champ" />
 		<text name="AD_autonomous_windrowStart" text="presse : champ %s, %d andain(s) à presser" />
 		<text name="AD_autonomous_windrowDone" text="presse : champ %s fini, plus d'andain à presser" />
+		<text name="AD_fpField_planning" text="Calcul du plan… (champ %s)" />
+		<text name="AD_fpField_stale" text="plan rangé du champ %s périmé (autre champ ou autre contour) : nouveau plan du champ %s" />
+		<text name="AD_fpField_start" text="plan FarmPilot, champ %s : ligne %s/%s" />
+		<text name="AD_fpField_done" text="plan FarmPilot : champ %s fini" />
+		<text name="AD_fpField_noPlan" text="aucun plan FarmPilot possible sur le champ %s : arrêt et attente" />
+		<text name="AD_fpField_busy" text="champ %s déjà travaillé par d'autres tracteurs FarmPilot : attente" />
+		<text name="AD_fpManure_title" text="Épandage sur une culture" />
+		<text name="AD_fpManure_text" text="Le champ %s porte une culture. L'épandeur va laisser des dégâts et des traces dans la culture. Épandre quand même ?" />
+		<text name="AD_fpField_turnObstacle" text="Obstacle au demi-tour" />
+		<text name="AD_fpField_blocked" text="plan FarmPilot bloqué (%s)" />
+		<text name="AD_fpField_empty" text="plan FarmPilot, champ %s : cuve vide, plein puis retour au point retenu" />
+		<text name="AD_fpField_noRefill" text="cuve vide et aucun plein possible (outil à régler, roue dentée) : arrêt, le point est gardé" />
 		<text name="AD_autonomous_windrowBlocked" text="presse : les andains du champ %s ne sont pas atteignables, en attente" />
+		<text name="AD_autonomous_windrowSkip" text="presse : andains du champ %s inatteignables, essais épuisés : champ suivant" />
 		<text name="AD_autonomous_windrowDetached" text="presse dételée, en attente" />
 		<text name="AD_autonomous_windrowNoRefill" text="presse : plus de ficelle / filet et zone de recharge introuvable (roue dentée), en attente" />
 		<text name="AD_autonomous_windrowNotReady" text="presse « %s » pas prête (dépli / mise en route refusés), en attente" />
@@ -780,10 +820,12 @@
 		<text name="AD_autonomous_headerNoTrailer" text="aucune remorque porte-barre vide pour reposer la barre" />
 		<text name="AD_task_autonomous_headerPlace" text="Garer la remorque près de la moissonneuse" />
 		<text name="AD_task_autonomous_headerYard" text="Poser la remorque hors de la route" />
+		<text name="AD_task_autonomous_headerInField" text="Poser la remorque dans le champ" />
 		<text name="AD_task_autonomous_headerTurn" text="Demi-tour pour dégager le côté de la barre" />
 		<text name="AD_autonomous_headerTurn" text="côté de la barre encombré, demi-tour par le réseau" />
 		<text name="AD_autonomous_headerMove" text="côté de la barre encombré, va à un endroit dégagé plus loin" />
 		<text name="AD_autonomous_headerYard" text="rien de dégagé le long de la route, pose la remorque hors de la route" />
+		<text name="AD_autonomous_headerInField" text="pas de place au bord du champ, pose la remorque dans le champ à récolter" />
 		<text name="AD_autonomous_headerSideBlocked" text="aucun endroit dégagé trouvé, attente au bout de la route" />
 		<text name="AD_autonomous_headerNoWay" text="pas de chemin dans le champ jusqu'à la moissonneuse, nouvel essai" />
 		<text name="AD_task_autonomous_headerBackIn" text="Reculer la remorque dans l'entrée du champ" />
@@ -1043,6 +1085,7 @@
 		<text name="AD_autonomous_balesContinueEmpty" text="aucune balle sur la remorque : champ %s laissé, suite du travail" />
 		<text name="AD_autonomous_fuelBack" text="plus de carburant : plein à « %s », puis retour au champ" />
 		<text name="AD_autonomous_fuelNext" text="carburant à %s : plein à « %s » avant le champ suivant" />
+		<text name="AD_autonomous_fuelStart" text="carburant à %s : plein à « %s » avant le départ" />
 		<text name="AD_autonomous_balesBack" text="dépôt fait, retour au champ « %s »" />
 		<text name="AD_autonomous_balesUnloadFailed" text="dépôt des balles à « %s » pas fait (voir le log), en attente" />
 		<text name="AD_autonomous_balesNoWork" text="le bras de la remorque à balles ne sort pas, en attente" />
@@ -1062,6 +1105,90 @@
 		<text name="AD_task_autonomous_wrap" text="Enrubanne les balles" />
 		<text name="AD_task_autonomous_windrow" text="Presse les andains" />
 		<text name="AD_task_autonomous_windrowScan" text="Cherche les andains" />
+		<text name="AD_task_fpField_plan" text="Calcul du plan…" />
+		<text name="AD_task_fpField_line" text="Plan FarmPilot : ligne" />
+		<text name="gui_fpPlan_tooltip" text="Plan du champ (réglages, aperçu, enregistrement)" />
+		<text name="gui_fpPlan_tooltipNoTool" text="Plan du champ : choisir d'abord l'outil sur la ligne Outil" />
+		<text name="AD_autonomous_planNeedsTool" text="choisir d'abord l'outil sur la ligne Outil, puis cliquer sur la roue dentée du plan du champ" />
+		<text name="AD_autonomous_planNeedsHeader" text="aucune barre de coupe trouvée pour ce champ : choisir la barre sur la ligne Barre, puis cliquer sur la roue dentée du plan du champ" />
+		<text name="gui_fpGroundPlan_tooltip" text="Clic gauche : plan et trajets au sol affichés/cachés — Clic droit : plan et trajet entiers" />
+		<text name="gui_fpGroundPlan_off" text="plan et trajets au sol cachés" />
+		<text name="gui_fpGroundPlan_window" text="30 m devant / 10 m derrière" />
+		<text name="gui_fpGroundPlan_full" text="plan entier" />
+		<text name="gui_fpPlan_brand" text="FarmPilot" />
+		<text name="gui_fpPlan_title" text="Plan du champ" />
+		<text name="gui_fpPlan_subtitle" text="Plan du champ · Champ %s · %s ha" />
+		<text name="gui_fpPlan_decimal" text="," />
+		<text name="gui_fpPlan_settings" text="Réglages" />
+		<text name="gui_fpPlan_vehicles" text="Véhicules" />
+		<text name="gui_fpPlan_tool" text="Outil" />
+		<text name="gui_fpPlan_order" text="Ordre" />
+		<text name="gui_fpPlan_headlands" text="Fourrières" />
+		<text name="gui_fpPlan_angle" text="Sens des passes" />
+		<text name="gui_fpPlan_start" text="Départ" />
+		<text name="gui_fpPlan_turn" text="Demi-tour" />
+		<text name="gui_fpPlan_corners" text="Coins" />
+		<text name="gui_fpPlan_overlap" text="Chevauchement" />
+		<text name="gui_fpPlan_outer" text="Débord 1re fourrière" />
+		<text name="gui_fpPlan_order_rows" text="Lignes → fourrières" />
+		<text name="gui_fpPlan_order_headlands" text="Fourrières → lignes" />
+		<text name="gui_fpPlan_turns_0" text="Aucune" />
+		<text name="gui_fpPlan_turns_1" text="1 tour" />
+		<text name="gui_fpPlan_turns_n" text="%s tours" />
+		<text name="gui_fpPlan_angle_auto" text="Auto" />
+		<text name="gui_fpPlan_angle_autoValue" text="Auto (%s°)" />
+		<text name="gui_fpPlan_angle_value" text="%s°" />
+		<text name="gui_fpPlan_start_entry" text="Près de l&#x27;entrée" />
+		<text name="gui_fpPlan_start_corner" text="Coin nord-ouest (entrée inconnue)" />
+		<text name="gui_fpPlan_start_here" text="Commencer ici" />
+		<text name="gui_fpPlan_start_hereClick" text="Commencer ici (cliquer le plan)" />
+		<text name="gui_fpPlan_end_here" text="Finir ici" />
+		<text name="gui_fpPlan_end_hereClick" text="Finir ici (cliquer le plan)" />
+		<text name="gui_fpPlan_pickHint" text="Cliquez sur le dessin du champ pour placer le point" />
+		<text name="gui_fpPlan_turn_auto" text="Auto (recul OK)" />
+		<text name="gui_fpPlan_turn_noReverse" text="Sans recul" />
+		<text name="gui_fpPlan_corners_auto" text="Auto" />
+		<text name="gui_fpPlan_corners_round" text="Arrondis" />
+		<text name="gui_fpPlan_corners_square" text="À angle droit" />
+		<text name="gui_fpPlan_direction" text="Sens des tours" />
+		<text name="gui_fpPlan_dir_auto" text="Auto" />
+		<text name="gui_fpPlan_dir_autoValue" text="Auto (%s)" />
+		<text name="gui_fpPlan_dir_cw" text="Horaire" />
+		<text name="gui_fpPlan_dir_ccw" text="Anti-horaire" />
+		<text name="gui_fpPlan_dir_cwLow" text="horaire" />
+		<text name="gui_fpPlan_dir_ccwLow" text="anti-horaire" />
+		<text name="gui_fpPlan_startPoint" text="Point de départ" />
+		<text name="gui_fpPlan_straw" text="Paille" />
+		<text name="gui_fpPlan_straw_chopper" text="Broyeur" />
+		<text name="gui_fpPlan_straw_swath" text="Andain" />
+		<text name="gui_fpPlan_sp_first" text="Premier point" />
+		<text name="gui_fpPlan_sp_nearest" text="Point le plus proche" />
+		<text name="gui_fpPlan_sp_auto" text="Auto" />
+		<text name="gui_fpPlan_meters" text="%s m" />
+		<text name="gui_fpPlan_coverage" text="Couverture %s · manque %s · double %s" />
+		<text name="gui_fpPlan_preview" text="Aperçu au sol" />
+		<text name="gui_fpPlan_save" text="Enregistrer le plan" />
+		<text name="gui_fpPlan_calc" text="Calcul du plan…" />
+		<text name="gui_fpPlan_noVehicle" text="Montez dans un véhicule" />
+		<text name="gui_fpPlan_noField" text="Aucun champ : choisissez le champ sur la 1re ligne du HUD Autonome" />
+		<text name="gui_fpPlan_noTool" text="Aucun outil de travail attelé ou choisi" />
+		<text name="gui_fpPlan_failed" text="Aucun plan possible (%s)" />
+		<text name="gui_fpPlan_saved" text="Plan enregistré : repris par le mode Autonome pour ce champ et ces outils" />
+		<text name="gui_fpPlan_saving" text="Enregistrement demandé au serveur…" />
+		<text name="gui_fpPlan_busy" text="Un tracteur travaille avec ce plan : enregistrement refusé" />
+		<text name="gui_fpPlan_rebuild" text="Recalculer le plan" />
+		<text name="gui_fpPlan_rebuilding" text="Recalcul du plan en cours..." />
+		<text name="gui_fpPlan_rebuilt" text="Plan recalculé et enregistré : avancement remis à zéro, départ selon « Point de départ »" />
+		<text name="gui_fpPlan_rebuildBusy" text="Un tracteur travaille avec ce plan : recalcul refusé" />
+		<text name="gui_fpPlan_rebuildFailed" text="Recalcul du plan impossible" />
+		<text name="gui_fpPlan_outdated" text="Plan d'une ancienne version : sera refait" />
+		<text name="gui_fpPlan_pending" text="Réglages modifiés : « Recalculer le plan » pour les appliquer" />
+		<text name="gui_fpPlan_previewOn" text="Aperçu au sol affiché (commande fpPlan off pour l&#x27;effacer)" />
+		<text name="gui_fpPlan_entry" text="ENTRÉE" />
+		<text name="gui_fpPlan_legendVehicle" text="Véhicule %s" />
+		<text name="gui_fpPlan_legendHeadlands" text="Fourrières" />
+		<text name="gui_fpPlan_legendIsland" text="Îlot" />
+		<text name="gui_fpPlan_legendStart" text="Départ + sens" />
 		<text name="AD_task_autonomous_windrowEmpty" text="Pose la balle avant la route" />
 		<text name="AD_task_fpMotorStart" text="Démarre" />
 		<text name="AD_task_autonomous_baleUnload" text="Dépose les balles" />
@@ -1090,10 +1217,108 @@
 		<text name="fp_reminder_point_keys" text="Ctrl G : créer un point. Alt G : supprimer. Maj G : type de route. Maj D : ligne en marche arrière." />
 		<text name="fp_reminder_point_keys2" text="Au 2e point, Ctrl G : sens unique ou double sens." />
 		<text name="fp_unloadImpossible" text="ne peut pas vider ici (déchargement relancé 3 fois). Voir log.txt" />
+		<text name="gui_fp_deliver_title" text="Charger et livrer" />
+		<text name="gui_fp_deliver_tooltip" text="Charger et livrer : autonome, tâches et niveaux" />
+		<text name="gui_fp_deliver_on" text="Autonome : va charger et livrer selon les niveaux" />
+		<text name="gui_fp_deliver_off" text="Autonome : non (allers-retours comme avant)" />
+		<text name="gui_fp_deliver_todo" text="Autonome : ajoutez une tâche avec un produit" />
+		<text name="fp_deliver_todoStart" text="Charger et livrer : aucune tâche avec un produit (roue dentée de la ligne Remorque)" />
+		<text name="fp_deliver_waiting" text="Charger et livrer : attente, rien à faire" />
+		<text name="gui_fp_deliver_noProduct" text="(produit à choisir)" />
+		<text name="gui_fp_deliver_auto" text="Auto" />
+		<text name="gui_fp_deliver_prioHigh" text="Haute" />
+		<text name="gui_fp_deliver_prioNormal" text="Normale" />
+		<text name="gui_fp_deliver_prioLow" text="Basse" />
+		<text name="gui_fp_deliver_pickProduct" text="Choisissez le produit de la tâche." />
+		<text name="gui_fp_deliver_pickWait" text="Choisissez où attendre quand il n'y a rien à faire." />
+		<text name="gui_fp_deliver_pickPlace" text="Choisissez le marqueur, ou Auto." />
+		<text name="gui_fp_deliver_park" text="Destination de garage" />
+		<text name="gui_fp_deliver_taskHead" text="Tâche %d" />
+		<text name="gui_fp_deliver_product" text="Produit" />
+		<text name="gui_fp_deliver_load" text="Charger à" />
+		<text name="gui_fp_deliver_deliver" text="Livrer à" />
+		<text name="gui_fp_deliver_when" text="Quand" />
+		<text name="gui_fp_deliver_whenBelow" text="la destination est sous le seuil (&lt;)" />
+		<text name="gui_fp_deliver_whenAbove" text="la source dépasse le seuil (&gt;)" />
+		<text name="gui_fp_deliver_threshold" text="Seuil" />
+		<text name="gui_fp_deliver_prio" text="Priorité" />
+		<text name="gui_fp_deliver_delete" text="Supprimer la tâche" />
+		<text name="gui_fp_deliver_head" text="Il attend, regarde les niveaux toutes les 30 s et part charger et livrer selon les tâches." />
+		<text name="gui_fp_deliver_autonomous" text="Autonome" />
+		<text name="gui_fp_deliver_yes" text="Oui" />
+		<text name="gui_fp_deliver_no" text="Non" />
+		<text name="gui_fp_deliver_wait" text="Attente" />
+		<text name="gui_fp_deliver_places" text="Places des remorques" />
+		<text name="gui_fp_deliver_add" text="Ajouter une tâche" />
+		<text name="gui_fp_deliver_levels" text="Niveaux suivis" />
+		<text name="gui_fp_deliver_in" text="entrée" />
+		<text name="gui_fp_deliver_stock" text="stock" />
+		<text name="gui_fp_deliver_notSaved" text="pas encore validé" />
+		<text name="gui_fp_deliver_needTask" text="Il faut au moins une tâche avec un produit." />
+		<text name="gui_fp_deliver_btnAdd" text="Ajouter" />
+		<text name="gui_fp_deliver_btnDelete" text="Supprimer" />
+		<text name="gui_fp_deliver_tasksTitle" text="Tâches (de la plus prioritaire à la moins)" />
+		<text name="gui_fp_deliver_prioShort" text="Prio." />
+		<text name="gui_fp_deliver_noTask" text="Aucune tâche : Ajouter pour en créer une." />
+		<text name="gui_fp_deliver_autoStock" text="stock" />
+		<text name="gui_fp_deliver_autoNeed" text="besoin" />
+		<text name="gui_fp_deliver_autoPrice" text="meilleur prix" />
+		<text name="gui_fp_deliver_moreTasks" text="+ %d autre(s) tâche(s)" />
+		<text name="gui_fp_deliver_thresholdHelp" text="Seuil : « &lt; 30 % » = livrer quand la destination descend sous 30 %. « &gt; 80 % » = vider quand la source dépasse 80 %." />
+		<text name="gui_fp_deliver_waitDrop" text="poser la remorque, se garer" />
+		<text name="gui_fp_deliver_placesOn" text="changer selon la tâche (prend l'adaptée)" />
+		<text name="gui_fp_deliver_check" text="Vérifier les niveaux" />
+		<text name="gui_fp_deliver_every30" text="Toutes les 30 s" />
+		<text name="gui_fp_deliver_levelsLive" text="Niveaux suivis (mis à jour en direct)" />
+		<text name="gui_fp_deliver_noLevel" text="Aucun niveau à suivre pour ces tâches." />
+		<text name="gui_fp_deliver_moreLevels" text="+ %d autre(s)" />
+		<text name="gui_fp_deliver_taskWord" text="tâche" />
+		<text name="gui_fp_deliver_from" text="Point de départ" />
+		<text name="gui_fp_deliver_pickFrom" text="Choisissez le point de départ (marqueurs qui desservent un point où l'on charge), ou Auto." />
+		<text name="gui_fp_deliver_pickTo" text="Choisissez le point d'arrivée (marqueurs qui desservent un point de livraison ou de vente), ou Auto." />
+		<text name="gui_fp_deliver_noServed" text="Aucun marqueur à moins de 20 m d'un point pour ce produit : choisissez Auto." />
+		<text name="gui_fp_deliver_to" text="Point d'arrivée" />
+		<text name="gui_fp_deliver_level" text="Niveau souhaité" />
+		<text name="gui_fp_deliver_levelTitle" text="Niveau souhaité — Tâche %d" />
+		<text name="gui_fp_deliver_whenGo" text="Quand partir ?" />
+		<text name="gui_fp_deliver_tabDeliver" text="Livrer" />
+		<text name="gui_fp_deliver_tabEmpty" text="Vider" />
+		<text name="gui_fp_deliver_tabAll" text="Vider tout le stock" />
+		<text name="gui_fp_deliver_summary" text="Résumé :" />
+		<text name="gui_fp_deliver_sumDeliver" text="Livrer à l'arrivée quand elle descend sous %d %%." />
+		<text name="gui_fp_deliver_sumEmpty" text="Vider le départ quand il dépasse %d %%." />
+		<text name="gui_fp_deliver_sumAll" text="Partir dès qu'il reste du stock au départ, jusqu'à tout vider." />
+		<text name="gui_fp_deliver_allShort" text="tout vider" />
+		<text name="gui_fp_deliver_levelBelow" text="livrer quand l'arrivée est sous %d %%" />
+		<text name="gui_fp_deliver_levelAbove" text="vider quand le départ dépasse %d %%" />
+		<text name="gui_fp_deliver_pickLevel" text="Choisissez le niveau souhaité." />
+		<text name="gui_fp_deliver_autoFrom" text="Auto (silo avec stock)" />
+		<text name="gui_fp_deliver_autoTo" text="Auto (besoins / meilleur prix)" />
+		<text name="gui_fp_deliver_trailer" text="Remorque" />
+		<text name="gui_fp_deliver_trailerKeep" text="Celle attelée" />
+		<text name="gui_fp_deliver_trailerNone" text="Aucune remorque attelée : à choisir" />
+		<text name="gui_fp_deliver_pickTrailer" text="Choisissez la remorque : Auto, celle attelée, ou une remorque précise." />
+		<text name="gui_fp_deliver_trailerAuto" text="Auto : la remorque adaptée à chaque tâche" />
+		<text name="gui_fp_deliver_trailerAutoPlaces" text="places à régler" />
+		<text name="gui_fp_deliver_trailerFetch" text="%s (atteler au départ)" />
+		<text name="gui_fp_deliver_trailerSwap" text="Auto : adaptée à chaque tâche (places : %s)" />
+		<text name="gui_fp_deliver_btnChange" text="Changer" />
+		<text name="gui_fp_deliver_btnValidate" text="Valider" />
+		<text name="gui_fp_deliver_btnBack" text="Retour" />
+		<text name="gui_fp_deliver_btnOk" text="OK" />
+		<text name="fp_deliver_hudLoad" text="Charger : %s" />
+		<text name="fp_deliver_hudDeliver" text="Livrer : %s" />
+		<text name="fp_deliver_hudWait" text="Attente : %s" />
+		<text name="fp_deliver_hudNoTask" text="aucune tâche (roue dentée)" />
+		<text name="fp_deliver_hudDrop" text="%s (remorque posée)" />
+		<text name="fp_deliver_hudHead" text="Livraison : %s  %s → %s" />
+		<text name="fp_deliver_hudTask" text="Tâche %d/%d" />
+		<text name="fp_deliver_hudFill" text="charge %s / %s L" />
+		<text name="fp_deliver_hudIdle" text="Attente : rien à faire (vérif. toutes les 30 s)" />
 		<text name="fp_help_cat_A" text="FarmPilot - Prise en main" />
 		<text name="fp_help_a1_title" text="Bienvenue" />
 		<text name="fp_help_a1_1_title" text="Qu'est-ce que FarmPilot ?" />
-		<text name="fp_help_a1_1_text" text="FarmPilot conduit vos véhicules sur un réseau de routes que vous dessinez sur la carte. Il va à une destination, charge, livre, vide les moissonneuses et les ensileuses, et en mode Autonome il enchaîne lui-même les champs avec Courseplay : aller chercher l'outil, faire le plein, travailler le champ, passer au suivant, ranger l'outil et garer le tracteur." />
+		<text name="fp_help_a1_1_text" text="FarmPilot conduit vos véhicules sur un réseau de routes que vous dessinez sur la carte. Il va à une destination, charge, livre, vide les moissonneuses et les ensileuses, et en mode Autonome il enchaîne lui-même les champs, avec Courseplay ou son propre plan de champ : aller chercher l'outil, faire le plein, travailler le champ, passer au suivant, ranger l'outil et garer le tracteur." />
 		<text name="fp_help_a1_2_title" text="Basé sur AutoDrive" />
 		<text name="fp_help_a1_2_text" text="FarmPilot est basé sur AutoDrive 3.0.1.4 (Stephan Schlosser et l'équipe AutoDrive, licence MIT). Si vous jouez déjà avec AutoDrive, remplacez simplement le mod : FarmPilot reprend votre réseau de routes (AutoDrive_config.xml), vos routes enregistrées, vos couleurs et les réglages de vos véhicules. Rien à copier. Si AutoDrive est aussi activé, FarmPilot le coupe et affiche un message : retirez-le de vos mods. L'ancien AutoDrive Addon est intégré : désactivez FS25_AutoDriveAddon." />
 		<text name="fp_help_a1_3_title" text="Les 3 étapes pour démarrer" />
@@ -1102,14 +1327,16 @@
 		<text name="fp_help_a2_1_title" text="Ouvrir le HUD et la souris" />
 		<text name="fp_help_a2_1_text" text="Alt + 0 (pavé numérique) affiche ou masque le HUD. Clic molette : la souris apparaît pour cliquer dans le HUD (re-clic molette pour la cacher). Le HUD se déplace en tirant son bandeau du haut. Sa taille se règle dans Réglages &gt; Utilisateur &gt; « Taille de l'ATH »." />
 		<text name="fp_help_a2_2_title" text="Les zones du HUD" />
-		<text name="fp_help_a2_2_text" text="1. Bandeau : nom du véhicule, fermer, infos étendues.&#10;2. Lignes de listes : destination, déchargement, produit, et selon le mode les lignes Remorque, Outil, Champ suivant, Outil suivant.&#10;3. Boutons à gauche des lignes : choix automatique, roues dentées de réglage.&#10;4. Rangée de boutons : Marche/Arrêt, Mode, Continuer (&gt;&gt;), Garer (P), compteur de boucles, vitesse, éditeur.&#10;5. 2e rangée (selon réglages) : démarrer Courseplay/ouvrier à la destination, réglages rapides, réglages.&#10;6. Ligne d'état : ce que fait le chauffeur et depuis combien de temps." />
+		<text name="fp_help_a2_2_text" text="1. Bandeau : nom du véhicule, fermer, infos étendues.&#10;2. Lignes de listes : destination, déchargement, produit, et selon le mode les lignes Remorque, Outil, Champ suivant, Outil suivant.&#10;3. Boutons à gauche des lignes : choix automatique, roues dentées de réglage.&#10;4. Rangée de boutons : Marche/Arrêt, Mode, Continuer (&gt;&gt;), Garer (P), compteur de boucles, vitesse, éditeur.&#10;5. 2e rangée (selon réglages) : démarrer Courseplay/ouvrier à la destination, réglages rapides, réglages.&#10;6. Ligne d'état : ce que fait le chauffeur et depuis combien de temps.&#10;(Screen Update coming)" />
 		<text name="fp_help_a2_3_title" text="Infobulles" />
-		<text name="fp_help_a2_3_text" text="Passez la souris sur un bouton : son infobulle s'affiche tout en haut du HUD, au-dessus du mode (exemple : « Garer le véhicule - GT_4 » sur le bouton P). Elles se coupent dans Réglages &gt; Utilisateur &gt; « Afficher les info-bulles »." />
+		<text name="fp_help_a2_3_text" text="Passez la souris sur un bouton : son infobulle s'affiche tout en haut du HUD, au-dessus du mode (exemple : « Garer le véhicule - GT_4 » sur le bouton P). Elles se coupent dans Réglages &gt; Utilisateur &gt; « Afficher les info-bulles ».&#10;(Screen Update coming)" />
+		<text name="fp_help_a2_4_title" text="Colonne des modes" />
+		<text name="fp_help_a2_4_text" text="À côté du HUD, une colonne montre les 8 modes dans l'ordre du bouton de mode. Le mode actif est en couleur et encadré de jaune (icône jaune quand le chauffeur roule) ; les autres sont grisés, un mode interdit pour ce véhicule est barré en rouge. Clic gauche sur une icône : passe directement à ce mode. Souris dessus : son nom s'affiche.&#10;(Screen Update coming)" />
 		<text name="fp_help_a3_title" text="Les boutons du HUD" />
 		<text name="fp_help_a3_1_title" text="Marche / Arrêt" />
-		<text name="fp_help_a3_1_text" text="Lance ou arrête le chauffeur FarmPilot du véhicule. Un véhicule lancé continue sans vous : vous pouvez descendre ou changer de véhicule." />
+		<text name="fp_help_a3_1_text" text="Lance ou arrête le chauffeur FarmPilot du véhicule. Un véhicule lancé continue sans vous : vous pouvez descendre ou changer de véhicule. Arrêté au bouton, il retient où il en était : relancé, il reprend cette étape (Courseplay repart à son dernier point). Clic droit : « Reprendre au début », tout ce qui était retenu est oublié. Au départ, le moteur démarre d'abord : le HUD affiche « Démarre » quelques secondes." />
 		<text name="fp_help_a3_2_title" text="Mode" />
-		<text name="fp_help_a3_2_text" text="Clic gauche : mode suivant. Clic droit : mode précédent. Les modes : Conduite, Livraison, Chargement et livraison, Chargement, Décharger moissonneuse, Vider silo (bunker), Autonome. Les lignes du HUD changent avec le mode." />
+		<text name="fp_help_a3_2_text" text="Clic gauche : mode suivant. Clic droit : mode précédent. Les modes, dans l'ordre : Conduite, Autonome, Décharger moissonneuse, Chargement et livraison, Livraison, Chargement, Tassage / Nivelage, Chargeur. Les lignes du HUD changent avec le mode." />
 		<text name="fp_help_a3_3_title" text="Continuer (&gt;&gt;)" />
 		<text name="fp_help_a3_3_text" text="Fait repartir un chauffeur qui attend (au chargement, au plein, devant une machine). En mode Autonome il a des rôles en plus : voir « Bouton &gt;&gt; en Autonome »." />
 		<text name="fp_help_a3_4_title" text="Garer (P)" />
@@ -1128,12 +1355,12 @@
 		<text name="fp_help_a4_2_title" text="Choix automatique" />
 		<text name="fp_help_a4_2_text" text="Les boutons à gauche des lignes de chargement et de déchargement font choisir à FarmPilot le meilleur point de chargement ou de vente pour le produit. Le bouton à gauche du produit : « Chargement selon le niveau de remplissage »." />
 		<text name="fp_help_a4_3_title" text="Roues dentées" />
-		<text name="fp_help_a4_3_text" text="Une roue dentée apparaît à gauche d'une ligne quand l'outil ou la remorque a des réglages : semoir, épandeur ou pulvé, remorque à balles, échange de bennes. Orange = à régler (le départ est refusé avec un message). Verte = validé. Un clic ouvre la fenêtre de réglages." />
+		<text name="fp_help_a4_3_text" text="Une roue dentée apparaît à gauche d'une ligne quand l'outil, la remorque ou le mode a des réglages : plan du champ, semoir, épandeur ou pulvé, presse, enrubanneuse, remorque à balles, barre de coupe, échange de bennes, Charger et livrer, tassage du silo. Orange = à régler (le départ est refusé avec un message). Verte = validé. Un clic ouvre la fenêtre de réglages." />
 		<text name="fp_help_a5_title" text="Raccourcis clavier" />
 		<text name="fp_help_a5_1_title" text="Touches principales" />
 		<text name="fp_help_a5_1_text" text="- Alt + 0 (pavé num.) : afficher / masquer le HUD&#10;- Clic molette : afficher / masquer la souris&#10;- Ctrl + Alt + 0 (pavé num.) : réglages FarmPilot&#10;- Ctrl + Alt + flèche droite / gauche : destination suivante / précédente&#10;- Ctrl + Alt + O / Ctrl + Alt + 4 (pavé num.) : produit suivant / précédent&#10;- Ctrl + Alt + 5 (pavé num.) : fenêtre Parcours Autonome&#10;- Ctrl + Alt + 1 (pavé num.) : gestionnaire d'itinéraires&#10;- Ctrl + Alt + M : historique des messages&#10;- Maj + C / Maj + V : copier / coller les réglages d'un véhicule à l'autre&#10;- Ctrl + Maj + F : créer les points de champ" />
 		<text name="fp_help_a5_2_title" text="Toutes les autres actions" />
-		<text name="fp_help_a5_2_text" text="Toutes les actions FarmPilot sont dans Options &gt; Commandes, sous le nom « FP - … » : activer, changer de mode, continuer, garer, régler la place de parking, faire le plein, réparer, appeler un chauffeur, entrer dans le véhicule arrivé, nommer le chauffeur, filtre des destinations, échanger les destinations, vitesse route et champ, répétitions, toutes les touches de l'éditeur. Beaucoup n'ont pas de touche par défaut : à vous de les attribuer." />
+		<text name="fp_help_a5_2_text" text="Toutes les actions FarmPilot sont dans Options &gt; Commandes, sous le nom « FP - … » : activer, changer de mode, continuer, garer, régler la place de parking, faire le plein, réparer, appeler un chauffeur, entrer dans le véhicule arrivé, nommer le chauffeur, filtre des destinations, échanger les destinations, vitesse route et champ, répétitions, reprendre au début, toutes les touches de l'éditeur. Beaucoup n'ont pas de touche par défaut : à vous de les attribuer." />
 		<text name="fp_help_a6_title" text="Messages et historique" />
 		<text name="fp_help_a6_1_title" text="Messages à l'écran" />
 		<text name="fp_help_a6_1_text" text="Chaque arrêt, attente ou refus de départ affiche un message qui en donne la raison (« réglages du semoir à valider », « pas de champ suivant réglé », « l'outil est attelé à un autre engin »…). Leur durée se règle dans Réglages &gt; Utilisateur &gt; « Notifications »." />
@@ -1146,19 +1373,25 @@
 		<text name="fp_help_b1_1_title" text="Principe" />
 		<text name="fp_help_b1_1_text" text="Choisissez une destination puis Marche. Le véhicule suit le réseau jusqu'à la destination, puis s'arrête." />
 		<text name="fp_help_b1_2_title" text="Avec un assistant à l'arrivée" />
-		<text name="fp_help_b1_2_text" text="Allumez « Démarrer à la destination » (2e rangée) : à l'arrivée, Courseplay, AIVE ou l'ouvrier du jeu prend la suite avec le parcours déjà chargé dans le véhicule. Pour que FarmPilot choisisse lui-même le parcours Courseplay et enchaîne les champs, utilisez le mode Autonome." />
+		<text name="fp_help_b1_2_text" text="Allumez « Démarrer à la destination » (2e rangée) : à l'arrivée, Courseplay, AIVE ou l'ouvrier du jeu prend la suite avec le parcours déjà chargé dans le véhicule. Pour que FarmPilot choisisse lui-même le parcours et enchaîne les champs, utilisez le mode Autonome." />
+		<text name="fp_help_b1_3_title" text="Atteler avant de partir" />
+		<text name="fp_help_b1_3_text" text="La dernière ligne du HUD est « Atteler : … », « Rien (partir tel quel) » par défaut. Choisissez une remorque ou un outil dételé de la ferme (le plus proche d'abord) : au départ, le tracteur va l'atteler (route jusque devant, marche arrière, attelage), puis conduit vers la destination. Ce qui est déjà attelé et a une place de parking est d'abord posé à sa place. Choix d'une fois : la ligne revient à « Rien » une fois attelé, et rien n'est dételé à l'arrivée. Seulement pour un départ donné par vous (jamais pour le bouton P, le plein ou la réparation).&#10;(Screen Update coming)" />
 		<text name="fp_help_b2_title" text="Livraison" />
 		<text name="fp_help_b2_1_title" text="Principe" />
 		<text name="fp_help_b2_1_text" text="Choisissez le point de déchargement puis Marche. Le véhicule y va, vide sa benne ou sa remorque (côté de vidage choisi tout seul, bâche ouverte puis refermée), puis se gare si le réglage « Se garer à la fin du travail » est sur Oui et qu'une place est réglée, sinon il s'arrête.&#10;(Screen Update coming)" />
 		<text name="fp_help_b3_title" text="Chargement et livraison" />
 		<text name="fp_help_b3_1_title" text="Principe" />
-		<text name="fp_help_b3_1_text" text="1re ligne : point de chargement. 2e ligne : point de déchargement. 3e ligne : produit. Le véhicule charge, livre, puis recommence.&#10;(Screen Update coming)" />
-		<text name="fp_help_b3_2_title" text="Boucles et choix automatique" />
-		<text name="fp_help_b3_2_text" text="Compteur de boucles : 0 = sans fin, sinon nombre de tours avant de s'arrêter (puis il se gare si c'est réglé). Les boutons à gauche des lignes font choisir automatiquement le meilleur point de chargement ou de vente." />
-		<text name="fp_help_b3_3_title" text="Cycle dans un dossier" />
-		<text name="fp_help_b3_3_text" text="Réglage véhicule « Cycle de collecte et livraison » : FarmPilot prend tour à tour les points de collecte et/ou de livraison d'un même dossier." />
-		<text name="fp_help_b3_4_title" text="Partir sans être plein" />
-		<text name="fp_help_b3_4_text" text="Réglage véhicule « Chargement arrêté : partir après » : si la benne contient déjà quelque chose et que plus rien n'entre, il part après 15 s, 30 s (par défaut), 1, 2 ou 5 min. « Non » : il attend d'être plein au niveau « Décharger le contenu » (le bon choix pour un camion en bord de champ). Un reste de moins de 1 % compte comme une benne vide." />
+		<text name="fp_help_b3_1_text" text="Le tracteur charge et livre tout seul, selon les niveaux de la ferme, en suivant une liste de tâches réglée dans la fenêtre « Charger et livrer ». Sans tâche, le départ est refusé.&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_2_title" text="Le HUD" />
+		<text name="fp_help_b3_2_text" text="Lignes « Charger : … », « Livrer : … », « Attente : … », puis « Outil AV : … » (aucun / Masse auto) ; la roue dentée à gauche ouvre la fenêtre « Charger et livrer ». Elles montrent la tâche en cours, sinon « Auto (silo avec stock) » / « Auto (besoins / meilleur prix) », ou « aucune tâche (roue dentée) ». Un clic sur une de ces lignes ouvre la fenêtre « Charger et livrer ». En haut, pendant le travail : « Livraison : produit départ → arrivée » et « Tâche n/N · charge x / y L » ; sans rien à faire : « Attente : rien à faire (vérif. toutes les 30 s) ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_3_title" text="La fenêtre « Charger et livrer »" />
+		<text name="fp_help_b3_3_text" text="Le tableau des tâches, de la plus prioritaire à la moins : produit, Charger à, Livrer à, seuil, priorité, et un repère vert quand la tâche est complète. Boutons Ajouter, Changer (ou double clic), Supprimer, Valider, Retour. En dessous :&#10;- Attente : un marqueur, ou la destination de garage (« poser la remorque, se garer » quand des places sont réglées).&#10;- Remorque (double clic ou Changer) : « Auto : la remorque adaptée à chaque tâche », « Celle attelée » (affichée seulement si une remorque est attelée), ou une remorque de la ferme, la plus proche d'abord (« … (atteler au départ) »). En Auto avec des places de remorques réglées : « Auto : adaptée à chaque tâche (places : X) ».&#10;- Vérifier les niveaux : toutes les 30 s.&#10;- Niveaux suivis : les barres des points utilisés par les tâches, mises à jour en direct.&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_4_title" text="Une tâche" />
+		<text name="fp_help_b3_4_text" text="Point de départ et point d'arrivée (un marqueur, ou Auto : le stock le plus proche pour charger, le point en manque ou le meilleur prix pour livrer), produit, niveau souhaité, priorité (Haute, Normale, Basse). Point de départ : seulement les silos et points de chargement qui vous appartiennent ; point d'arrivée : les points desservis par un marqueur à moins de 20 m, avec le prix à la tonne à droite. Liste des produits : la quantité en stock à droite de chaque produit.&#10;Fenêtre « Niveau souhaité » : à gauche 3 onglets, à droite le seuil (5 à 95 %), en bas le résumé, OK et Retour. Livrer = livrer quand l'arrivée descend sous le seuil (« &lt; 30 % »). Vider = vider quand le départ dépasse le seuil (« &gt; 80 % »). Vider tout le stock = partir dès qu'il reste du stock au départ, jusqu'à tout vider (« tout vider » dans le tableau).&#10;(Screen Update coming)" />
+		<text name="fp_help_b3_5_title" text="Comment il choisit" />
+		<text name="fp_help_b3_5_text" text="Remorque chargée : il livre ce qu'elle porte. Sinon il prend la tâche la plus urgente, selon la priorité, charge puis livre. Remorque en Auto : si celle attelée ne convient pas, il va chercher seul la remorque adaptée, où qu'elle soit : vide, qui prend le produit, que le tracteur peut tirer (5 ch par tonne pleine), et à la taille de la quantité (la plus petite qui prend tout, sinon la plus grande). La remorque vide attelée est d'abord posée à sa place de parking (sans place : il attend). « Charger à : Auto (stock) » ne prend que vos silos ; un bâtiment à plusieurs stockages compte pour une seule ligne. Rien à faire : il pose la remorque vide sur une place libre (si des places sont réglées), va à l'attente, éteint tous ses feux et regarde les niveaux toutes les 30 s. Plusieurs tracteurs : un besoin n'est pris que par un seul." />
+		<text name="fp_help_b3_6_title" text="Partir sans être plein" />
+		<text name="fp_help_b3_6_text" text="Réglage véhicule « Chargement arrêté : partir après » : si la benne contient déjà quelque chose et que plus rien n'entre, il part après 15 s, 30 s (par défaut), 1, 2 ou 5 min. « Non » : il attend d'être plein au niveau « Décharger le contenu » (le bon choix pour un camion en bord de champ). Un reste de moins de 1 % compte comme une benne vide." />
 		<text name="fp_help_b4_title" text="Chargement" />
 		<text name="fp_help_b4_1_title" text="Principe" />
 		<text name="fp_help_b4_1_text" text="Le véhicule va charger au point de la 2e ligne (produit de la 3e ligne), puis va jusqu'au point de la 1re ligne et s'arrête. Pratique pour remplir une machine avant d'aller au champ. Les semoirs, épandeurs et pulvés en mode Autonome font leur plein tout seuls (voir catégorie C)." />
@@ -1171,10 +1404,14 @@
 		<text name="fp_help_b5_3_text" text="En attendant l'appel, la benne entre dans le champ et se gare le long de la bordure, sur du sol déjà récolté, à plat, à 40 m au moins de l'entrée, du côté où travaille la machine. Les bennes suivantes se garent en file derrière. La place est retenue pour le champ. Champ plein : la benne attend au bord de la route avant l'entrée. Réglage « Attente dans le champ » (Oui par défaut)." />
 		<text name="fp_help_b5_4_title" text="Pas dans la culture" />
 		<text name="fp_help_b5_4_text" text="La benne refuse une ligne qui la ferait entrer dans la culture debout (bloc de culture entre 2 et 10 m devant). Le trajet jusqu'à la place ne passe jamais dans la culture." />
-		<text name="fp_help_b5_5_title" text="Fin du champ de la moissonneuse" />
-		<text name="fp_help_b5_5_text" text="Quand la moissonneuse a fini son champ, ses bennes partent vider ce qu'elles portent, puis rentrent à leur place de parking." />
-		<text name="fp_help_b5_6_title" text="Réglages" />
-		<text name="fp_help_b5_6_text" text="Réglages &gt; Déchargement moissonneuse : appel anticipé (niveau de remplissage qui appelle le chauffeur), appeler le 2e chauffeur, déchargement en roulant, côté de déchargement de l'ensileuse. Réglages véhicule : décalage de goulotte, distance derrière la moissonneuse, décharger le contenu, garer au champ." />
+		<text name="fp_help_b5_5_title" text="Bennes choisies automatiquement" />
+		<text name="fp_help_b5_5_text" text="Réglage « Appel auto des bennes » (onglet Déchargement moissonneuse) sur Oui : une moissonneuse ou une ensileuse qui récolte depuis 20 s sans benne choisit elle-même des tracteurs et des bennes libres (2 pour une moissonneuse, 3 pour une ensileuse). Tracteur à l'arrêt, rien d'autre d'attelé (une masse est acceptée), assez puissant (5 ch par tonne de benne pleine) ; benne qui bascule, vide ou du même produit. Elles vident à leur destination si c'est un stockage de la ferme, sinon au silo de la ferme le plus près, sinon à leur destination extérieure, sinon au meilleur prix. Si vous servez vous-même la machine avec votre tracteur et votre remorque, aucune benne n'est appelée." />
+		<text name="fp_help_b5_6_title" text="Fin du champ de la moissonneuse" />
+		<text name="fp_help_b5_6_text" text="Avec encore du grain, la moissonneuse reste sur place goulotte sortie et appelle ses bennes. Puis chaque benne vide ce qu'elle porte et va à sa place de parking (sans place : là où elle a été prise). Au champ suivant, elles sont rappelées quand la moissonneuse a repris le travail." />
+		<text name="fp_help_b5_7_title" text="Masse auto" />
+		<text name="fp_help_b5_7_text" text="Dans ce mode et les autres modes avec benne (sauf Conduite), y compris Chargement et livraison, la ligne du bas « Outil avant » propose « Masse auto ». Au départ, FarmPilot calcule la masse conseillée pour la benne (à moitié pleine) et change de masse si besoin dans la zone des masses (voir « Masse auto et zone des masses »). Remorque à aller chercher : la masse est calculée avec elle et prise d'abord, puis il va atteler la remorque. Avec une remorque, il y a toujours au moins une masse devant (la plus légère de la zone si le calcul donne moins). Pendant le travail, la masse ne change jamais.&#10;(Screen Update coming)" />
+		<text name="fp_help_b5_8_title" text="Réglages" />
+		<text name="fp_help_b5_8_text" text="Réglages &gt; Déchargement moissonneuse : appel anticipé (niveau de remplissage qui appelle le chauffeur), appeler le 2e chauffeur, déchargement en roulant, côté de déchargement de l'ensileuse. Réglages véhicule : décalage de goulotte, distance derrière la moissonneuse, décharger le contenu, garer au champ." />
 		<text name="fp_help_b6_title" text="Ensileuse" />
 		<text name="fp_help_b6_1_title" text="La benne suit par derrière" />
 		<text name="fp_help_b6_1_text" text="Avec une ensileuse, la benne vise la place derrière la machine, sur sa trace coupée, puis prend le côté libre. Elle lit le parcours Courseplay devant l'ensileuse (bout de rang, demi-tour) et garde sa place pendant que l'ensileuse tourne." />
@@ -1183,41 +1420,50 @@
 		<text name="fp_help_b6_3_title" text="Deuxième benne" />
 		<text name="fp_help_b6_3_text" text="La 2e benne suit les traces de la 1re et attend derrière elle. Elle s'écarte quand l'ensileuse ou la 1re benne revient vers elle, puis revient se placer." />
 		<text name="fp_help_b6_4_title" text="Benne pleine et fin de chantier" />
-		<text name="fp_help_b6_4_text" text="Benne pleine : elle sort par l'entrée du champ ; sinon elle recule dans ses traces, se range pour laisser passer la suivante, ou fait demi-tour dans la bande. Fin du chantier (vue aussi par Courseplay) : chaque benne vide ce qu'elle porte, puis va à son parking. Un court arrêt de l'ensileuse ne libère pas les bennes." />
-		<text name="fp_help_b7_title" text="Vider silo (bunker)" />
-		<text name="fp_help_b7_1_title" text="Principe" />
-		<text name="fp_help_b7_1_text" text="Pour un chargeur à godet : il prend dans le silo-couloir et remplit les bennes qui se présentent. Réglages véhicule : largeur et hauteur du godet si la détection n'est pas juste. Le bouton à côté du compteur choisit de vider dans une benne ou dans le BGA." />
-		<text name="fp_help_b8_title" text="Remorque choisie (ligne « Remorque »)" />
-		<text name="fp_help_b8_1_title" text="Une remorque pour le travail" />
-		<text name="fp_help_b8_1_text" text="Dans les modes avec benne (Chargement et livraison, Chargement, Livraison, Décharger moissonneuse), la 4e ligne est « Remorque ». Par défaut : « celle attelée », rien ne change. Choisissez une remorque dans la liste : bennes, plateaux, citernes et transbordeurs de la ferme, dételés, qui s'attellent derrière ce tracteur, la plus proche en premier (« nom · capacité »). Clic droit : retour à « celle attelée ».&#10;(Screen Update coming)" />
-		<text name="fp_help_b8_2_title" text="Au départ" />
-		<text name="fp_help_b8_2_text" text="Si la remorque choisie n'est pas attelée, le tracteur va la chercher par vos routes jusque devant elle, recule jusqu'au timon, l'attelle (flexibles branchés avec le mod d'attelage manuel), puis le mode démarre. Départ refusé, avec un message, si elle est attelée à un autre engin, si autre chose est déjà attelé derrière, ou si elle ne s'attelle pas à ce tracteur." />
-		<text name="fp_help_b8_3_title" text="À la fin du travail" />
-		<text name="fp_help_b8_3_text" text="Compteur de boucles fini, ou fin de chantier de l'ensileuse : si la remorque a sa place de parking et le tracteur la sienne, la remorque est posée à sa place, puis le tracteur va à la sienne." />
-		<text name="fp_help_b9_title" text="Échange de bennes" />
-		<text name="fp_help_b9_1_title" text="Principe" />
-		<text name="fp_help_b9_1_text" text="À la livraison, au lieu d'aller vider, le tracteur pose la benne pleine sur une place libre et repart tout de suite avec une benne vide. Disponible en Chargement et livraison et en Décharger moissonneuse : roue dentée à gauche de la ligne « Remorque »." />
-		<text name="fp_help_b9_2_title" text="Préparer les places" />
-		<text name="fp_help_b9_2_text" text="Créez un dossier de destinations et mettez-y un marqueur par place (au moins 4,5 m entre deux places côte à côte). Le tracteur va au marqueur et s'arrête dessus, la benne reste derrière lui. Une place est libre quand rien n'est sur la route qui arrive au marqueur (22 m côté benne, 10 m de l'autre). Laissez de la place devant les bennes vides pour qu'il puisse se mettre devant le timon et reculer. Posez au moins une benne vide et laissez au moins une place libre.&#10;(Screen Update coming)" />
-		<text name="fp_help_b9_3_title" text="Régler" />
-		<text name="fp_help_b9_3_text" text="Clic sur la roue dentée : fenêtre « Échange de bennes ». 1re ligne « Non (livraison normale) », puis chaque dossier avec son nombre de places, de places libres et de bennes vides. Choisir ou double clic. Orange = pas d'échange, verte = échange réglé." />
-		<text name="fp_help_b9_4_title" text="À la livraison" />
-		<text name="fp_help_b9_4_text" text="Benne pleine : il va sur la 1re place libre, dételle (béquille, flexibles), va atteler la benne vide la plus proche (moins de 1 % de remplissage, qui prend le même produit), puis reprend le travail. La benne vide devient la remorque de la ligne « Remorque ». Les bennes pleines restent sur les places : videz-les vous-même ou avec un autre véhicule. Deux tracteurs sur le même dossier ne visent jamais la même place ni la même benne." />
-		<text name="fp_help_b9_5_title" text="Livraison normale à la place" />
-		<text name="fp_help_b9_5_text" text="Aucune place libre, aucune benne vide qui convient, ou un train de plusieurs remorques : il livre normalement, avec un message." />
+		<text name="fp_help_b6_4_text" text="Benne pleine : elle sort par l'entrée du champ ; sinon elle recule dans ses traces, se range pour laisser passer la suivante, ou fait demi-tour dans la bande. Fin du chantier (vue aussi par Courseplay) : chaque benne vide ce qu'elle porte, puis va à son parking. Un court arrêt de l'ensileuse ne libère pas les bennes. L'ensileuse a aussi son équipe : au champ suivant, ses bennes sont rappelées du garage." />
+		<text name="fp_help_b7_title" text="Silo couloir et Tassage / Nivelage" />
+		<text name="fp_help_b7_1_title" text="Bennes au silo couloir" />
+		<text name="fp_help_b7_1_text" text="Chaque benne qui vide dans un silo couloir prend le couloir suivant (milieu, gauche, droite si le silo est assez large). Silo bâché, en fermentation ou en vidage : les bennes s'arrêtent à 20 m avec un message." />
+		<text name="fp_help_b7_2_title" text="Mode Tassage / Nivelage" />
+		<text name="fp_help_b7_2_text" text="Pour un tracteur sans benne. HUD : Silo (« Silo N (x %) »), Attente (sur le côté de l'entrée, ou un marqueur à moins de 150 m du silo), Outil AV et Outil AR (lames et rouleaux de silo dételés de la ferme). Marche : il attelle ses outils, va au silo par le réseau et tasse couloir après couloir, lame baissée à l'aller et levée au retour ; le rouleau tasse dans les deux sens. Une benne arrive : il sort sur le côté et attend, puis reprend. Fin : outils remis à leur place, tracteur garé.&#10;(Screen Update coming)" />
+		<text name="fp_help_b7_3_title" text="Fenêtre « Tassage du silo »" />
+		<text name="fp_help_b7_3_text" text="Roue dentée de la ligne Attente : silo, entrée dans le silo (marche avant ou arrière), largeur de travail, vitesse de tassage, travail de la lame (Auto selon le silo, Pousser contre le fond, Tasser sans pousser), hauteur de la lame, attente quand une benne arrive, à 100 % de tassage (Continuer ou S'arrêter). Départ refusé si aucun silo n'est choisi, si le silo est bâché, si une benne est attelée ou si un autre tracteur tasse déjà ce silo. À 100 % : message « silo tassé à 100 %, bâchage possible ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b8_title" text="Chargeur" />
+		<text name="fp_help_b8_1_title" text="Mode Chargeur" />
+		<text name="fp_help_b8_1_text" text="Pour une chargeuse, un télescopique ou un tracteur à chargeur. HUD :&#10;- Prendre : les silos couloirs (« Silo N : produit ») et les tas au sol proches.&#10;- Vider : « Benne », ou un point du jeu qui prend le produit (mélangeuse, biogaz, vente…).&#10;- Outil : le godet attelé, ou un godet dételé qu'il va atteler.&#10;- Quantité : Tout, ou de 2 000 à 100 000 L.&#10;Marche : il attelle le godet si besoin, va à la source et charge. « Benne » : une benne FarmPilot arrêtée près de la source (mode Chargement) ou une benne garée, à moins de 60 m. Point de vidage loin : il y va par le réseau, godet en position route. Fin (quantité atteinte ou source vide) : message, godet ramené à sa place s'il en a une, chargeur garé.&#10;(Screen Update coming)" />
+		<text name="fp_help_b9_title" text="Remorque choisie (ligne « Remorque »)" />
+		<text name="fp_help_b9_1_title" text="Une remorque pour le travail" />
+		<text name="fp_help_b9_1_text" text="Dans les modes avec benne (Chargement et livraison, Chargement, Livraison, Décharger moissonneuse), la 4e ligne est « Remorque ». Par défaut : « celle attelée », rien ne change. Choisissez une remorque dans la liste : bennes, plateaux, citernes et transbordeurs de la ferme, dételés, qui s'attellent derrière ce tracteur, la plus proche en premier (« nom · capacité »). Clic droit : retour à « celle attelée ».&#10;(Screen Update coming)" />
+		<text name="fp_help_b9_2_title" text="Au départ" />
+		<text name="fp_help_b9_2_text" text="Si la remorque choisie n'est pas attelée, le tracteur va la chercher par vos routes jusque devant elle, recule jusqu'au timon, l'attelle (flexibles branchés avec le mod d'attelage manuel), puis le mode démarre. Départ refusé, avec un message, si elle est attelée à un autre engin, si autre chose est déjà attelé derrière, ou si elle ne s'attelle pas à ce tracteur." />
+		<text name="fp_help_b9_3_title" text="À la fin du travail" />
+		<text name="fp_help_b9_3_text" text="Compteur de boucles fini, ou fin de chantier de l'ensileuse : si la remorque a sa place de parking et le tracteur la sienne, la remorque est posée à sa place, puis le tracteur va à la sienne." />
+		<text name="fp_help_b10_title" text="Échange de bennes" />
+		<text name="fp_help_b10_1_title" text="Principe" />
+		<text name="fp_help_b10_1_text" text="À la livraison, au lieu d'aller vider, le tracteur pose la benne pleine sur une place libre et repart tout de suite avec une benne vide. Disponible en Décharger moissonneuse : roue dentée à gauche de la ligne « Remorque ». En Chargement et livraison, les places se règlent dans la fenêtre « Charger et livrer » (ligne Remorque)." />
+		<text name="fp_help_b10_2_title" text="Préparer les places" />
+		<text name="fp_help_b10_2_text" text="Créez un dossier de destinations et mettez-y un marqueur par place (au moins 4,5 m entre deux places côte à côte). Le tracteur va au marqueur et s'arrête dessus, la benne reste derrière lui. Une place est libre quand rien n'est sur la route qui arrive au marqueur (22 m côté benne, 10 m de l'autre). Laissez de la place devant les bennes vides pour qu'il puisse se mettre devant le timon et reculer. Posez au moins une benne vide et laissez au moins une place libre.&#10;(Screen Update coming)" />
+		<text name="fp_help_b10_3_title" text="Régler" />
+		<text name="fp_help_b10_3_text" text="Clic sur la roue dentée : fenêtre « Échange de bennes ». 1re ligne « Non (livraison normale) », puis chaque dossier avec son nombre de places, de places libres et de bennes vides. Choisir ou double clic. Orange = pas d'échange, verte = échange réglé." />
+		<text name="fp_help_b10_4_title" text="À la livraison" />
+		<text name="fp_help_b10_4_text" text="Benne pleine : il va sur la 1re place libre, dételle (béquille, flexibles), va atteler la benne vide la plus proche (moins de 1 % de remplissage, qui prend le même produit), puis reprend le travail. La benne vide devient la remorque de la ligne « Remorque ». Les bennes pleines restent sur les places : videz-les vous-même ou avec un autre véhicule. Deux tracteurs sur le même dossier ne visent jamais la même place ni la même benne." />
+		<text name="fp_help_b10_5_title" text="Livraison normale à la place" />
+		<text name="fp_help_b10_5_text" text="Aucune place libre, aucune benne vide qui convient, ou un train de plusieurs remorques : il livre normalement, avec un message." />
 		<text name="fp_help_cat_C" text="FarmPilot - Mode Autonome" />
 		<text name="fp_help_c1_title" text="Principe" />
 		<text name="fp_help_c1_1_title" text="Le champ de A à Z" />
 		<text name="fp_help_c1_1_text" text="Le mode Autonome fait tout le travail d'un champ : aller chercher l'outil, faire le plein, rouler jusqu'au champ, lancer Courseplay avec le bon parcours, refaire le plein en cours de route, puis enchaîner le champ suivant ou ranger l'outil et garer le tracteur." />
 		<text name="fp_help_c1_2_title" text="Ce qu'il faut" />
-		<text name="fp_help_c1_2_text" text="Courseplay installé, avec des parcours enregistrés pour vos champs. Un outil de travail : travail du sol, semoir, planteuse, pulvé, épandeur, faucheuse, faneuse, andaineur, presse, remorque à balles… Avec seulement une benne, un plateau ou une moissonneuse, le départ est refusé." />
+		<text name="fp_help_c1_2_text" text="Un parcours : Courseplay avec des parcours enregistrés pour vos champs, ou le plan FarmPilot (voir « Le plan de champ FarmPilot »). Un outil de travail : travail du sol, semoir, planteuse, pulvé, épandeur, faucheuse, faneuse, andaineur, presse, remorque à balles… Avec seulement une benne, un plateau ou une moissonneuse, le départ est refusé." />
 		<text name="fp_help_c1_3_title" text="Sans Courseplay" />
-		<text name="fp_help_c1_3_text" text="Réglage général « Autonome sans Courseplay » : Attendre (par défaut : le chauffeur s'arrête au champ) ou Ouvrier du jeu (l'ouvrier du jeu prend le champ). Avec Courseplay installé, l'ouvrier du jeu n'est jamais utilisé." />
+		<text name="fp_help_c1_3_text" text="Réglage général « Autonome sans Courseplay », quand Courseplay n'est pas installé ou n'a aucun parcours de la largeur de l'outil (et que le plan FarmPilot n'est pas utilisé) : Attendre (par défaut : le chauffeur s'arrête au champ) ou Ouvrier du jeu (il va lui-même au champ puis travaille ; s'il s'arrête avant la fin, le tracteur reste sur place avec un message). La presse, l'enrubanneuse et la remorque à balles n'utilisent jamais Courseplay." />
+		<text name="fp_help_c1_4_title" text="Départ déjà dans le champ" />
+		<text name="fp_help_c1_4_text" text="Au départ, si le tracteur est déjà sur le champ de la destination, pas de route : le travail reprend sur place." />
 		<text name="fp_help_c2_title" text="Le HUD en Autonome" />
 		<text name="fp_help_c2_1_title" text="Les 6 lignes" />
-		<text name="fp_help_c2_1_text" text="1. Champ : le champ à travailler (« aucun » une fois garé après son dernier champ).&#10;2. Outil AV : l'outil ou la masse à atteler à l'avant (« Celui attelé » par défaut).&#10;3. Outil AR : l'outil à atteler à l'arrière (« Celui attelé » par défaut).&#10;4. Champ suivant : le champ à faire ensuite (vide par défaut).&#10;5. Outil AV suivant : l'outil avant du champ suivant.&#10;6. Outil AR suivant : l'outil arrière du champ suivant (« Le même » par défaut).&#10;Clic droit sur une ligne d'outil ou sur Champ suivant : retour à la valeur par défaut. Les roues dentées des outils sont à gauche de leur ligne." />
+		<text name="fp_help_c2_1_text" text="1. Champ : le champ à travailler.&#10;2. Outil AV : l'outil ou la masse à atteler à l'avant (« Celui attelé » par défaut).&#10;3. Outil AR : l'outil à atteler à l'arrière (« Celui attelé » par défaut).&#10;4. Champ suivant : le champ à faire ensuite (vide par défaut).&#10;5. Outil AV suivant : l'outil avant du champ suivant.&#10;6. Outil AR suivant : l'outil arrière du champ suivant (« Le même » par défaut).&#10;Clic droit sur une ligne d'outil ou sur Champ suivant : retour à la valeur par défaut. Les roues dentées des outils sont à gauche de leur ligne ; celle de la ligne Champ ouvre la fenêtre « Plan du champ ». Une fois le tracteur garé, la ligne Champ revient à « aucun » : choisissez un champ avant le prochain départ." />
 		<text name="fp_help_c2_2_title" text="Les outils dans la liste" />
-		<text name="fp_help_c2_2_text" text="La liste Outil AR montre les outils de la ferme dételés qui s'attellent derrière ce tracteur, par fonction et largeur : « Celui attelé » en tête, puis « Cultivateur (8 m) », « Semoir monograine (8,4 m) »…, triés par fonction puis largeur (sans largeur pour une remorque à balles). Deux outils identiques : la distance s'ajoute (« Faucheuse (3,4 m) · 230 m »). La liste Outil AV montre « Celui attelé », les outils frontaux (« Faucheuse (3,4 m) »), puis les masses par leur poids ; deux masses identiques sont distinguées par leur distance (« Masse (1 000 kg) · 72 m »). Un outil frontal n'est jamais proposé à l'arrière, et inversement." />
+		<text name="fp_help_c2_2_text" text="La liste Outil AR montre les outils de la ferme dételés qui s'attellent derrière ce tracteur, par fonction et largeur : « Celui attelé » en tête, puis « Cultivateur (8 m) », « Semoir monograine (8,4 m) »…, triés par fonction puis largeur (sans largeur pour une remorque à balles). Deux outils identiques : la distance s'ajoute (« Faucheuse (3,4 m) · 230 m »). La liste Outil AV montre « Celui attelé », les outils frontaux (« Faucheuse (3,4 m) »), puis les masses par leur poids et, en dernier, « Masse auto » ; deux masses identiques sont distinguées par leur distance (« Masse (1 000 kg) · 72 m »). Un outil frontal n'est jamais proposé à l'arrière, et inversement." />
 		<text name="fp_help_c2_3_title" text="Le bon champ" />
 		<text name="fp_help_c2_3_text" text="Le champ est celui du numéro du marqueur (« Champ 56 » = champ 56) s'il est à moins de 100 m ; sinon celui sous le tracteur à l'arrivée, sinon le plus proche. « Champ 52 - 53 » : le plus proche des deux. Les champs réunis d'AutoSwitch comptent comme un seul." />
 		<text name="fp_help_c3_title" text="Le parcours Courseplay" />
@@ -1229,76 +1475,95 @@
 		<text name="fp_help_c3_3_text" text="Aucun parcours à la bonne largeur, ou plusieurs sans choix retenu : le chauffeur s'arrête au champ et un message en donne la raison. Choisissez le parcours dans la fenêtre Parcours Autonome, puis relancez." />
 		<text name="fp_help_c3_4_title" text="Fenêtre Parcours Autonome" />
 		<text name="fp_help_c3_4_text" text="Bouton du HUD (en Autonome, à la place du bouton Courseplay) ou Ctrl + Alt + 5 (pavé num.), dans le véhicule avec l'outil attelé. En haut : l'outil et sa largeur. Une ligne par champ ou groupe de champs (« Champs 52 + 53 + 54 + 55 »). À droite, le parcours utilisé : « Automatique : nom du parcours » quand un seul parcours Courseplay convient, ou « Automatique (2 parcours : arrêt) » quand il y en a plusieurs : le chauffeur s'arrête alors, il faut en choisir un. Entrée (ou double clic) : passe au parcours suivant. Espace : revient sur Automatique. Échap : retour." />
-		<text name="fp_help_c4_title" text="Aller chercher l'outil, le reposer à sa place" />
-		<text name="fp_help_c4_1_title" text="Aller atteler" />
-		<text name="fp_help_c4_1_text" text="Si la ligne Outil AR n'est pas « Celui attelé », le chauffeur prend vos routes jusqu'à la place de l'outil (ou jusqu'au point du réseau devant l'outil), se met devant dans l'axe, recule, l'attelle, branche flexibles et prise de force (mod d'attelage manuel), le relève et part au champ. La route de la place n'est prise que si l'outil y est rangé dans l'axe ; sinon il va au point du réseau devant le timon." />
-		<text name="fp_help_c4_2_title" text="Outil avant et masse" />
-		<text name="fp_help_c4_2_text" text="Avec un outil sur la ligne Outil AV : s'il y a une masse devant, le tracteur va d'abord la poser au fond de sa propre place de parking (celle du tracteur), en y entrant le nez en avant. Un autre outil avant est posé à sa place, ou à côté de l'outil arrière. Puis il va devant l'outil frontal, le nez vers lui, avance jusqu'au point d'attelage (raté : il recule et recommence, 2 fois au plus), et attelle ensuite l'outil arrière comme d'habitude. Faucheuse avant + arrière n'est pas refusé." />
-		<text name="fp_help_c4_3_title" text="Fin du travail avec un outil avant" />
-		<text name="fp_help_c4_3_text" text="Dans l'ordre : outil arrière posé à sa place, outil avant posé à sa place (ou à côté de l'outil arrière, parallèle, 1 m entre les deux), masse reprise à la place du tracteur, tracteur garé. Après chaque dételage à l'avant, il recule de 8 m tout droit." />
-		<text name="fp_help_c4_4_title" text="Outil difficile à atteindre" />
-		<text name="fp_help_c4_4_text" text="Pas de chemin jusque devant l'outil : il avance (ou recule) de 10 m tout droit puis recalcule, 2 fois au plus, avant de s'arrêter avec un message. Laissez de la place devant les outils rangés." />
-		<text name="fp_help_c4_5_title" text="Reposer à sa place" />
-		<text name="fp_help_c4_5_text" text="Fin du travail sans champ suivant : si l'outil a sa place de parking et le tracteur la sienne (différente), le chauffeur pose l'outil à sa place, coupe l'outil, débranche prise de force et flexibles, le dételle, puis va garer le tracteur. Masses ignorées. Plusieurs outils attelés, ou outil sans place : il se gare comme avant, avec l'outil." />
-		<text name="fp_help_c4_6_title" text="Outils repliés avant de partir" />
-		<text name="fp_help_c4_6_text" text="Au départ, FarmPilot attend que le repli, l'attelage ou un ordre du jeu soit fini. Un repli bloqué est relancé vers la position transport (outil relevé d'abord). Un message s'affiche chaque minute tant qu'il attend." />
-		<text name="fp_help_c5_title" text="Champ suivant et outil suivant" />
-		<text name="fp_help_c5_1_title" text="Champ suivant" />
-		<text name="fp_help_c5_1_text" text="Ligne Champ suivant. Choisissez un champ dans la liste, ou clic droit sur la carte. Quand le champ en cours est fini, le champ suivant passe en 1re ligne, la ligne se vide, et le chauffeur part le travailler. Vide : il range l'outil et se gare.&#10;(Screen Update coming)" />
-		<text name="fp_help_c5_2_title" text="Outils suivants" />
-		<text name="fp_help_c5_2_text" text="Lignes Outil AV suivant et Outil AR suivant, utiles seulement avec un champ suivant. À la fin du champ : il pose les outils attelés à leur place, va chercher les outils suivants, puis part au champ suivant. Les outils suivants passent alors sur les lignes Outil AV et Outil AR." />
-		<text name="fp_help_c5_3_title" text="Quand ça ne peut pas se faire" />
-		<text name="fp_help_c5_3_text" text="Outil suivant attelé à un autre engin, ou qui ne s'attelle pas à ce tracteur : l'outil attelé est quand même posé à sa place, puis le chauffeur s'arrête avec un message. Relancez quand l'outil est libre. Outil attelé sans place de parking, ou plusieurs outils : arrêt au bout du champ avec un message." />
-		<text name="fp_help_c5_4_title" text="Bouton &gt;&gt; sur la route" />
-		<text name="fp_help_c5_4_text" text="Sur la route vers le champ, &gt;&gt; laisse ce champ et part au champ suivant, avec la même suite qu'un champ fini (outil suivant, plein). Au champ, &gt;&gt; ne fait rien : Courseplay finit le champ. Sans champ suivant : message « pas de champ suivant réglé ». Pendant un plein, un attelage ou une dépose : pas de saut." />
-		<text name="fp_help_c6_title" text="Semoir et planteuse" />
-		<text name="fp_help_c6_1_title" text="Réglages du semoir" />
-		<text name="fp_help_c6_1_text" text="Avec un semoir sur la ligne Outil AR (ou Outil AR suivant), une roue dentée apparaît. Orange : départ refusé (« réglages du semoir à valider »). Elle ouvre la fenêtre « Réglages du semoir » :&#10;- Culture à semer : seulement celles que ce semoir peut semer en cette saison (calendrier du jeu) ; une culture enregistrée hors saison s'affiche « (hors saison) ».&#10;- Charger : Semences, Charger : Engrais solide… Oui ou Non pour chacun (Entrée change la valeur).&#10;- Zone de ravitaillement : vos marqueurs à moins de 50 m d'un endroit qui a le produit (station, silo, magasin, big bags, palettes). Aucun : tous sont montrés.&#10;- Valider (touche Espace). Ensuite, la fenêtre affiche « Réglages validés : départ autorisé » et la roue dentée devient verte. Échap ferme sans valider.&#10;Le réglage est retenu par champ et par semoir ; sur un nouveau champ, la fenêtre reprend les derniers réglages du semoir." />
-		<text name="fp_help_c6_2_title" text="Le plein" />
-		<text name="fp_help_c6_2_text" text="Au départ, une fois le semoir attelé, la culture est mise sur le semoir. Si les cuves choisies ne sont pas pleines, il va faire le plein à la zone, puis part au champ. Semoir vide au champ : Courseplay s'arrête, le chauffeur sort du champ, fait le plein, revient, et Courseplay repart au dernier point. Il attend que les cuves soient pleines ; &gt;&gt; le fait repartir sans attendre." />
-		<text name="fp_help_c6_3_title" text="Réglages de Courseplay" />
-		<text name="fp_help_c6_3_text" text="FarmPilot règle Courseplay pour vous : « plein dans le champ » désactivé, engrais du semoir activé seulement si vous chargez de l'engrais." />
-		<text name="fp_help_c7_title" text="Épandeurs et pulvés" />
-		<text name="fp_help_c7_1_title" text="Réglages de l'épandeur" />
-		<text name="fp_help_c7_1_text" text="Traînés ou automoteurs. Roue dentée sur la ligne de la machine, fenêtre « Réglages de l'épandeur » :&#10;- Produit à charger (ceux que la cuve accepte).&#10;- Quantité à prendre : Plein, ou Juste ce qu'il faut pour le champ (dose x surface + 10 %, l'estimation est affichée).&#10;- Zone de ravitaillement (marqueurs près d'un endroit qui a le produit).&#10;- Valider (touche Espace). Départ refusé tant que ce n'est pas validé." />
-		<text name="fp_help_c7_2_title" text="Plein et reste" />
-		<text name="fp_help_c7_2_text" text="Le plein se fait comme pour le semoir, au départ et quand la cuve est vide au champ. À la fin du champ : même produit au champ suivant avec la même machine, le reste est gardé. Sinon, le reste est rendu au stock ou vendu, puis la suite habituelle. Lisier, fumier, digestat : le reste est aussi remis en fosse / au stock, ou vendu." />
-		<text name="fp_help_c7_3_title" text="Bouton P avec du produit" />
-		<text name="fp_help_c7_3_text" text="Bouton Garer sur un épandeur ou pulvé qui a encore plus de 20 L : il se débarrasse d'abord du reste, puis se gare (outil posé à sa place s'il en a une). Zone utilisée : celle du champ en cours, sinon la dernière réglée pour cette machine et ce produit, sinon le marqueur le plus proche qui a ce produit." />
-		<text name="fp_help_c8_title" text="Presse à balles" />
-		<text name="fp_help_c8_1_title" text="Les andains, sans Courseplay" />
-		<text name="fp_help_c8_1_text" text="Avec une presse, FarmPilot n'utilise pas Courseplay : à l'arrivée au champ, le tracteur s'arrête, cherche les andains au sol (champ et champs réunis), puis les presse un par un. La presse est dépliée, mise en route, pick-up baissé, balles posées automatiquement ; le tracteur ralentit avant la balle et s'arrête le temps de l'éjecter ou de l'enrubanner. Plus de ficelle / filet : recharge à la zone choisie (roue dentée), retour au champ, nouvelle recherche et la suite. Champ fini : presse repliée, champ suivant (sinon garage)." />
-		<text name="fp_help_c8_2_title" text="Aucun andain" />
-		<text name="fp_help_c8_2_text" text="S'il n'y a aucun andain du produit de la presse sur le champ : message « presse : aucun andain sur le champ X, en attente ». Ça arrive si le champ est déjà pressé ou si la paille a été broyée. Partie rechargée ou bouton Marche / Arrêt pendant le pressage : nouvelle recherche sur place, le pressage reprend." />
-		<text name="fp_help_c9_title" text="Remorque à balles" />
-		<text name="fp_help_c9_1_title" text="Réglages" />
-		<text name="fp_help_c9_1_text" text="Roue dentée sur la ligne de la remorque, fenêtre « Réglages de la remorque à balles » :&#10;- Balles à ramasser : Toutes, Enrubannées seulement, Non enrubannées seulement.&#10;- Zone de dépôt : en haut, les marqueurs à moins de 60 m d'un point de vente qui prend les balles (« vente · nom ») ; puis tous les autres marqueurs pour stocker.&#10;- Valider (touche Espace ; refusé tant qu'aucune zone n'est choisie)." />
-		<text name="fp_help_c9_2_title" text="Le ramassage" />
-		<text name="fp_help_c9_2_text" text="À l'arrivée au champ, FarmPilot cherche les balles que la remorque peut charger : rondes ou carrées, bonne taille, de votre ferme, au sol sur ce champ, pas en pile, d'un seul produit à la fois. Le bras passe en travail, il va à la balle la plus proche, s'aligne pour que le bras passe dessus (12 km/h loin, 6 km/h à l'approche) et le bras du jeu la prend. Balle ratée : un 2e essai, puis elle est laissée. Balle juste devant le tracteur : il recule de 10 m d'abord.&#10;(Screen Update coming)" />
-		<text name="fp_help_c9_3_title" text="Dépôt et fin" />
-		<text name="fp_help_c9_3_text" text="Remorque pleine : bras rentré, route vers la zone de dépôt, déchargement automatique, retour au champ s'il reste des balles. En zone de vente, les balles sont vendues ; en zone de stockage, posées au marqueur. Plus de balles : dernier dépôt, puis champ suivant ou parking." />
-		<text name="fp_help_c9_4_title" text="Bouton &gt;&gt; avec la remorque à balles" />
-		<text name="fp_help_c9_4_text" text="Avec des balles chargées : dépôt tout de suite, puis retour au champ. Remorque vide : le champ est laissé, suite d'un champ fini." />
-		<text name="fp_help_c10_title" text="Moissonneuse et ensileuse en Autonome (barre de coupe)" />
-		<text name="fp_help_c10_1_title" text="Le HUD de la moissonneuse" />
-		<text name="fp_help_c10_1_text" text="En mode Autonome, une moissonneuse ou une ensileuse a 4 lignes au lieu des lignes d'outils :&#10;1. Champ : c'est aussi le champ de ses bennes. Les bennes en « Décharger moissonneuse » qui ont ce champ la servent, et elles changent de champ avec elle au champ suivant (sauf si une autre moissonneuse récolte encore l'ancien).&#10;2. Barre : « auto » choisit, selon la culture du champ, une barre de la ferme qui sait la couper (coupe à blé, coupe à maïs, bec d'ensileuse). Vous pouvez aussi choisir une barre précise. Aucune barre pour cette culture : départ refusé, avec un message.&#10;3. Champ suivant.&#10;4. Barre suivante : « auto » par défaut ; elle devient la ligne Barre au champ suivant." />
-		<text name="fp_help_c10_2_title" text="Le tracteur de la remorque porte-barre" />
-		<text name="fp_help_c10_2_text" text="La roue dentée de la ligne Barre ouvre la fenêtre « Transport de la barre ». Orange : le tracteur libre le plus proche (à l'arrêt, rien d'attelé derrière ; une masse ou un outil avant ne gênent pas). Verte : le tracteur que vous avez choisi. Un tracteur déjà attelé à la remorque est toujours pris en premier." />
-		<text name="fp_help_c10_3_title" text="Le déroulement" />
-		<text name="fp_help_c10_3_text" text="1. Vous lancez la moissonneuse sans barre.&#10;2. Le tracteur attelle la remorque porte-barre et l'amène vers le champ. Il l'arrête à un endroit dégagé du côté où la moissonneuse arrive (pas de blé debout, de fossé, d'eau ni d'obstacle) ; sinon il cherche un autre endroit dégagé à moins de 1 km.&#10;3. La moissonneuse le suit à distance, s'arrête avant le chemin du champ et attend que la remorque soit en place. Le bandeau dit alors « Attendre l'autre machine ».&#10;4. Elle attelle la barre en marche avant, recule et démarre son parcours Courseplay. Le tracteur range la remorque vide à sa place, puis se gare : il est libre.&#10;5. Champ fini : un tracteur ramène la remorque dans le champ, la moissonneuse y repose la barre, puis va à sa place. Le tracteur range la remorque." />
-		<text name="fp_help_c10_4_title" text="Barre sans remorque (coupe à maïs posée par terre)" />
-		<text name="fp_help_c10_4_text" text="La moissonneuse va la chercher seule, sans tracteur. Pour la reposer, elle va à la place de parking de la barre si elle en a une, sinon là où elle l'a prise (même endroit, même sens). Donnez une place de parking à vos barres posées par terre : l'endroit retenu est perdu au rechargement de la partie." />
-		<text name="fp_help_c10_5_title" text="Changement de barre au champ suivant" />
-		<text name="fp_help_c10_5_text" text="Blé puis maïs : la coupe à blé repart sur sa remorque, puis la moissonneuse prend la coupe à maïs. Maïs puis blé : la coupe à maïs est reposée, puis le tracteur amène la coupe à blé au champ suivant." />
-		<text name="fp_help_c10_6_title" text="Si ça bloque" />
-		<text name="fp_help_c10_6_text" text="Pas de chemin jusqu'à la barre : la moissonneuse demande au tracteur de déplacer la remorque (3 fois au plus), puis les deux s'arrêtent avec le message « pas de chemin jusqu'à l'avant de l'outil »." />
-		<text name="fp_help_c11_title" text="Carburant, messages, conseils" />
-		<text name="fp_help_c11_1_title" text="Plein de carburant" />
-		<text name="fp_help_c11_1_text" text="Courseplay s'arrête faute de carburant : FarmPilot sort du champ (si l'entrée est à plus de 30 m), fait le plein à la pompe la plus proche, revient, et Courseplay repart là où il s'était arrêté. Réglez dans Courseplay « attendre le plein » sur Non. Champ fini avec un champ suivant et réservoir (gazole ou AdBlue) sous 20 % : plein d'abord." />
-		<text name="fp_help_c11_2_title" text="Bouton &gt;&gt; en Autonome (résumé)" />
-		<text name="fp_help_c11_2_text" text="Pendant un plein : repartir sans attendre. Sur la route : champ suivant. Remorque à balles : dépôt ou champ laissé. Au champ avec Courseplay : rien." />
-		<text name="fp_help_c11_3_title" text="Conseils" />
-		<text name="fp_help_c11_3_text" text="- Réglez une place de parking pour chaque outil et pour chaque tracteur.&#10;- Enregistrez vos parcours Courseplay à la largeur exacte de vos outils.&#10;- Laissez de la place devant les outils et les bennes rangés.&#10;- Vérifiez les roues dentées : orange = départ refusé." />
+		<text name="fp_help_c4_title" text="Le plan de champ FarmPilot" />
+		<text name="fp_help_c4_1_title" text="Source du parcours" />
+		<text name="fp_help_c4_1_text" text="Réglage général « Source du parcours (travail au champ) » : Courseplay, FarmPilot, ou Auto (par défaut : le plan FarmPilot quand Courseplay n'est pas installé ou n'a aucun parcours de la largeur de l'outil sur le champ). Vaut pour le travail du sol, les semoirs, les pulvés et les épandeurs." />
+		<text name="fp_help_c4_2_title" text="Fenêtre « Plan du champ »" />
+		<text name="fp_help_c4_2_text" text="Roue dentée de la ligne Champ, ou bouton Plan du HUD. Il faut d'abord choisir l'outil sur la ligne Outil (attelé ou non) : sinon la roue dentée a un point rouge, ne s'ouvre pas et un message le rappelle. Le champ de la 1re ligne est dessiné avec son plan, même depuis la ferme. Réglages :&#10;- Ordre (lignes puis fourrières, ou l'inverse), Fourrières (nombre de tours), Sens des passes (Auto ou un angle).&#10;- Départ : près de l'entrée, ou Commencer ici / Finir ici d'un clic sur le dessin du champ.&#10;- Demi-tour (Auto avec recul, ou Sans recul), Coins (Auto, Arrondis, À angle droit), Sens des tours (Auto, Horaire, Anti-horaire).&#10;- Chevauchement, Débord 1re fourrière, Point de départ (Premier point, Point le plus proche, Auto).&#10;Les tours de fourrière sont faits en entier (pointes et coins aigus compris) et les lignes du centre vont jusqu'au bord vraiment fait. En bas : couverture, manques et doubles. Boutons : Aperçu au sol, Enregistrer le plan, Recalculer le plan (avancement remis à zéro ; refusé si un tracteur travaille avec ce plan). Le plan enregistré est repris par le mode Autonome pour ce champ et ces outils.&#10;(Screen Update coming)" />
+		<text name="fp_help_c4_3_title" text="Au travail" />
+		<text name="fp_help_c4_3_text" text="Le tracteur suit le plan : fourrières et lignes ; au bout de chaque ligne, le demi-tour est calculé sur place depuis sa vraie position. L'avancement est retenu : arrêté puis relancé, il reprend où il était. Cuve vide ou réservoir bas : il retient le point, va faire le plein, revient et reprend. Demi-tour impossible : arrêt avec le message « Obstacle au demi-tour ». Épandre du fumier ou du lisier sur une culture demande votre confirmation." />
+		<text name="fp_help_c4_4_title" text="Plan au sol" />
+		<text name="fp_help_c4_4_text" text="Bouton du HUD : clic gauche affiche ou cache le plan au sol (30 m devant, 10 m derrière) ; clic droit : le plan entier. Les manœuvres calculées s'y dessinent aussi, les reculs dans leur couleur. Le même bouton montre aussi, pour le véhicule où vous êtes assis, le trajet calculé hors de vos routes (au champ, vers l'outil…) ; jamais les routes du réseau." />
+		<text name="fp_help_c5_title" text="Aller chercher l'outil, le reposer à sa place" />
+		<text name="fp_help_c5_1_title" text="Aller atteler" />
+		<text name="fp_help_c5_1_text" text="Si la ligne Outil AR n'est pas « Celui attelé », le chauffeur prend vos routes jusqu'à la place de l'outil (ou jusqu'au point du réseau devant l'outil), se met devant dans l'axe, recule, l'attelle, branche flexibles et prise de force (mod d'attelage manuel), le relève et part au champ. La route de la place n'est prise que si l'outil y est rangé dans l'axe ; sinon il va au point du réseau devant le timon." />
+		<text name="fp_help_c5_2_title" text="Outil avant et masse" />
+		<text name="fp_help_c5_2_text" text="Avec un outil sur la ligne Outil AV : s'il y a une masse devant, le tracteur va d'abord la poser au fond de sa propre place de parking (celle du tracteur), en y entrant le nez en avant. Un autre outil avant est posé à sa place, ou à côté de l'outil arrière. Puis il va devant l'outil frontal, le nez vers lui, avance jusqu'au point d'attelage (raté : il recule et recommence, 2 fois au plus), et attelle ensuite l'outil arrière comme d'habitude. Faucheuse avant + arrière n'est pas refusé." />
+		<text name="fp_help_c5_3_title" text="Fin du travail avec un outil avant" />
+		<text name="fp_help_c5_3_text" text="Dans l'ordre : outil arrière posé à sa place, outil avant posé à sa place (ou à côté de l'outil arrière, parallèle, 1 m entre les deux), masse reprise à la place du tracteur, tracteur garé. Après chaque dételage à l'avant, il recule de 8 m tout droit." />
+		<text name="fp_help_c5_4_title" text="Zone des outils" />
+		<text name="fp_help_c5_4_text" text="Un tracteur qui va poser un outil, en chercher un ou se garer réserve la zone autour de la place (30 m). Si un autre tracteur l'a déjà, il attend sur la route à 45 m (« Attend que X libère la zone des outils »), sans jamais bloquer sans fin." />
+		<text name="fp_help_c5_5_title" text="Masse auto et zone des masses" />
+		<text name="fp_help_c5_5_text" text="Ligne Outil AV, dernier choix « Masse auto » : FarmPilot calcule la masse conseillée pour l'outil arrière (mêmes règles que la masse avant d'AutoSwitch) et le tracteur va prendre la bonne masse dans la zone des masses ; à la fin, elle y est rangée. Créer la zone : faites une destination là où le tracteur arrive en marche avant, puis, dans la fenêtre de modification de la destination, bouton « Zone des masses » : un carré blanc au sol, 20 m après le point, 5 places côte à côte (1,8 m de profondeur). Le même bouton la retire. La zone est gardée dans la sauvegarde. Toute masse posée dans le carré peut être prise. Une masse choisie à la main passe avant." />
+		<text name="fp_help_c5_6_title" text="Outil difficile à atteindre" />
+		<text name="fp_help_c5_6_text" text="Pas de chemin jusque devant l'outil : il avance (ou recule) de 10 m tout droit puis recalcule, 2 fois au plus, avant de s'arrêter avec un message. Laissez de la place devant les outils rangés." />
+		<text name="fp_help_c5_7_title" text="Reposer à sa place" />
+		<text name="fp_help_c5_7_text" text="Fin du travail sans champ suivant : si l'outil a sa place de parking et le tracteur la sienne (différente), le chauffeur pose l'outil à sa place, coupe l'outil, débranche prise de force et flexibles, le dételle, puis va garer le tracteur. Masses ignorées. Plusieurs outils attelés, ou outil sans place : il se gare comme avant, avec l'outil." />
+		<text name="fp_help_c5_8_title" text="Outils repliés avant de partir" />
+		<text name="fp_help_c5_8_text" text="Au départ, FarmPilot attend que le repli, l'attelage ou un ordre du jeu soit fini. Un repli bloqué est relancé vers la position transport (outil relevé d'abord). Un message s'affiche chaque minute tant qu'il attend." />
+		<text name="fp_help_c6_title" text="Champ suivant et outil suivant" />
+		<text name="fp_help_c6_1_title" text="Champ suivant" />
+		<text name="fp_help_c6_1_text" text="Ligne Champ suivant. Choisissez un champ dans la liste, ou clic droit sur la carte. Quand le champ en cours est fini, le champ suivant passe en 1re ligne, la ligne se vide, et le chauffeur part le travailler. Vide : il range l'outil et se gare.&#10;(Screen Update coming)" />
+		<text name="fp_help_c6_2_title" text="Outils suivants" />
+		<text name="fp_help_c6_2_text" text="Lignes Outil AV suivant et Outil AR suivant, utiles seulement avec un champ suivant. À la fin du champ : il pose les outils attelés à leur place, va chercher les outils suivants, puis part au champ suivant. Les outils suivants passent alors sur les lignes Outil AV et Outil AR." />
+		<text name="fp_help_c6_3_title" text="Quand ça ne peut pas se faire" />
+		<text name="fp_help_c6_3_text" text="Outil suivant attelé à un autre engin, ou qui ne s'attelle pas à ce tracteur : l'outil attelé est quand même posé à sa place, puis le chauffeur s'arrête avec un message. Relancez quand l'outil est libre. Outil attelé sans place de parking, ou plusieurs outils : arrêt au bout du champ avec un message." />
+		<text name="fp_help_c6_4_title" text="Bouton &gt;&gt; sur la route" />
+		<text name="fp_help_c6_4_text" text="Sur la route vers le champ, &gt;&gt; laisse ce champ et part au champ suivant, avec la même suite qu'un champ fini (outil suivant, plein). Au champ, &gt;&gt; ne fait rien : Courseplay finit le champ. Sans champ suivant : message « pas de champ suivant réglé ». Pendant un plein, un attelage ou une dépose : pas de saut." />
+		<text name="fp_help_c7_title" text="Semoir et planteuse" />
+		<text name="fp_help_c7_1_title" text="Réglages du semoir" />
+		<text name="fp_help_c7_1_text" text="Avec un semoir sur la ligne Outil AR (ou Outil AR suivant), une roue dentée apparaît. Orange : départ refusé (« réglages du semoir à valider »). Elle ouvre la fenêtre « Réglages du semoir » :&#10;- Culture à semer : seulement celles que ce semoir peut semer en cette saison (calendrier du jeu) ; une culture enregistrée hors saison s'affiche « (hors saison) ».&#10;- Charger : Semences, Charger : Engrais solide… Oui ou Non pour chacun (Entrée change la valeur).&#10;- Zone de ravitaillement : vos marqueurs à moins de 50 m d'un endroit qui a le produit (station, silo, magasin, big bags, palettes). Aucun : tous sont montrés.&#10;- Valider (touche Espace). Ensuite, la fenêtre affiche « Réglages validés : départ autorisé » et la roue dentée devient verte. Échap ferme sans valider.&#10;Le réglage est retenu par champ et par semoir ; sur un nouveau champ, la fenêtre reprend les derniers réglages du semoir. Ce que le jeu achète pour l'ouvrier (options du jeu : semences, engrais, lisier, fumier) n'est jamais chargé : la zone de ravitaillement devient facultative." />
+		<text name="fp_help_c7_2_title" text="Le plein" />
+		<text name="fp_help_c7_2_text" text="Au départ, une fois le semoir attelé, la culture est mise sur le semoir. Si les cuves choisies ne sont pas pleines, il va faire le plein à la zone, puis part au champ. Semoir vide au champ : Courseplay s'arrête, le chauffeur sort du champ, fait le plein, revient, et Courseplay repart au dernier point. Il attend que les cuves soient pleines ; &gt;&gt; le fait repartir sans attendre." />
+		<text name="fp_help_c7_3_title" text="Réglages de Courseplay" />
+		<text name="fp_help_c7_3_text" text="FarmPilot règle Courseplay pour vous : « plein dans le champ » désactivé, engrais du semoir activé seulement si vous chargez de l'engrais." />
+		<text name="fp_help_c8_title" text="Épandeurs et pulvés" />
+		<text name="fp_help_c8_1_title" text="Réglages de l'épandeur" />
+		<text name="fp_help_c8_1_text" text="Traînés ou automoteurs. Roue dentée sur la ligne de la machine, fenêtre « Réglages de l'épandeur » :&#10;- Produit à charger (ceux que la cuve accepte).&#10;- Quantité à prendre : Plein, ou Juste ce qu'il faut pour le champ (dose x surface + 10 %, l'estimation est affichée).&#10;- Zone de ravitaillement (marqueurs près d'un endroit qui a le produit).&#10;- Valider (touche Espace). Départ refusé tant que ce n'est pas validé." />
+		<text name="fp_help_c8_2_title" text="Plein et reste" />
+		<text name="fp_help_c8_2_text" text="Le plein se fait comme pour le semoir, au départ et quand la cuve est vide au champ. À la fin du champ : même produit au champ suivant avec la même machine, le reste est gardé. Sinon, le reste est vidé en big bags ou IBC à la zone de plein, puis la suite habituelle. Lisier, fumier, digestat ou machine sans déchargement : le reste est gardé." />
+		<text name="fp_help_c8_3_title" text="Bouton P avec du produit" />
+		<text name="fp_help_c8_3_text" text="Bouton Garer sur un épandeur ou pulvé qui a encore plus de 20 L : il va d'abord vider le reste en big bags ou IBC, puis se gare (outil posé à sa place s'il en a une). Zone utilisée : celle du champ en cours, sinon la dernière réglée pour cette machine et ce produit, sinon le marqueur le plus proche qui a ce produit." />
+		<text name="fp_help_c9_title" text="Presse à balles" />
+		<text name="fp_help_c9_1_title" text="La presse sans Courseplay" />
+		<text name="fp_help_c9_1_text" text="Une presse en Autonome n'utilise jamais Courseplay. À l'arrivée, FarmPilot cherche les andains au sol (« Cherche les andains »), puis les presse un par un, le plus proche d'abord : le pick-up suit le milieu de l'andain, puis demi-tour dans le champ vers le suivant (« Presse les andains (fait/total) »). Il ralentit quand la balle est presque finie et s'arrête pour l'éjecter. Les balles posées sont contournées." />
+		<text name="fp_help_c9_2_title" text="Ficelle et filet" />
+		<text name="fp_help_c9_2_text" text="Roue dentée de la ligne de la presse : fenêtre « Réglages de la presse », « Zone de recharge (ficelle / filet) ». Orange : départ refusé. Plus de ficelle ou de filet : presse repliée, recharge à la zone, retour au champ.&#10;(Screen Update coming)" />
+		<text name="fp_help_c9_3_title" text="Pas d'andain" />
+		<text name="fp_help_c9_3_text" text="« presse : aucun andain sur le champ X, en attente ». Andains inatteignables : après plusieurs essais, champ suivant." />
+		<text name="fp_help_c10_title" text="Remorque à balles et enrubanneuse" />
+		<text name="fp_help_c10_1_title" text="Réglages" />
+		<text name="fp_help_c10_1_text" text="Roue dentée sur la ligne de la remorque, fenêtre « Réglages de la remorque à balles » :&#10;- Balles à ramasser : Toutes, Enrubannées seulement, Non enrubannées seulement.&#10;- Décalage de visée : 10 cm par défaut, si le bras touche les balles.&#10;- Zone de dépôt : en haut, les marqueurs à moins de 60 m d'un point de vente qui prend les balles (« vente · nom ») ; puis tous les autres marqueurs pour stocker.&#10;- Valider (touche Espace ; refusé tant qu'aucune zone n'est choisie)." />
+		<text name="fp_help_c10_2_title" text="Le ramassage" />
+		<text name="fp_help_c10_2_text" text="À l'arrivée au champ, FarmPilot cherche les balles que la remorque peut charger : rondes ou carrées, bonne taille, de votre ferme, au sol sur ce champ ou à moins de 10 m de son bord, pas en pile, d'un seul produit à la fois. Le bandeau dit « Ramasse les balles (prises/restantes) ». Le bras passe en travail, il va à la balle la plus proche, s'aligne pour que le bras passe dessus (12 km/h loin, 6 km/h à l'approche) et le bras du jeu la prend. Balle ratée : un 2e essai, puis elle est laissée. Balle juste devant le tracteur : il recule de 10 m d'abord.&#10;(Screen Update coming)" />
+		<text name="fp_help_c10_3_title" text="Dépôt et fin" />
+		<text name="fp_help_c10_3_text" text="Remorque pleine : bras rentré, route vers la zone de dépôt, déchargement automatique, retour au champ s'il reste des balles. En zone de vente, les balles sont vendues ; en zone de stockage, posées au marqueur. Plus de balles : dernier dépôt, puis champ suivant ou parking." />
+		<text name="fp_help_c10_4_title" text="Bouton &gt;&gt; avec la remorque à balles" />
+		<text name="fp_help_c10_4_text" text="Avec des balles chargées : dépôt tout de suite, puis retour au champ. Remorque vide : le champ est laissé, suite d'un champ fini." />
+		<text name="fp_help_c10_5_title" text="Enrubanneuse" />
+		<text name="fp_help_c10_5_text" text="Enrubanneuse traînée du jeu avec bras de prise. Roue dentée : « Zone de recharge du film » et « Décalage de visée ». Au champ, elle va chercher chaque balle comme la remorque à balles, l'enrubanne et la pose sur place (« Enrubanne les balles (faites/restantes) »). Plus de film : recharge à la zone, puis retour au champ.&#10;(Screen Update coming)" />
+		<text name="fp_help_c11_title" text="Moissonneuse et ensileuse en Autonome (barre de coupe)" />
+		<text name="fp_help_c11_1_title" text="Le HUD de la moissonneuse" />
+		<text name="fp_help_c11_1_text" text="En mode Autonome, une moissonneuse ou une ensileuse a 4 lignes au lieu des lignes d'outils :&#10;1. Champ : c'est aussi le champ de ses bennes. Les bennes en « Décharger moissonneuse » qui ont ce champ la servent, et elles changent de champ avec elle au champ suivant (sauf si une autre moissonneuse récolte encore l'ancien).&#10;2. Barre : « auto » choisit, selon la culture du champ, une barre de la ferme qui sait la couper (coupe à blé, coupe à maïs, bec d'ensileuse). Vous pouvez aussi choisir une barre précise. Aucune barre pour cette culture : départ refusé, avec un message.&#10;3. Champ suivant.&#10;4. Barre suivante : « auto » par défaut ; elle devient la ligne Barre au champ suivant." />
+		<text name="fp_help_c11_2_title" text="Le tracteur de la remorque porte-barre" />
+		<text name="fp_help_c11_2_text" text="La roue dentée de la ligne Barre ouvre la fenêtre « Transport de la barre ». Orange : le tracteur libre le plus proche (à l'arrêt, rien d'attelé derrière ; une masse ou un outil avant ne gênent pas). Verte : le tracteur que vous avez choisi. Un tracteur déjà attelé à la remorque est toujours pris en premier." />
+		<text name="fp_help_c11_3_title" text="Le déroulement" />
+		<text name="fp_help_c11_3_text" text="1. Vous lancez la moissonneuse sans barre.&#10;2. Le tracteur attelle la remorque porte-barre et l'amène vers le champ. Il l'arrête à un endroit dégagé du côté où la moissonneuse arrive (pas de blé debout, de fossé, d'eau ni d'obstacle) ; sinon il cherche un autre endroit dégagé à moins de 1 km.&#10;3. La moissonneuse le suit à distance, s'arrête avant le chemin du champ et attend que la remorque soit en place. Le bandeau dit alors « Attendre l'autre machine ».&#10;4. Elle attelle la barre en marche avant, recule et démarre son parcours Courseplay. Le tracteur range la remorque vide à sa place, puis se gare : il est libre.&#10;5. Champ fini : un tracteur ramène la remorque dans le champ, la moissonneuse y repose la barre, puis va à sa place. Le tracteur range la remorque." />
+		<text name="fp_help_c11_4_title" text="Barre sans remorque (coupe à maïs posée par terre)" />
+		<text name="fp_help_c11_4_text" text="La moissonneuse va la chercher seule, sans tracteur. Pour la reposer, elle va à la place de parking de la barre si elle en a une, sinon là où elle l'a prise (même endroit, même sens). Donnez une place de parking à vos barres posées par terre : l'endroit retenu est perdu au rechargement de la partie." />
+		<text name="fp_help_c11_5_title" text="Changement de barre au champ suivant" />
+		<text name="fp_help_c11_5_text" text="Blé puis maïs : la coupe à blé repart sur sa remorque, puis la moissonneuse prend la coupe à maïs. Maïs puis blé : la coupe à maïs est reposée, puis le tracteur amène la coupe à blé au champ suivant." />
+		<text name="fp_help_c11_6_title" text="Jamais de route avec la coupe montée" />
+		<text name="fp_help_c11_6_text" text="Une moissonneuse ne quitte jamais un champ avec la coupe montée : la coupe est d'abord reposée sur sa remorque (tracteur rappelé du garage si besoin). Pas de remorque vide ou pas de tracteur libre : elle reste sur place avec un message et réessaie chaque minute. Seule exception : la coupe sans remorque (maïs), qu'elle conduit elle-même à sa place." />
+		<text name="fp_help_c11_7_title" text="Si ça bloque" />
+		<text name="fp_help_c11_7_text" text="Pas de chemin jusqu'à la barre : la moissonneuse demande au tracteur de déplacer la remorque (3 fois au plus), puis les deux s'arrêtent avec le message « pas de chemin jusqu'à l'avant de l'outil »." />
+		<text name="fp_help_c12_title" text="Carburant, messages, conseils" />
+		<text name="fp_help_c12_1_title" text="Plein de carburant" />
+		<text name="fp_help_c12_1_text" text="Courseplay s'arrête faute de carburant : FarmPilot sort du champ (si l'entrée est à plus de 30 m), fait le plein à la pompe la plus proche, revient, et Courseplay repart là où il s'était arrêté. Réglez dans Courseplay « attendre le plein » sur Non. Avec la presse et le plan FarmPilot : réglage véhicule « Plein pendant le travail sous » (Jamais, 5 à 20 %, 5 % par défaut) ; sous ce niveau, il retient sa place, va à la pompe, revient et reprend. Champ fini avec un champ suivant et réservoir (gazole ou AdBlue) sous 20 % : plein d'abord." />
+		<text name="fp_help_c12_2_title" text="Bouton &gt;&gt; en Autonome (résumé)" />
+		<text name="fp_help_c12_2_text" text="Pendant un plein : repartir sans attendre. Sur la route : champ suivant. Remorque à balles : dépôt ou champ laissé. Au champ avec Courseplay : rien." />
+		<text name="fp_help_c12_3_title" text="Conseils" />
+		<text name="fp_help_c12_3_text" text="- Réglez une place de parking pour chaque outil et pour chaque tracteur.&#10;- Enregistrez vos parcours Courseplay à la largeur exacte de vos outils.&#10;- Laissez de la place devant les outils et les bennes rangés.&#10;- Vérifiez les roues dentées : orange = départ refusé." />
 		<text name="fp_help_cat_D" text="FarmPilot - Sur la route" />
 		<text name="fp_help_d1_title" text="Parking" />
 		<text name="fp_help_d1_1_title" text="Places de parking" />
@@ -1313,20 +1578,22 @@
 		<text name="fp_help_d2_1_title" text="Freinage et distance" />
 		<text name="fp_help_d2_1_text" text="Il regarde la route devant et ralentit progressivement avant un obstacle. Il suit un véhicule plus lent à sa vitesse et garde 3 m derrière un autre véhicule FarmPilot. Derrière un véhicule sur le pont-bascule, avec un chauffeur ou dans une file, il attend sans contourner." />
 		<text name="fp_help_d2_2_title" text="Petit écart" />
-		<text name="fp_help_d2_2_text" text="Un obstacle d'un seul côté (poteau, cône, balle, voiture garée) est évité par un léger décalage, sans s'arrêter, puis il revient sur sa ligne. Les poteaux qui sont sur votre route sont vus dès le calcul : la route passe à côté avec la largeur de l'attelage plus 30 cm (sauf fossé, talus, pont ou murs)." />
+		<text name="fp_help_d2_2_text" text="Un obstacle d'un seul côté (poteau, cône, balle, voiture garée, coin de muret, bord de toit) est évité par un léger décalage qui commence à 25 m, sans s'arrêter, puis il revient sur sa ligne. Les objets fixes sont vus sur toute la largeur et la hauteur de l'attelage. S'il a dû s'arrêter, il recule un peu et se décale de 1 à 2,5 m du côté libre. Le contournement ne sert que si l'écart est impossible. Les poteaux qui sont sur votre route sont vus dès le calcul : la route passe à côté avec la largeur de l'attelage plus 30 cm (sauf fossé, talus, pont ou murs)." />
 		<text name="fp_help_d2_3_title" text="Contournement" />
-		<text name="fp_help_d2_3_text" text="Bloqué par un objet fixe (objet tombé, muret, arbre, véhicule arrêté depuis longtemps) : il recule puis calcule un chemin pour rejoindre sa route plus loin. Devant un portail, il attend. Réglages : contournement oui/non, délai, recul avant contournement." />
-		<text name="fp_help_d2_4_title" text="Pousse sans avancer" />
-		<text name="fp_help_d2_4_text" text="S'il doit rouler mais n'avance pas de 50 cm en 3 s, il recule de 3 à 5 m et passe à côté, du côté libre. S'il pousse encore, il recule et calcule un contournement." />
-		<text name="fp_help_d2_5_title" text="Passage bouché" />
-		<text name="fp_help_d2_5_text" text="Après deux contournements ratés devant le même objet fixe, il avance au pas (2,5 km/h). S'il reste coincé, le passage est retenu comme bouché pour cette largeur d'attelage et les plus larges (sauvé dans la partie) et il fait demi-tour par une autre route. Les départs suivants évitent ce passage. Un passage dont les points ont bougé dans l'éditeur est oublié. Pour tout oublier : supprimez FarmPilot_PassagesBouches.xml du dossier de la partie, jeu fermé." />
+		<text name="fp_help_d2_3_text" text="Bloqué par un objet fixe (objet tombé, muret, arbre, véhicule arrêté depuis longtemps) : il recule puis calcule un chemin pour rejoindre sa route plus loin. Devant un portail, il attend. Toujours actif : il attend 15 s et recule de 10 m avant de contourner." />
+		<text name="fp_help_d2_4_title" text="Portails" />
+		<text name="fp_help_d2_4_text" text="Un portail ou une barrière de la carte, fermé sur la route, est ouvert quand le véhicule arrive à 50 m ; il roule à 10 km/h et attend qu'il soit ouvert, puis le referme quand tout l'attelage est passé. Un portail que vous avez ouvert reste ouvert." />
+		<text name="fp_help_d2_5_title" text="Pousse sans avancer" />
+		<text name="fp_help_d2_5_text" text="S'il doit rouler mais n'avance pas de 50 cm en 3 s, il recule de 3 à 5 m et passe à côté, du côté libre. S'il pousse encore, il recule et calcule un contournement." />
+		<text name="fp_help_d2_6_title" text="Passage bouché" />
+		<text name="fp_help_d2_6_text" text="Après deux contournements ratés devant le même objet fixe, il avance au pas (2,5 km/h). S'il reste coincé, le passage est retenu comme bouché pour cette largeur d'attelage et les plus larges (sauvé dans la partie) et il fait demi-tour par une autre route. Les départs suivants évitent ce passage. Un passage dont les points ont bougé dans l'éditeur est oublié. Pour tout oublier : supprimez FarmPilot_PassagesBouches.xml du dossier de la partie, jeu fermé." />
 		<text name="fp_help_d3_title" text="Croisement face à face" />
 		<text name="fp_help_d3_1_title" text="Sur route à double sens" />
 		<text name="fp_help_d3_1_text" text="Deux véhicules FarmPilot qui vont se retrouver nez à nez sont vus de loin (250 m) : ils ralentissent et s'arrêtent à bonne distance. L'un se range sur le bas-côté (place calculée avec la taille des deux attelages, la pente, l'eau et les champs), l'autre passe, ou l'un recule. Le véhicule vide cède en premier, puis celui sans remorque. Une remorque de coupe ne recule jamais." />
 		<text name="fp_help_d3_2_title" text="Chemins à voie unique" />
 		<text name="fp_help_d3_2_text" text="Priorité à celui qui est déjà engagé. Celui qui cède s'arrête 15 m avant l'entrée du chemin et attend que l'autre soit passé (plus 10 m). Celui qui ne peut pas reculer prend une autre route et revient plus tard." />
 		<text name="fp_help_d3_3_title" text="En cas d'échec" />
-		<text name="fp_help_d3_3_text" text="Après deux échecs, message rouge et pause de 5 minutes pour la paire. Réglages : croisement oui/non, délai avant croisement, recul maximum, marge entre les attelages, côté de circulation (droite ou gauche)." />
+		<text name="fp_help_d3_3_text" text="Après deux échecs, message rouge et pause de 5 minutes pour la paire. Le croisement est toujours actif (5 s d'attente, 50 m de recul au plus, 0,6 m de marge). Seul réglage : Côté de circulation (droite ou gauche)." />
 		<text name="fp_help_d4_title" text="Intersections" />
 		<text name="fp_help_d4_1_title" text="Les points rouges" />
 		<text name="fp_help_d4_1_text" text="Marquez les croisements dangereux comme Intersection dans l'éditeur (voir « Types de routes »). Avant de traverser ou de s'insérer, le véhicule ralentit (20 puis 8 km/h), regarde les voies sur 120 m et s'arrête juste avant le premier point rouge si un véhicule arrive (trafic, tracteur, joueur). Puis il traverse sans s'arrêter." />
@@ -1340,21 +1607,23 @@
 		<text name="fp_help_d5_3_title" text="Fin de route trop serrée" />
 		<text name="fp_help_d5_3_text" text="Si le dernier virage avant la destination est trop serré, FarmPilot prévoit avant de partir une manœuvre (avancer, reculer, repartir), ou une autre arrivée par un détour, et garde la plus rapide. Avec un outil traîné, il ne recule que tout droit, 8 m au plus." />
 		<text name="fp_help_d5_4_title" text="Clignotants" />
-		<text name="fp_help_d5_4_text" text="Avec « Clignotant automatique », le clignotant s'allume à la distance réglée (« Distance clignotant », 20 à 100 m) avant un virage ou un carrefour, et reste allumé jusqu'à ce que le tracteur soit de nouveau droit. Pas de clignotant pour un écart. Moteur coupé : il s'éteint." />
+		<text name="fp_help_d5_4_text" text="« Clignotant automatique » sur Oui : le clignotant s'allume à la distance réglée (« Distance clignotant », 20 à 100 m) avant un virage ou un carrefour du réseau, et reste allumé jusqu'à ce que le tracteur soit de nouveau droit. Pas de clignotant pour un écart. Moteur coupé : il s'éteint." />
 		<text name="fp_help_d6_title" text="Types de routes" />
 		<text name="fp_help_d6_1_title" text="Les types de routes" />
-		<text name="fp_help_d6_1_text" text="- Principale : la route normale.&#10;- Secondaire : prise si elle fait gagner du temps, selon le type de véhicule (roue dentée des réglages généraux).&#10;- Tertiaire (chemin de terre) : route spéciale, seulement pour les types de véhicule autorisés dans cette roue dentée, et jamais en raccourci. Vitesse limitée (« Vitesse maxi sur route tertiaire », 30 km/h par défaut) : le véhicule ralentit 30 m avant.&#10;- Accès : prise seulement pour rejoindre le point où elle mène (une place, un silo…), jamais pour passer.&#10;- Intersection : le véhicule ralentit et regarde avant de traverser." />
-		<text name="fp_help_d6_2_title" text="Réglages (onglet Général)" />
-		<text name="fp_help_d6_2_text" text="- « Routes secondaires » : Auto = selon le type de véhicule (roue dentée : Oui / Non par type) ; Autorisées = prises dès qu'elles font gagner du temps ; Jamais.&#10;- « Routes tertiaires » : Auto = selon le type de véhicule (roue dentée) ; Autorisées ; Jamais.&#10;Un seul choix pour tous les véhicules. Jamais = pris seulement s'il n'existe aucune autre route, ou si l'autre est trop étroite." />
+		<text name="fp_help_d6_1_text" text="- Principale : la route normale.&#10;- Secondaire : vitesse limitée (« Vitesse maxi sur route secondaire »), prise si elle fait gagner du temps.&#10;- Tertiaire (chemin de terre) : route normale à vitesse limitée (« Vitesse maxi sur route tertiaire », 25 km/h par défaut), prise, raccourci compris, dès qu'elle fait gagner du temps au total. Le véhicule ralentit 30 m avant.&#10;- Accès : prise seulement pour rejoindre le point où elle mène (une place, un silo…), jamais pour passer.&#10;- Intersection : le véhicule ralentit et regarde avant de traverser." />
+		<text name="fp_help_d6_2_title" text="Réglages" />
+		<text name="fp_help_d6_2_text" text="« Routes secondaires » et « Routes tertiaires » sont dans les réglages généraux, pour tous les véhicules : Auto (selon le type), Autorisées ou Jamais. En Auto, leur roue dentée dit Oui ou Non par type de véhicule (tracteurs, camions…). Jamais = prise seulement s'il n'existe aucune autre route, ou si l'autre est trop étroite." />
 		<text name="fp_help_d6_3_title" text="Passages étroits" />
 		<text name="fp_help_d6_3_text" text="Le calcul d'itinéraire évite les tronçons trop étroits pour l'attelage (roues jumelées, outil large) quand un autre chemin existe. La largeur est mesurée aux pneus ; un outil repliable compte pour 2,4 m." />
 		<text name="fp_help_d7_title" text="Entrer et sortir du champ" />
 		<text name="fp_help_d7_1_title" text="Sortie du champ" />
 		<text name="fp_help_d7_1_text" text="Pour quitter le champ, le véhicule vise d'abord l'entrée du champ où il est, au lieu du point du réseau le plus proche (qui peut être derrière la culture ou sur le champ voisin). Sinon, il essaie jusqu'à 6 autres points, sans traverser la culture ni un autre champ. Les portails sont passés dans l'axe : il se met en ligne 12 à 20 m avant." />
-		<text name="fp_help_d7_2_title" text="Mode Strict" />
-		<text name="fp_help_d7_2_text" text="« Recherche de parcours limité au champ » et « Éviter les cultures » ont une valeur Strict : le calcul ne lève jamais la restriction, et la benne ne passe jamais sur le champ voisin. Les petits îlots de culture oubliés sont ignorés." />
-		<text name="fp_help_d7_3_title" text="Coincé" />
-		<text name="fp_help_d7_3_text" text="Un attelage coincé (culture autour, virage trop serré) se dégage par de petites courbes en avant. Un endroit qui bloque sans arrêt devient une zone interdite pendant 5 minutes." />
+		<text name="fp_help_d7_2_title" text="Réglage « Sortie de champ »" />
+		<text name="fp_help_d7_2_text" text="Réglage véhicule : Par défaut (l'entrée du champ d'abord, puis les points de route les plus proches) ou Le plus proche (le point de route le plus proche d'abord). Une benne de moissonneuse sort toujours par l'entrée." />
+		<text name="fp_help_d7_3_title" text="Mode Strict" />
+		<text name="fp_help_d7_3_text" text="« Recherche de parcours limité au champ » et « Éviter les cultures » ont une valeur Strict : le calcul ne lève jamais la restriction, et la benne ne passe jamais sur le champ voisin. Les petits îlots de culture oubliés sont ignorés." />
+		<text name="fp_help_d7_4_title" text="Coincé" />
+		<text name="fp_help_d7_4_text" text="Un attelage coincé (culture autour, virage trop serré) se dégage par de petites courbes en avant. Un endroit qui bloque sans arrêt devient une zone interdite pendant 5 minutes." />
 		<text name="fp_help_cat_E" text="FarmPilot - Éditeur de routes" />
 		<text name="fp_help_e1_title" text="Activer l'éditeur" />
 		<text name="fp_help_e1_1_title" text="Ouvrir l'éditeur" />
@@ -1396,33 +1665,33 @@
 		<text name="fp_help_cat_F" text="FarmPilot - Réglages et fonctions" />
 		<text name="fp_help_f1_title" text="Ouvrir les réglages" />
 		<text name="fp_help_f1_1_title" text="Fenêtre des réglages" />
-		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (pavé num.) ou bouton du HUD. Onglets : Véhicule (pour le véhicule où vous êtes), Déchargement moissonneuse, Général (toute la partie), Utilisateur (votre affichage), Environnement (feux), Couleurs, Débogage. Chaque ligne a une infobulle. Maj + C / Maj + V copient les réglages d'un véhicule à l'autre." />
+		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (pavé num.) ou bouton du HUD. Onglets : Véhicule (pour le véhicule où vous êtes), Déchargement moissonneuse, Général (toute la partie), Utilisateur (votre affichage), Environnement (feux), Couleurs, Débogage. Un véhicule acheté démarre avec « Détection des andains » sur Non et « Replier les outils » sur Oui. Chaque ligne a une infobulle. Maj + C / Maj + V copient les réglages d'un véhicule à l'autre." />
 		<text name="fp_help_f2_title" text="Réglages du véhicule" />
 		<text name="fp_help_f2_1_title" text="Conduite" />
-		<text name="fp_help_f2_1_text" text="Vitesse dans les virages, Recherche de parcours limité au champ (Non / Oui / Strict), Éviter les cultures (Non / Oui / Strict), Distance maximum du déclencheur." />
+		<text name="fp_help_f2_1_text" text="Vitesse dans les virages, Recherche de parcours limité au champ (Non / Oui / Strict), Éviter les cultures (Non / Oui / Strict), Sortie de champ, Distance maximum du déclencheur." />
 		<text name="fp_help_f2_2_title" text="Chargement" />
-		<text name="fp_help_f2_2_text" text="Décharger le contenu (niveau de départ), Chargement arrêté : partir après, Cycle de collecte et livraison, Côté auto de déchargement, Bâches remorques automatique, Replier les outils (Oui à l'achat), Changer les pneus à (avec AutoSwitch, 20 % à l'achat), AutoLoad : Position et Temps de déchargement, Détection des andains (Non à l'achat)." />
+		<text name="fp_help_f2_2_text" text="Décharger le contenu (niveau de départ), Chargement arrêté : partir après, Cycle de collecte et livraison, Côté auto de déchargement, Bâches remorques automatique, Replier les outils, AutoLoad : Position et Temps de déchargement, Détection des andains." />
 		<text name="fp_help_f2_3_title" text="Moissonneuse" />
-		<text name="fp_help_f2_3_text" text="Décalage de la goulotte, Distance de moissonneuse, Garer au champ, Restreindre la détection au champ." />
+		<text name="fp_help_f2_3_text" text="Décalage de la goulotte, Distance de moissonneuse, Garer au champ, Restreindre la détection au champ. Onglet Déchargement moissonneuse : Appel auto des bennes." />
 		<text name="fp_help_f2_4_title" text="Fin de travail et entretien" />
-		<text name="fp_help_f2_4_text" text="Se garer à la fin du travail, Faire le plein automatiquement, Réparer automatiquement." />
+		<text name="fp_help_f2_4_text" text="Se garer à la fin du travail, Faire le plein automatiquement, Plein pendant le travail sous, Réparer automatiquement, Changer les pneus à (avec AutoSwitch)." />
 		<text name="fp_help_f3_title" text="Réglages généraux" />
 		<text name="fp_help_f3_1_title" text="Circulation" />
-		<text name="fp_help_f3_1_text" text="Détection de collision, Croisement face à face (+ délai, recul maximum, marge, côté de circulation), Contournement d'obstacle (+ délai, recul), Détour maximum, Routes secondaires et Routes tertiaires (+ roue dentée par type de véhicule), Vitesse maxi sur route tertiaire." />
+		<text name="fp_help_f3_1_text" text="Routes secondaires et Routes tertiaires (avec leur roue dentée par type de véhicule), Vitesse maxi sur route secondaire, Vitesse maxi sur route tertiaire, Détection de collision, Côté de circulation, Détour maximum." />
 		<text name="fp_help_f3_2_title" text="Travail" />
-		<text name="fp_help_f3_2_text" text="Attente dans le champ, Autonome sans Courseplay, Salaire du chauffeur, Relancer les ouvriers (au chargement), Portée du gestionnaire silo-couloir / déchargement (les véhicules passent un par un)." />
+		<text name="fp_help_f3_2_text" text="Attente dans le champ, Source du parcours (travail au champ), Autonome sans Courseplay, Salaire du chauffeur, Relancer les ouvriers (au chargement), Portée du gestionnaire silo-couloir / déchargement (les véhicules passent un par un)." />
 		<text name="fp_help_f3_3_title" text="Calcul et éditeur" />
 		<text name="fp_help_f3_3_text" text="Algorithme de recherche de chemin, Temps de recherche (max), Hauteur de collision au sol, Utiliser des dossiers, Connexion automatique (départ) et (fin), Décalage d'enregistrement dans le sens de marche / dans le sens opposé, Décalage des points de champ, Distance max. des points de champ, Distance maximum du déclencheur, Gestionnaire de routes sur le serveur." />
 		<text name="fp_help_f4_title" text="Réglages utilisateur et environnement" />
 		<text name="fp_help_f4_1_title" text="Affichage" />
-		<text name="fp_help_f4_1_text" text="Taille de l'ATH FarmPilot, Notifications, Afficher l'aide (touches dans F1), Montrer chemin suivant, Hauteur de ligne, Afficher les info-bulles, Afficher les destinations (sur la carte), Clic sur destinations, Paramètres additionnels dans l'ATH, ATH étendu, Sons, Épaisseur des lignes, Taille des noms de destination, Couleurs personnalisées, Enregistrer sans conducteur." />
+		<text name="fp_help_f4_1_text" text="Taille de l'ATH FarmPilot, Notifications, Afficher l'aide (touches dans F1), Montrer chemin suivant, Hauteur de ligne, Afficher les info-bulles, Afficher les destinations (sur la carte), Clic sur destinations, Paramètres additionnels dans l'ATH, Personnalisation du logo, ATH étendu, Sons, Épaisseur des lignes, Taille des noms de destination, Couleurs personnalisées, Enregistrer sans conducteur." />
 		<text name="fp_help_f4_2_title" text="Environnement (feux)" />
-		<text name="fp_help_f4_2_text" text="Clignotant automatique (Oui/Non), Distance clignotant, Coupure moteur (Jamais, 10 s, 30 s, 1, 2 ou 5 min), Gyrophares (hors des champs), Feux de travail pendant le chargement/déchargement, Feux de travail lors d'opérations dans un silo bunker, Feux de détresse (en marche arrière), Temps de trajet restant (calcul pour les autres mods ; à augmenter ou désactiver en cas de ralentissements)." />
+		<text name="fp_help_f4_2_text" text="Clignotant automatique (Oui / Non), Distance clignotant, Coupure moteur (Jamais, 10 s, 30 s, 1, 2 ou 5 min), Gyrophares (hors des champs), Feux de travail pendant le chargement/déchargement, Feux de travail lors d'opérations dans un silo bunker, Feux de détresse (en marche arrière), Temps de trajet restant (calcul pour les autres mods ; à augmenter ou désactiver en cas de ralentissements)." />
 		<text name="fp_help_f5_title" text="Fonctions intégrées (ancien Addon)" />
 		<text name="fp_help_f5_1_title" text="Pont-bascule" />
 		<text name="fp_help_f5_1_text" text="Le véhicule centre tout l'attelage sur le pont, s'arrête 5 s et affiche produit, chargement et poids total, puis repart. Arrêt à la main 3 s sur le pont : le poids s'affiche aussi. Avec AutoSwitch, chaque pesée va dans son registre.&#10;(Screen Update coming)" />
 		<text name="fp_help_f5_2_title" text="Moteur et feux" />
-		<text name="fp_help_f5_2_text" text="Coupure moteur après le délai réglé. Moteur coupé : seuls les feux de base restent, tout revient au redémarrage." />
+		<text name="fp_help_f5_2_text" text="Coupure moteur après le délai réglé. Moteur coupé : seuls les feux de base restent, tout revient au redémarrage. Le jour, FarmPilot n'allume aucun feu. La nuit, les feux de travail suivent le vrai travail : plan du champ pendant le travail (jamais sur le chemin), bennes seulement dans le champ de la machine servie, Charger et livrer / Charger / Livrer seulement à l'arrêt au point de chargement ou de déchargement ; jamais sur la route." />
 		<text name="fp_help_f5_3_title" text="Silo vide" />
 		<text name="fp_help_f5_3_text" text="Au chargement, si la benne contient déjà quelque chose et que plus rien n'entre, il part avec ce qu'il a, selon « Chargement arrêté : partir après »." />
 		<text name="fp_help_f5_4_title" text="Outil arrière" />
@@ -1430,9 +1699,11 @@
 		<text name="fp_help_f6_title" text="Plein et réparation automatiques" />
 		<text name="fp_help_f6_1_title" text="Principe" />
 		<text name="fp_help_f6_1_text" text="Avec « Faire le plein / Réparer automatiquement », le véhicule va à la pompe ou à l'atelier le plus proche relié au réseau, mais seulement après le travail en cours (benne vidée, moissonneuse servie). Jamais repoussé : votre demande, celle de Courseplay, un réservoir sous 5 % ou des dégâts à 90 %." />
+		<text name="fp_help_f6_2_title" text="Pneus (avec AutoSwitch)" />
+		<text name="fp_help_f6_2_text" text="Réglage véhicule « Changer les pneus à » (Non, 10 à 50 % restant, 20 % par défaut) : dès qu'un pneu du tracteur ou d'un outil attelé passe sous ce niveau, il va à l'atelier changer les pneus usés après son travail en cours (tout de suite sous 5 %). Pas assez d'argent ou pas d'atelier : message, nouvel essai le lendemain." />
 		<text name="fp_help_f7_title" text="Mods compatibles et multijoueur" />
 		<text name="fp_help_f7_1_title" text="Compatibilité" />
-		<text name="fp_help_f7_1_text" text="- Courseplay : parcours du mode Autonome, ensileuse, clic droit laissé au HUD et à l'éditeur FarmPilot.&#10;- AIVE et ouvrier du jeu : assistant à la destination.&#10;- AutoSwitch : champs réunis, registre du pont-bascule.&#10;- Attelage manuel (attachImplementsManually) : flexibles et prise de force branchés et débranchés.&#10;- autoTurnOffTurnLights : sans effet pendant que FarmPilot conduit.&#10;- Les mods qui cherchent AutoDrive trouvent FarmPilot." />
+		<text name="fp_help_f7_1_text" text="- Courseplay : parcours du mode Autonome, ensileuse, clic droit laissé au HUD et à l'éditeur FarmPilot.&#10;- AIVE et ouvrier du jeu : assistant à la destination.&#10;- AutoSwitch : champs réunis, registre du pont-bascule, usure des pneus, masse conseillée.&#10;- Attelage manuel (attachImplementsManually) : flexibles et prise de force branchés et débranchés.&#10;- autoTurnOffTurnLights : sans effet pendant que FarmPilot conduit.&#10;- Les mods qui cherchent AutoDrive trouvent FarmPilot." />
 		<text name="fp_help_f7_2_title" text="Multijoueur" />
 		<text name="fp_help_f7_2_text" text="Tous les choix (outil, champ suivant, remorque, échange de bennes, réglages des outils) sont envoyés aux autres joueurs et gardés dans la sauvegarde." />
 		<text name="fp_help_f7_3_title" text="Fichiers de la partie" />
@@ -1441,7 +1712,7 @@
 		<text name="fp_help_f8_1_title" text="Il ne part pas" />
 		<text name="fp_help_f8_1_text" text="- Roue dentée orange : validez les réglages de l'outil.&#10;- Message « outil ou attelage en mouvement » : il attend la fin du repli.&#10;- Mode Autonome avec une benne seule : il faut un outil de travail.&#10;- Aucune route jusqu'à la destination : vérifiez les liaisons dans l'éditeur." />
 		<text name="fp_help_f8_2_title" text="Il s'arrête au champ" />
-		<text name="fp_help_f8_2_text" text="Aucun parcours Courseplay à la largeur de l'outil, ou plusieurs : voir la fenêtre Parcours Autonome." />
+		<text name="fp_help_f8_2_text" text="Aucun parcours Courseplay à la largeur de l'outil, ou plusieurs : voir la fenêtre Parcours Autonome, ou utilisez le plan FarmPilot (réglage « Source du parcours »). Aucun plan possible : le message en donne la raison." />
 		<text name="fp_help_f8_3_title" text="Destination changée au chargement de la partie" />
 		<text name="fp_help_f8_3_text" text="Les destinations sont maintenant gardées par leur nom. Une partie déjà décalée : rechoisissez la destination une fois." />
 		<text name="fp_help_f8_4_title" text="Envoyer un rapport" />

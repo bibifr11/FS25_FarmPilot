@@ -40,6 +40,9 @@ ExitFieldTask.POINT_CHECK_INTERVAL = 2000 -- ms between two looks at the exit po
 ExitFieldTask.POINT_CHECK_MIN_DISTANCE = 20 -- m: closer to the point, it goes on (the other one sees it coming)
 
 ExitFieldTask.CANDIDATE_MAX_DISTANCE = 200   -- m, network points considered to leave the field
+-- (23/11, retour joueur grands champs) aucun point à 200 m : la recherche est élargie à ces distances, puis l'entrée
+-- du champ est ajoutée en dernier recours (réglage « Le plus proche » : sinon rien à essayer et la benne s'arrête)
+ExitFieldTask.CANDIDATE_WIDER_DISTANCES = {400, 800}
 ExitFieldTask.CANDIDATE_SPACING = 15         -- m between two tried points
 ExitFieldTask.CANDIDATE_COUNT = 6
 ExitFieldTask.FIELD_POINT_MAX_DISTANCE = 2000 -- m, field entrance point tried first
@@ -62,9 +65,8 @@ function ExitFieldTask.entranceOnly(vehicle)
     if AutoDrive.MODE_UNLOAD == nil or vehicle.ad.stateModule.getMode == nil or vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD then
         return false
     end
-    if AutoDrive.isChopperUnloading ~= nil and AutoDrive.isChopperUnloading(vehicle) then
-        return false -- ensileuse : comme avant
-    end
+    -- (21/11, 1.1.7.8 champ 13 : la 728, benne d'ensileuse, sortie par le bord à travers le champ voisin) benne
+    -- d'ensileuse aussi : sortie toujours par l'entrée du champ
     return true
 end
 -- (17/11) benne de moissonneuse en mode Décharger (pas l'ensileuse), quel que soit le réglage « Sortie de champ »
@@ -131,6 +133,11 @@ function ExitFieldTask:buildCandidates()
     end
 
     local pool = {}
+    local maxDistances = {ExitFieldTask.CANDIDATE_MAX_DISTANCE}
+    for _, d in ipairs(ExitFieldTask.CANDIDATE_WIDER_DISTANCES) do
+        table.insert(maxDistances, d)
+    end
+    for step, maxDistance in ipairs(maxDistances) do
     local seen = {}
     for _, route in ipairs(routes) do
         if route ~= nil and #route > 1 then
@@ -139,7 +146,7 @@ function ExitFieldTask:buildCandidates()
                 if wp.id ~= nil and not seen[wp.id] then
                     seen[wp.id] = true
                     local distance = MathUtil.vector2Length(wp.x - vx, wp.z - vz)
-                    if distance >= minDistance and distance <= ExitFieldTask.CANDIDATE_MAX_DISTANCE then
+                    if distance >= minDistance and distance <= maxDistance then
                         local score = distance
                         if (wp.x - vx) * dx + (wp.z - vz) * dz < 0 then
                             score = score + ExitFieldTask.BEHIND_PENALTY
@@ -149,6 +156,13 @@ function ExitFieldTask:buildCandidates()
                 end
             end
         end
+    end
+    if #pool > 0 then
+        if step > 1 then
+            print(string.format("[AD-Exit] %s: aucun point du reseau a %d m, recherche elargie a %d m : %d point(s)", tostring(self.vehicle:getName()), ExitFieldTask.CANDIDATE_MAX_DISTANCE, maxDistance, #pool))
+        end
+        break
+    end
     end
     table.sort(pool, function(a, b) return a.score < b.score end)
     for _, c in ipairs(pool) do
@@ -164,6 +178,22 @@ function ExitFieldTask:buildCandidates()
             if #candidates >= ExitFieldTask.CANDIDATE_COUNT then
                 break
             end
+        end
+    end
+    -- (23/11) « Le plus proche » : l'entrée du champ en dernier recours si elle n'est pas déjà dans la liste
+    if closestFirst and fieldRoute ~= nil and #fieldRoute > 1 then
+        local fieldWp, nextWp = fieldRoute[1], fieldRoute[2]
+        local present = false
+        for _, c in ipairs(candidates) do
+            if c.wp.id == fieldWp.id then
+                present = true
+                break
+            end
+        end
+        local distance = MathUtil.vector2Length(fieldWp.x - vx, fieldWp.z - vz)
+        if not present and distance >= minDistance and distance <= ExitFieldTask.FIELD_POINT_MAX_DISTANCE then
+            table.insert(candidates, {wp = fieldWp, vector = {x = nextWp.x - fieldWp.x, z = nextWp.z - fieldWp.z}, score = math.huge, distance = distance, lastResort = true})
+            print(string.format("[AD-Exit] %s: sortie « le plus proche » : entree du champ (point %s, %.0f m) ajoutee en dernier recours", tostring(self.vehicle:getName()), tostring(fieldWp.id), distance))
         end
     end
     return candidates
@@ -478,6 +508,12 @@ function ExitFieldTask:tryBandExit()
     if candidate == nil or pf == nil or pf.getBandPath == nil or self.directExit then
         return false
     end
+    -- (22/11, champ 27) point du réseau emmuré (arbres, obstacle) : pas de trajet forcé par la bande, le 728 est allé
+    -- se coincer dans le bois ; on passe au point de sortie suivant
+    if pf.goalWalledFor ~= nil and pf.goalWalledFor == pf.target then
+        print(string.format("[AD-Exit] %s: point %s emmure, pas de trajet par la bande, point de sortie suivant", tostring(self.vehicle:getName()), tostring(candidate.wp.id)))
+        return false
+    end
     local path, why = pf:getBandPath()
     if path == nil or #path < 2 then
         print(string.format("[AD-Exit] %s: pas de trajet par la grille vers le point %s, ni par la bande coupee (%s)", tostring(self.vehicle:getName()), tostring(candidate.wp.id), tostring(why)))
@@ -516,6 +552,8 @@ function ExitFieldTask:updateExitDriving(dt)
         return true
     elseif self.vehicle.ad.drivePathModule:isTargetReached() then
         return false
+    elseif self:waitEntranceFree(dt) then
+        return true
     elseif self:isExitPointBlocked(dt) then
         -- an unloader waits on the point: the next point instead
         self.state = ExitFieldTask.STATE_DELAY_PATHPLANNING
@@ -530,6 +568,42 @@ function ExitFieldTask:updateExitDriving(dt)
         return true
     end
     return false
+end
+
+-- (21/11, 1.1.7.8 champ 13 : « 942 attend sur le point de sortie 7497, point suivant », la 728 sortie par le bord)
+-- l'entrée du champ prise par une autre benne : arrêt au plus près dans le champ (ENTRANCE_WAIT m), puis sortie par
+-- l'entrée quand elle est libre ; plus de « point suivant » pour cette raison. true : arrêtée (image prise)
+ExitFieldTask.ENTRANCE_WAIT = 25 -- m de l'entrée : on s'arrête là si elle est prise
+function ExitFieldTask:waitEntranceFree(dt)
+    local cand = self.candidates ~= nil and self.candidateIndex ~= nil and self.candidates[self.candidateIndex] or nil
+    if self.exitPoint == nil or cand == nil or not cand.entrance or not ExitFieldTask.entranceOnly(self.vehicle) then
+        return false
+    end
+    local x, _, z = getWorldTranslation(self.vehicle.components[1].node)
+    if MathUtil.vector2Length(x - self.exitPoint.x, z - self.exitPoint.z) > ExitFieldTask.ENTRANCE_WAIT then
+        self.entranceWaitName = nil
+        return false
+    end
+    self.entranceCheck = (self.entranceCheck or ExitFieldTask.POINT_CHECK_INTERVAL) + (dt or 0)
+    if self.entranceCheck >= ExitFieldTask.POINT_CHECK_INTERVAL / 4 then
+        self.entranceCheck = 0
+        local other = ADFieldPark.isExitPointTaken(self.vehicle, self.exitPoint.x, self.exitPoint.z)
+        local name = other ~= nil and other.getName ~= nil and other:getName() or nil
+        if name ~= self.entranceWaitName then
+            if name ~= nil then
+                print(string.format("[AD-Exit] %s: %s est sur l'entree du champ (point %s), je l'attends ici dans le champ, sortie par l'entree quand elle est libre", tostring(self.vehicle:getName()), tostring(name), tostring(self.exitPoint.id)))
+            else
+                print(string.format("[AD-Exit] %s: entree du champ (point %s) libre, je sors", tostring(self.vehicle:getName()), tostring(self.exitPoint.id)))
+            end
+        end
+        self.entranceWaitName = name
+    end
+    if self.entranceWaitName == nil then
+        return false
+    end
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+    self.vehicle.ad.specialDrivingModule:update(dt)
+    return true
 end
 
 -- 25/10: an empty unloader stands on the network point this one drives out to (it waits for its call there):
@@ -549,6 +623,11 @@ function ExitFieldTask:isExitPointBlocked(dt)
     end
     local other = ADFieldPark.isExitPointTaken(self.vehicle, self.exitPoint.x, self.exitPoint.z)
     if other == nil then
+        return false
+    end
+    -- (21/11) l'entrée du champ n'est jamais quittée pour un autre point : on attend qu'elle se libère (updateExitDriving)
+    local cand = self.candidates[self.candidateIndex]
+    if cand ~= nil and cand.entrance and ExitFieldTask.entranceOnly(self.vehicle) then
         return false
     end
     print(string.format("[AD-Exit] %s: %s attend sur le point de sortie %s, point suivant", tostring(self.vehicle:getName()), tostring(other:getName()), tostring(self.exitPoint.id)))

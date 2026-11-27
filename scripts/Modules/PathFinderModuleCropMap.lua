@@ -16,15 +16,23 @@
 --   champ ne sont pas son champ.
 --
 -- - 14/11 : luzerne, trèfle et prairie temporaire (sol de prairie) comptent comme l'herbe (isMeadowGround).
+-- - 26/11 : sauf debout, prêts à récolter : comptés comme une culture (isStandingMeadowCrop).
 -- - (16/11) champ 52 du Mechet : le 7R, le nez dans le blé après le déchargement, voyait ses propres traces derrière
 --   lui comme du blé debout (blé d'hiver état 11 « tireTracks », ni coupé ni fané pour le jeu) : aucune sortie, même
 --   en arrière. La culture écrasée par les roues compte comme « pas de culture » pour les bennes de moissonneuse
---   (ADFieldPark.isCrushedState, FieldParkModule.lua). Gardée à part dans chaque case : l'ensileuse
---   (crushedIsCrop, mis par Specialization.lua) la voit toujours comme avant. Une trace fine dans le blé debout ne
---   libère que ses relevés : les contrôles sur la largeur du train voient le blé autour.
+--   (ADFieldPark.isCrushedState, FieldParkModule.lua). Une trace fine dans le blé debout ne libère que ses
+--   relevés : les contrôles sur la largeur du train voient le blé autour.
+-- - (23/11) champ 27 du Mechet, benne de l'ensileuse bloquée à l'entrée : l'état « traces de roues » (maïs ensilage
+--   état 9 « tireTracks ») comptait encore comme du maïs debout pour elle. Or sur cette carte le maïs COUPÉ (état 11
+--   « harvested ») est lui-même marqué écrasable par les roues (isDestructibleByWheel) : sous une roue il devient
+--   « tireTracks », que le jeu ne marque pas coupé (isCut="false" ; dans le jeu de base cet état est marqué coupé et
+--   le chaume n'est pas écrasable). Partout où l'ensileuse puis les bennes roulaient sur le coupé, le coupé
+--   redevenait donc du « maïs » : deux bandes de 1,5 m sous les roues de l'ensileuse dans chaque passage, toute
+--   l'entrée du champ, le passage de 9 m au bout de l'entrée. Aucune bande assez large jusqu'à l'ensileuse, tous les
+--   trajets refusés. Même règle pour toutes les bennes maintenant.
 --
--- Règle : culture coupée, fanée ou écrasée par les roues (sauf ensileuse), herbe et prairie comptent comme « pas de
--- culture ».
+-- Règle : culture coupée, fanée ou écrasée par les roues, herbe et prairie comptent comme « pas de culture », pour
+-- toutes les bennes (moissonneuse et ensileuse).
 --
 -- Branché par PathFinderModule.lua (startPathPlanningToPipe : setHarvestField ; cases de la grille :
 -- getMapOnFieldAt ; lissage : getMapCropRatio, getCropFilter) et AutoDrive.lua (refreshFieldMap à chaque image).
@@ -53,9 +61,6 @@ PathFinderModule.FINE_BAND_WIDTH = 2000
 PathFinderModule.FINE_STEP = 0.5
 PathFinderModule.fineBand = {}       -- key of a 2 m cell -> true when it lies in the band (set by the field scan)
 PathFinderModule.fineReads = 0
--- (16/11) crop crushed by the wheels counts as standing crop only while a forage harvester unloader updates
--- (set and cleared around its task update in Specialization.lua): the forage harvester rules do not change
-PathFinderModule.crushedIsCrop = false
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Sol de prairie
@@ -83,6 +88,55 @@ function PathFinderModule.isMeadowGround(x, z)
     return groundType ~= nil and (groundType == FieldGroundType.GRASS or groundType == FieldGroundType.GRASS_CUT)
 end
 
+-- (26/11) champ 80 en luzerne prête à récolter : la moissonneuse, le tracteur de la remorque porte-barre et les
+-- contournements y roulaient comme dans de l'herbe (« cases refusees culture 0 »). Sur un sol de prairie, une culture
+-- autre que l'herbe compte comme une culture tant qu'elle est debout, prête à récolter ; récoltée ou en repousse,
+-- elle reste comptée comme l'herbe (14/11 : le tracteur de la remorque porte-barre entre dans le champ fini).
+-- État lu par les fonctions du jeu quand elles existent, sinon par les numéros d'état du fruit ; inconnu = herbe.
+PathFinderModule.MEADOW_STANDING = true
+PathFinderModule.meadowStandingCache = {}
+
+function PathFinderModule.isStandingMeadowCrop(fruit, growthState)
+    if not PathFinderModule.MEADOW_STANDING or fruit == nil or growthState == nil then
+        return false
+    end
+    local key = fruit.index or fruit.name or fruit
+    local cache = PathFinderModule.meadowStandingCache[key]
+    if cache == nil then
+        cache = {}
+        PathFinderModule.meadowStandingCache[key] = cache
+    end
+    local standing = cache[growthState]
+    if standing == nil then
+        standing = false
+        local known = false
+        for _, name in ipairs({"getIsHarvestReady", "getIsHarvestable"}) do
+            local f = fruit[name]
+            if not known and type(f) == "function" then
+                local ok, r = pcall(f, fruit, growthState)
+                if ok and r ~= nil then
+                    standing, known = r == true, true
+                end
+            end
+        end
+        if not known and type(fruit.minHarvestingGrowthState) == "number" and type(fruit.maxHarvestingGrowthState) == "number"
+            and fruit.minHarvestingGrowthState > 0 then
+            standing = growthState >= fruit.minHarvestingGrowthState and growthState <= fruit.maxHarvestingGrowthState
+        end
+        if standing then
+            local okCut, cut = pcall(fruit.getIsCut, fruit, growthState)
+            local okDry, dry = pcall(fruit.getIsWithered, fruit, growthState)
+            standing = not (okCut and cut == true) and not (okDry and dry == true)
+        end
+        cache[growthState] = standing
+        if standing then
+            print(string.format("[AD-Culture] %s état %s sur sol de prairie : debout, prêt à récolter, compté comme une culture",
+                tostring(fruit.name), tostring(growthState)))
+        end
+    end
+    return standing
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Lecture d'une case
 -- ------------------------------------------------------------------------------------------------------------
@@ -95,35 +149,35 @@ function PathFinderModule.isCrushedFruitState(fruit, growthState)
     return ADFieldPark.isCrushedState(fruit, growthState) == true
 end
 
--- standing crop at one position: fruit type index, 0 if none (cut, withered, grass and meadow count as none);
--- crushed by the wheels: as none too, unless a forage harvester unloader updates (crushedIsCrop)
+-- standing crop at one position: fruit type index, 0 if none (cut, withered, crushed by the wheels, grass and meadow
+-- count as none)
 function PathFinderModule.readCropAt(x, z)
-    local crop, grass, crushed = PathFinderModule.readCropSample(x, z)
-    if crushed ~= nil and PathFinderModule.crushedIsCrop then
-        return crushed, grass
-    end
+    local crop, grass = PathFinderModule.readCropSample(x, z)
     return crop, grass
 end
 
--- one sample as kept in the map: standing crop (0 if none), grass ground, and the fruit crushed by the wheels there
--- (third value, nil if none; then the first value is 0)
+-- one sample as kept in the map: standing crop (0 if none), grass ground
 function PathFinderModule.readCropSample(x, z)
     local fruitTypeIndex, growthState = FSDensityMapUtil.getFruitTypeIndexAtWorldPos(x, z)
     if fruitTypeIndex == nil or fruitTypeIndex == 0 or growthState == nil or growthState == 0 then
         return 0
     end
-    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS or PathFinderModule.isMeadowGround(x, z) then
+    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS then
         -- second value (25/10 19:14): grass ground, not the field of a harvester working another crop
-        -- (14/11) sol de prairie : luzerne, trèfle, prairie temporaire comptent comme l'herbe
         return 0, true
     end
     local fruit = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)
+    if PathFinderModule.isMeadowGround(x, z) and not PathFinderModule.isStandingMeadowCrop(fruit, growthState) then
+        -- (14/11) sol de prairie : luzerne, trèfle, prairie temporaire comptent comme l'herbe
+        -- (26/11) sauf debout, prêts à récolter : une culture comme une autre
+        return 0, true
+    end
     if fruit == nil or fruit:getIsCut(growthState) or fruit:getIsWithered(growthState) then
         return 0
     end
-    -- (16/11) écrasé par les roues (blé d'hiver état 11 du Mechet) : gardé à part, compté sans culture
+    -- (16/11) écrasé par les roues (blé d'hiver état 11, maïs ensilage état 9 du Mechet) : compté sans culture
     if PathFinderModule.isCrushedFruitState(fruit, growthState) then
-        return 0, nil, fruitTypeIndex
+        return 0
     end
     -- the stubble behind the harvester can still answer with the crop above: confirm with the same reading as
     -- the checks of this morning (fruit area of a 0.5 m square, cut or withered counts as none)
@@ -146,12 +200,8 @@ function PathFinderModule.getMapCell(ix, iz)
     cell = {t = now, field = {}, grass = {}}
     local cx, cz = ix * PathFinderModule.MAP_CELL, iz * PathFinderModule.MAP_CELL
     for k, offset in ipairs(PathFinderModule.MAP_SAMPLE_OFFSETS) do
-        local crop, grass, crushed = PathFinderModule.readCropSample(cx + offset[1], cz + offset[2])
+        local crop, grass = PathFinderModule.readCropSample(cx + offset[1], cz + offset[2])
         cell[k] = crop
-        if crushed ~= nil then
-            cell.crushed = cell.crushed or {}
-            cell.crushed[k] = crushed
-        end
         cell.grass[k] = grass == true
         cell.field[k] = AutoDrive.checkIsOnField(cx + offset[1], 0, cz + offset[2]) == true
         cell.onField = cell.onField or cell.field[k]
@@ -181,12 +231,8 @@ function PathFinderModule.getFineCell(cell, ix, iz)
         for i = 0, n - 1 do
             local k = j * n + i + 1
             local x, z = x0 + i * step, z0 + j * step
-            local crop, grass, crushed = PathFinderModule.readCropSample(x, z)
+            local crop, grass = PathFinderModule.readCropSample(x, z)
             fine.crop[k] = crop
-            if crushed ~= nil then
-                fine.crushed = fine.crushed or {}
-                fine.crushed[k] = crushed
-            end
             fine.grass[k] = grass == true
             fine.field[k] = AutoDrive.checkIsOnField(x, 0, z) == true
         end
@@ -341,11 +387,7 @@ function PathFinderModule.getMapCropRawAt(x, z)
     local fk = PathFinderModule.getFineIndex(ix, iz, x, z)
     if fk ~= nil then
         local fine = PathFinderModule.getFineCell(cell, ix, iz)
-        local crop = fine.crop[fk]
-        if crop == 0 and PathFinderModule.crushedIsCrop and fine.crushed ~= nil and fine.crushed[fk] ~= nil then
-            return fine.crushed[fk]
-        end
-        return crop
+        return fine.crop[fk]
     end
     local k = 1
     if x >= ix * size then
@@ -353,9 +395,6 @@ function PathFinderModule.getMapCropRawAt(x, z)
     end
     if z >= iz * size then
         k = k + 2
-    end
-    if cell[k] == 0 and PathFinderModule.crushedIsCrop and cell.crushed ~= nil and cell.crushed[k] ~= nil then
-        return cell.crushed[k]
     end
     return cell[k]
 end
@@ -430,6 +469,10 @@ function PathFinderModule.setHarvestField(combine)
     end
     local x, _, z = getWorldTranslation(combine.components[1].node)
     local _, grass = PathFinderModule.readCropAt(x, z)
+    -- (26/11) sur un sol de prairie (luzerne, trèfle), debout ou coupé : comme l'herbe, son champ
+    if grass ~= true and PathFinderModule.isMeadowGround ~= nil and PathFinderModule.isMeadowGround(x, z) then
+        grass = true
+    end
     -- grass is its field when it picks grass up (its tank says so), or when it stands on grass and nothing said otherwise yet
     local grassIsField = false
     if combine.spec_combine ~= nil and combine.spec_combine.fillUnitIndex ~= nil and combine.getFillUnitFillType ~= nil then

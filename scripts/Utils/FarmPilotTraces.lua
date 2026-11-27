@@ -105,6 +105,10 @@ function ADTraces.add(text)
     if type(text) ~= "string" or not ADTraces.isOn() then
         return
     end
+    if ADTestLogs ~= nil and ADTestLogs.add ~= nil then
+        ADTestLogs.add(text) -- version de test : un fichier par section dans logs_test/ (tout.xml remplace FILE)
+        return
+    end
     local lines = ADTraces.lines
     lines[#lines + 1] = { t = getDate ~= nil and getDate("%d/%m %H:%M:%S") or "", ms = math.floor(g_time or 0), text = text }
     while #lines > ADTraces.LINES do
@@ -129,6 +133,9 @@ end
 function ADTraces.update(dt)
     if ADTraces.dirty then
         ADTraces.flush(false)
+    end
+    if ADTestLogs ~= nil and ADTestLogs.update ~= nil then
+        ADTestLogs.update(dt)
     end
     if ADAutonomousManager ~= nil and ADAutonomousManager.journalDirty and ADAutonomousManager.journalFlush ~= nil then
         ADAutonomousManager.journalFlush(false)

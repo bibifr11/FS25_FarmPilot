@@ -57,6 +57,8 @@ function print(first, ...)
         if not debugActive() and not isErrorLine(first) then
             return
         end
+    elseif type(first) == "string" and ADTestLogs ~= nil and ADTestLogs.addTo ~= nil and isErrorLine(first) then
+        ADTestLogs.addTo("erreurs", first) -- version de test : erreurs du mod dans logs_test/erreurs.xml
     end
     rawPrint(first, ...)
 end
@@ -75,6 +77,9 @@ local function report(err)
         reported[msg] = true
         reportedCount = reportedCount + 1
         rawPrint("Error: [FarmPilot] " .. msg)
+        if ADTestLogs ~= nil and ADTestLogs.addTo ~= nil then
+            ADTestLogs.addTo("erreurs", msg) -- version de test : logs_test/erreurs.xml
+        end
     end
 end
 

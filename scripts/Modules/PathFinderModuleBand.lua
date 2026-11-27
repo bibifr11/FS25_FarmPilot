@@ -310,6 +310,10 @@ PathFinderModule.TOUR_POINT_SPACING = 2
 function PathFinderModule:startBandTour()
     if self.bandTour ~= nil or self.startPose ~= nil or ADBandTour == nil or not self:isChopperWork() or not (self.strictFruit or self.strictField)
         or not self.goingToPipe or self.target == nil or self.targetVector == nil then
+        if self.bandTour == nil and ADBandTour ~= nil and self:isChopperWork() then
+            print(string.format("[AD-Tour] %s: pas de recherche du tour (%s)", self:getLogName(),
+                self.startPose ~= nil and "morceau suivant precalcule, le tour sera cherche depuis le tracteur" or (not self.goingToPipe and "pas vers l'ensileuse" or "pas strict ou cible inconnue")))
+        end
         return false
     end
     local x, _, z, hx, hz = self:getStartPose()
@@ -324,8 +328,21 @@ function PathFinderModule:startBandTour()
     end
     local th = math.atan2(self.targetVector.x / tl, self.targetVector.z / tl)
     local flood = self:isBandFloodReady() and self.bandFlood or nil
-    self.bandTour = ADBandTour.start(x, z, math.atan2(hx, hz), self.target.x, self.target.z, th, self.realTurnRadius or self.minTurnRadius, self:getCropHalfWidth(), flood)
-    print(string.format("[AD-Tour] %s: pas de trajet, recherche du tour par la bande (marche avant seulement, rayon %.1f m) vers %.0f,%.0f", self:getLogName(), self.realTurnRadius or self.minTurnRadius, self.target.x, self.target.z))
+    self.bandTour = ADBandTour.start(x, z, math.atan2(hx, hz), self.target.x, self.target.z, th, self.tourRadius or self.realTurnRadius or self.minTurnRadius, self:getCropHalfWidth(), flood)
+    -- (23/11, champ 27) même sol permis que la grille : herbe et chemins du bord, jamais un autre champ
+    -- (isFieldPositionAllowed) ; hors du sol du champ, chaque point contrôlé contre les objets fixes (haie, arbre),
+    -- largeur du train, comme le trajet dans la bande (bandPieceHits)
+    local pf = self
+    local obstacleHalf = self:getTrainWidth() / 2 + FollowCombineTask.LINE_WIDTH_MARGIN
+    local obstacleHeight = PathFinderModule.getTrainHeight(self.vehicle) + PathFinderModule.OBSTACLE_HEIGHT_MARGIN
+    self.bandTour.grassAt = function(px, pz)
+        return pf:isFieldPositionAllowed(px, pz, false) == true
+    end
+    self.bandTour.obstacleAt = function(px, pz)
+        local hits = pf:bandPieceHits({x = px - obstacleHalf, z = pz}, {x = px + obstacleHalf, z = pz}, obstacleHeight, obstacleHalf)
+        return hits > 0
+    end
+    print(string.format("[AD-Tour] %s: pas de trajet, recherche du tour par la bande (marche avant seulement, rayon %.1f m) vers %.0f,%.0f", self:getLogName(), self.tourRadius or self.realTurnRadius or self.minTurnRadius, self.target.x, self.target.z))
     return true
 end
 
@@ -341,6 +358,82 @@ function PathFinderModule:abortOrTour()
     return false
 end
 
+-- (22/11 17h25) chemin du tour (complet ou morceau valable) en points espacés, coupé avant le 1er tronçon bloqué
+function PathFinderModule:tourPoints(path, stopAtBlock)
+    local points = {}
+    for i, p in ipairs(path) do
+        if i == 1 or i == #path or (i - 1) % PathFinderModule.TOUR_POINT_SPACING == 0 then
+            points[#points + 1] = {x = p.x, y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, p.x, 1, p.z), z = p.z}
+        end
+    end
+    for i = 2, #points do
+        if not self:isStretchClear(points[i - 1], points[i], nil, true, true) then
+            if not stopAtBlock then
+                return nil, points[i]
+            end
+            local kept = {}
+            for k = 1, i - 1 do
+                kept[k] = points[k]
+            end
+            return kept, points[i]
+        end
+    end
+    return points, nil
+end
+
+-- (23/11) morceau pour se dégager : part gardée, longueur mini, place libre voulue devant le nez à l'arrêt
+PathFinderModule.ESCAPE_KEEP = 0.75
+PathFinderModule.ESCAPE_MIN_LENGTH = 5 -- m
+PathFinderModule.ESCAPE_FREE_AHEAD = 6 -- m
+PathFinderModule.ESCAPE_BACK_STEP = 2 -- m
+
+-- point à la distance d le long des points, et le cap du tronçon
+local function pointAlong(points, d)
+    local done = 0
+    for i = 2, #points do
+        local a, b = points[i - 1], points[i]
+        local len = MathUtil.vector2Length(b.x - a.x, b.z - a.z)
+        if len > 0.01 and done + len >= d then
+            local f = (d - done) / len
+            return {x = a.x + (b.x - a.x) * f, y = a.y, z = a.z + (b.z - a.z) * f}, (b.x - a.x) / len, (b.z - a.z) / len, i
+        end
+        done = done + len
+    end
+    local n = #points
+    local a, b = points[n - 1], points[n]
+    local len = math.max(0.01, MathUtil.vector2Length(b.x - a.x, b.z - a.z))
+    return b, (b.x - a.x) / len, (b.z - a.z) / len, n
+end
+
+-- arrêt coincé : culture ou obstacle dans les ESCAPE_FREE_AHEAD m devant le nez
+function PathFinderModule:isEscapeStopStuck(p, dx, dz)
+    local ahead = {x = p.x + dx * PathFinderModule.ESCAPE_FREE_AHEAD, z = p.z + dz * PathFinderModule.ESCAPE_FREE_AHEAD}
+    ahead.y = p.y
+    for k = 1, PathFinderModule.ESCAPE_FREE_AHEAD do
+        if PathFinderModule.getMapCropAt(p.x + dx * k, p.z + dz * k) ~= 0 then
+            return true
+        end
+    end
+    return not self:isStretchClear(p, ahead, nil, true, true)
+end
+
+function PathFinderModule:trimEscapePoints(points, length)
+    local keep = length * PathFinderModule.ESCAPE_KEEP
+    local stop, dx, dz, idx = pointAlong(points, keep)
+    while self:isEscapeStopStuck(stop, dx, dz) and keep - PathFinderModule.ESCAPE_BACK_STEP >= PathFinderModule.ESCAPE_MIN_LENGTH do
+        keep = keep - PathFinderModule.ESCAPE_BACK_STEP
+        stop, dx, dz, idx = pointAlong(points, keep)
+    end
+    local out = {}
+    for i = 1, idx - 1 do
+        out[i] = points[i]
+    end
+    out[#out + 1] = stop
+    print(string.format("[AD-Tour] %s: morceau pour se degager arrete a %.0f m sur %.0f m (%s)", self:getLogName(), keep, length,
+        self:isEscapeStopStuck(stop, dx, dz) and "nez encore pres de la culture ou d'un obstacle" or "place libre devant"))
+    return out, keep
+end
+
 function PathFinderModule:updateBandTour()
     local tour = self.bandTour
     if not ADBandTour.step(tour, ADBandTour.BUDGET) then
@@ -348,6 +441,38 @@ function PathFinderModule:updateBandTour()
     end
     self.bandTour = nil
     local x, _, z = self:getStartPose()
+    if not tour.found and tour.partialPath ~= nil then
+        local points, blocked = self:tourPoints(tour.partialPath, true)
+        local length = 0
+        for i = 2, #(points or {}) do
+            length = length + MathUtil.vector2Length(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z)
+        end
+        -- (23/11, champ 27) morceau pour se dégager coupé avant un obstacle : refusé (il menait la benne dans le coin
+        -- de la haie, à 14 m de plus de l'ensileuse, d'où plus aucun calcul ne partait)
+        local escapeBlocked = tour.partialClear and blocked ~= nil
+        if escapeBlocked then
+            print(string.format("[AD-Tour] %s: morceau pour se degager refuse (obstacle vers %.0f,%.0f), pas de deplacement", self:getLogName(), blocked.x, blocked.z))
+        end
+        -- (23/11, champ 27) morceau pour se dégager : arrêt aux 3/4, et plus tôt si l'arrêt laisse le nez contre la
+        -- culture ou un obstacle (au bout, la benne s'était arrêtée face au maïs, plus rien ne partait de là)
+        if tour.partialClear and not escapeBlocked and points ~= nil and #points >= 2 then
+            points, length = self:trimEscapePoints(points, length)
+        end
+        local minLength = tour.partialClear and PathFinderModule.ESCAPE_MIN_LENGTH or ADBandTour.PARTIAL_MIN_GAIN
+        if points ~= nil and #points >= 2 and length >= minLength and not escapeBlocked then
+            self.wayPoints = points
+            self.partialPath = true
+            self.completelyBlocked = false
+            self.isFinished = true
+            self.smoothDone = true
+            self.dubinsDone = true
+            ADScheduler:removePathfinderVehicle(self.vehicle)
+            self.tourRadius = nil
+            print(string.format("[AD-Tour] %s: pas de tour complet, %s de %.0f m au rayon de braquage (%.0f m plus pres de l'arrivee%s), nouveau calcul a l'arrivee",
+                self:getLogName(), tour.partialClear and "morceau pour se degager" or "morceau valable", length, tour.partialGain or 0, blocked ~= nil and string.format(", coupe avant l'obstacle vers %.0f,%.0f", blocked.x, blocked.z) or ""))
+            return
+        end
+    end
     if tour.found then
         local points = {}
         for i, p in ipairs(tour.path) do
@@ -370,6 +495,8 @@ function PathFinderModule:updateBandTour()
             self.smoothDone = true
             self.dubinsDone = true
             ADScheduler:removePathfinderVehicle(self.vehicle)
+            print(string.format("[AD-Tour] %s: rayon du tour %.1f m", self:getLogName(), self.tourRadius or self.realTurnRadius or self.minTurnRadius or 0))
+            self.tourRadius = nil
             print(string.format("[AD-Tour] %s: tour trouve, %.0f m par la bande jusque derriere l'ensileuse (%d poses, %.1f s)", self:getLogName(), tour.length or 0, tour.expansions, tour.seconds or 0))
             return
         end
@@ -377,7 +504,33 @@ function PathFinderModule:updateBandTour()
     else
         print(string.format("[AD-Tour] %s: aucun tour possible en marche avant (%d poses, %.1f s%s, au plus pres %.0f m de l'arrivee, arrivee %s), attente", self:getLogName(), tour.expansions, tour.seconds or 0,
             tour.timeout and ", temps depasse" or "", tour.closest or -1, tour.goalFree and "libre" or "dans la culture ou hors champ"))
+        local f = tour.firstRefused
+        print(string.format("[AD-Tour] %s: depart %.0f,%.0f ; 1er point refuse %s ; refus : hors champ %d, culture %d, obstacle %d", self:getLogName(), x, z,
+            f ~= nil and string.format("%.1f,%.1f a %.1f m du depart (%s)", f.x, f.z, f.d, f.why) or "aucun",
+            tour.refused ~= nil and tour.refused["hors champ"] or 0, tour.refused ~= nil and tour.refused["culture"] or 0, tour.refused ~= nil and tour.refused["obstacle"] or 0))
+        -- (23/11, champ 27) passage trop étroit pour le rayon de l'attelage : 2e essai entre les deux rayons, puis 3e
+        -- au rayon de braquage du tracteur (ses roues) ; la remorque coupe un peu l'intérieur des virages, accepté
+        if ADCornerModule ~= nil and ADCornerModule.getWheelRadius ~= nil then
+            local full = self.realTurnRadius or self.minTurnRadius or 0
+            local wheel = ADCornerModule.getWheelRadius(self.vehicle)
+            if wheel ~= nil and wheel >= 3 and wheel < full - 0.5 then
+                local nextRadius = nil
+                if self.tourRadius == nil then
+                    nextRadius = (full + wheel) / 2
+                elseif self.tourRadius > wheel + 0.05 then
+                    nextRadius = wheel
+                end
+                if nextRadius ~= nil then
+                    self.tourRadius = nextRadius
+                    print(string.format("[AD-Tour] %s: nouvel essai au rayon %.1f m (attelage %.1f m, tracteur %.1f m), la remorque peut mordre un peu a l'interieur des virages", self:getLogName(), nextRadius, full, wheel))
+                    if self:startBandTour() then
+                        return
+                    end
+                end
+            end
+        end
     end
+    self.tourRadius = nil
     self.tourFailX, self.tourFailZ, self.tourFailTime = x, z, g_time or 0
     self:abort()
 end

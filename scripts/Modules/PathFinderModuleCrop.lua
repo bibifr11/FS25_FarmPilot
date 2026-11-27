@@ -13,7 +13,7 @@
 -- seule compte une culture qui n'est ni un plant isolé ni une bande étroite).
 -- (16/11) champ 52 du Mechet : culture écrasée par les roues (blé d'hiver état 11) comptée comme culture debout par
 -- getFruitRatio : aucune sortie pour la benne de moissonneuse, même sur ses propres traces. Elle compte maintenant
--- comme coupée (pas pour l'ensileuse, PathFinderModule.crushedIsCrop). Zone mêlée (le jeu ne rend qu'un état) :
+-- comme coupée, pour toutes les bennes (23/11 : celles de l'ensileuse aussi). Zone mêlée (le jeu ne rend qu'un état) :
 -- relevés tous les 0,5 m, seul le blé debout compte ; une trace fine dans le blé ne rend jamais la zone libre.
 --
 -- Règle : en strict, toute culture debout compte, pas seulement celle trouvée dans la trémie ; la case de départ
@@ -33,6 +33,22 @@
 -- instead of a square of the turn radius size, so harvested strips narrower than the turn radius stay usable
 PathFinderModule.FRUIT_CHECK_TRAIN_CORRIDOR = true
 PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN = 0.7
+-- (22/11 17h16) dernier essai après la grille 0,5 m : emprise réduite à la largeur du tracteur,
+-- marge SLIM_MARGIN au lieu de FRUIT_CHECK_CORRIDOR_MARGIN (voir shrinkGrid, PathFinderModuleGrid.lua)
+PathFinderModule.SLIM_MARGIN = 0.2
+
+function PathFinderModule:getTrainMargin()
+    return self.slimTrain and PathFinderModule.SLIM_MARGIN or PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN
+end
+
+-- largeur du tracteur seul (remorque ignorée), sans minimum de 3 m ; largeur du train si inconnue
+function PathFinderModule:getSlimTrainWidth()
+    local v = self.vehicle
+    if v ~= nil and v.size ~= nil and v.size.width ~= nil and v.size.width > 0.5 then
+        return v.size.width
+    end
+    return self:getTrainWidth()
+end
 
 PathFinderModule.FRUIT_MAX_RATIO = 0.10
 PathFinderModule.SMOOTH_FRUIT_MARGIN = 1
@@ -203,7 +219,7 @@ function PathFinderModule.getFruitRatio(fruitTypeIndex, c1X, c1Z, c2X, c2Z, c3X,
         return 0
     end
     -- (16/11) le jeu rend l'état écrasé par les roues : la zone peut mêler traces et blé debout, relue point par point
-    if fruitValue > 0 and not PathFinderModule.crushedIsCrop and PathFinderModule.isCrushedFruitState ~= nil
+    if fruitValue > 0 and PathFinderModule.isCrushedFruitState ~= nil
         and PathFinderModule.isCrushedFruitState(fruit, growthState) then
         return PathFinderModule.getStandingRatio(fruitTypeIndex, fruit, c1X, c1Z, c2X, c2Z, c3X, c3Z)
     end

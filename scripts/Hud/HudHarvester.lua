@@ -25,7 +25,7 @@ ADHarvesterHud = {}
 -- ------------------------------------------------------------------------------------------------------------
 function ADHarvesterHud.isHarvesterHud(vehicle)
     return vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil
-        and vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS
+        and vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS
         and ADHeaderFlow ~= nil and ADHeaderFlow.isCombine(vehicle)
 end
 
@@ -54,6 +54,31 @@ function ADHarvesterHud.addRows(hud, rowHeader, rowNextHeader)
     nextHeader.fpHeader = true
     nextHeader.order = 4
     table.insert(hud.hudElements, nextHeader)
+    ADHarvesterHud.addAutoCallButton(hud, rowNextHeader)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (19/11) Bouton « Appel auto des bennes » (Oui/Non) à gauche de la ligne « Barre suivante »
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglage de la machine autoCallUnloaders (Settings.lua), le même que dans les paramètres « Décharger moissonneuse ».
+-- Clic : Oui <-> Non (ADHudSettingsButton, événement réseau des réglages). Icône de la benne (tipper_load, slices
+-- autoCallUnloaders_1/2 de textures/ad_gui.xml) : blanche sur Oui, grisée sur Non ; l'info-bulle donne la valeur.
+ADHarvesterHud.OFF_COLOR = {0.35, 0.35, 0.35, 0.9}
+ADHarvesterHud.ON_COLOR = {1, 1, 1, 1}
+function ADHarvesterHud.addAutoCallButton(hud, row)
+    if ADHudSettingsButton == nil or AutoDrive.settings.autoCallUnloaders == nil then
+        return
+    end
+    local button = ADHudSettingsButton:new(hud.posX + hud.gapWidth, row, hud.iconWidth, hud.iconHeight, "autoCallUnloaders", "gui_ad_autoCallUnloaders", 2, true)
+    local baseUpdate = button.updateState
+    button.updateState = function(self, vehicle)
+        baseUpdate(self, vehicle)
+        local c = self.state == 1 and ADHarvesterHud.OFF_COLOR or ADHarvesterHud.ON_COLOR
+        if self.ov ~= nil and self.ov.setColor ~= nil then
+            self.ov:setColor(c[1], c[2], c[3], c[4])
+        end
+    end
+    table.insert(hud.hudElements, button)
 end
 
 -- ------------------------------------------------------------------------------------------------------------

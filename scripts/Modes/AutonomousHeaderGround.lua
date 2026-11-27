@@ -118,7 +118,9 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 function ADHeaderGround.dropPlan(combine, header)
     -- (15/11) barre prise sur une remorque : jamais à sa place ni par terre, toujours sur une remorque
-    if ADHeaderGround.cameFromTrailer(combine, header) then
+    -- (24/11) sauf l'ensileuse : autonome, jamais de remorque porte-barre, son bec va à sa place de parking
+    local chopper = combine ~= nil and combine.spec_combine ~= nil and combine.spec_combine.isBufferCombine == true
+    if not chopper and ADHeaderGround.cameFromTrailer(combine, header) then
         return nil
     end
     local park = header.advd ~= nil and header.advd.parkDestination or -1

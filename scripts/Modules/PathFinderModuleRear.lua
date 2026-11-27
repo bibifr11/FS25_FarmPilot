@@ -402,7 +402,26 @@ function PathFinderModule:startRearFallback()
         where = where .. " (ensileuse : par l'arriere quel que soit le reglage culture/champ)"
     end
     print(string.format("[AD-Fin] %s: je vais derriere la moissonneuse (%.0f,%.0f, cap %.0f deg) : moissonneuse en %.0f,%.0f cap %.0f deg, %.0f m derriere, %s", self:getLogName(), target.x, target.z, math.deg(math.atan2(arrive.x, arrive.z)), x, z, math.deg(math.atan2(rx, rz)), back, where))
+    -- (24/11 18:18, champ 27 : place rapprochée à 17 m, bord du champ à 20 m derrière elle) le calcul vise un point d'élan
+    -- PATHFINDER_TARGET_DISTANCE m avant la place ; il tombait hors du champ et aucune taille de cases ne l'atteignait :
+    -- l'élan est raccourci jusqu'au premier point sur le champ, sans culture
+    local runUp = PathFinderModule.PATHFINDER_TARGET_DISTANCE
+    if combine.ad ~= nil and combine.ad.isChopper then
+        local half = self:getCropHalfWidth()
+        local n = math.sqrt(arrive.x * arrive.x + arrive.z * arrive.z)
+        if n > 0.001 then
+            while runUp > 1 and not self:isRearPointFree(target.x - arrive.x / n * runUp, target.z - arrive.z / n * runUp, half) do
+                runUp = runUp - 1
+            end
+        end
+        if runUp < PathFinderModule.PATHFINDER_TARGET_DISTANCE then
+            print(string.format("[AD-Fin] %s: point d'elan a %d m de la place au lieu de %d m (plus loin : hors du champ ou dans la culture)",
+                self:getLogName(), runUp, PathFinderModule.PATHFINDER_TARGET_DISTANCE))
+        end
+    end
+    self.PATHFINDER_TARGET_DISTANCE = runUp
     self:startPathPlanningTo(target, arrive)
+    self.PATHFINDER_TARGET_DISTANCE = nil
     -- behind the harvester is cut ground: no crop allowed near the target, the whole route judged
     self.goingBehind = true
     self.goingToPipe = true

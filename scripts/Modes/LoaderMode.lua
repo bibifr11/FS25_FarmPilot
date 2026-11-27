@@ -150,13 +150,16 @@ local function markerOf(object, except)
     return ADGraphManager:getMapMarkerById(id)
 end
 
--- true si la dépose ou le garage est lancé
-function ADLoaderJob.parkAfter(mode)
+-- true si la dépose ou le garage est lancé ; fpAttached : godet attelé par FarmPilot pour ce travail (sinon il
+-- reste attelé, (22/11) comme dit la règle)
+function ADLoaderJob.parkAfter(mode, fpAttached)
     local vehicle = mode.vehicle
     local steps = {}
     local front = ADAutonomousManager.frontObject ~= nil and ADAutonomousManager.frontObject(vehicle) or nil
     local toolMarker = nil
-    if front ~= nil and ADLoaderJob.isLoaderTool(front) then
+    if front ~= nil and ADLoaderJob.isLoaderTool(front) and fpAttached ~= true then
+        log("%s : fin, « %s » etait deja attele au depart : garde attele", nameOf(vehicle), ADAutonomousManager.toolLabel(front))
+    elseif front ~= nil and ADLoaderJob.isLoaderTool(front) then
         toolMarker = markerOf(front)
         if toolMarker ~= nil then
             steps[#steps + 1] = { kind = "drop", tool = front, marker = toolMarker, side = "front" }
@@ -209,6 +212,7 @@ end
 
 function LoaderMode:reset()
     AutonomousMode.reset(self)
+    self.fpLastSource = nil
     self.fpLoaderTask = nil
     self.fpLoaderDrive = nil
 end
@@ -266,6 +270,9 @@ function LoaderMode:start(user)
     end
     self:reset()
     if frontPlan ~= nil and ADFrontFlow.execute(self, frontPlan) then
+        if v.ad.fpLoaderJob ~= nil then
+            v.ad.fpLoaderJob.fpAttachedTool = true -- (22/11) à la fin, ce godet sera ramené à sa place
+        end
         log("%s : va d'abord atteler le godet", nameOf(v))
         return -- puis start() de nouveau
     end
@@ -289,6 +296,7 @@ end
 
 function LoaderMode:startTask(source, atPoint)
     local v = self.vehicle
+    self.fpLastSource = source -- (22/11) gardée : le tas peut disparaître avec le dernier godet, il faut encore vider
     self.fpLoaderTask = LoaderTask:new(v, source, v.ad.fpLoaderJob, atPoint)
     v.ad.taskModule:addTask(self.fpLoaderTask)
 end
@@ -355,10 +363,11 @@ function LoaderMode:handleFinishedTask()
             end
         end
         local done = v.ad.fpLoaderJob.done or 0
+        local fpAttached = v.ad.fpLoaderJob.fpAttachedTool == true
         v.ad.fpLoaderJob = nil
         log("%s : chargement fini, %s vides", nameOf(v), ADLoaderJob.litersText(done))
         message(v, ADMessagesManager.messageTypes.INFO, task.fpDoneKey or "gui_ad_loader_doneEmpty")
-        local ok, started = call(ADLoaderJob.parkAfter, self)
+        local ok, started = call(ADLoaderJob.parkAfter, self, fpAttached)
         if ok and started then
             return
         end
@@ -370,6 +379,12 @@ function LoaderMode:handleFinishedTask()
         self.fpLoaderDrive = nil
         self.driveToDestinationTask = nil
         local source = ADLoaderJob.selectedSource(v)
+        if source == nil and where == "point" then
+            source = self.fpLastSource -- (22/11) source vidée par le dernier godet : il vide quand même, puis fin et garage
+            if source ~= nil then
+                log("%s : source vide, vide le dernier godet au point", nameOf(v))
+            end
+        end
         if v.ad.isStoppingWithError or v.ad.fpLoaderJob == nil or source == nil then
             log("%s : trajet vers %s interrompu, arret", nameOf(v), where)
             v.ad.fpLoaderJob = nil

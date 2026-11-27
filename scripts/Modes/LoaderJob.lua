@@ -38,6 +38,8 @@ ADLoaderJob.HEAP_SCAN_RADIUS = 200      -- m autour du chargeur
 ADLoaderJob.HEAP_MARKER_RADIUS = 40     -- m autour de chaque marqueur
 ADLoaderJob.HEAP_MIN_LITERS = 500       -- tas plus petit : ignoré
 ADLoaderJob.HEAP_FIND_RADIUS = 30       -- m : tas retrouvé autour de sa position enregistrée
+ADLoaderJob.HEAP_MARKER_MAX = 500       -- (22/11) m : seuls les marqueurs à moins de cette distance du chargeur sont fouillés
+ADLoaderJob.SOURCES_CACHE = 10000       -- (22/11) ms : liste « Prendre » gardée (réouverture instantanée)
 
 local function log(fmt, ...)
     print("[FP-Chargeur] " .. string.format(fmt, ...))
@@ -224,13 +226,24 @@ local function cellFillType(x, z)
     return 0
 end
 
-local function insideBunker(x, z)
+-- (22/11) zones des silos couloirs lues une fois par recherche (scanCells), pas pour chaque maille
+local function bunkerAreas()
+    local out = {}
     if ADTriggerManager == nil then
-        return false
+        return out
     end
     for _, silo in pairs(ADTriggerManager.getBunkerSilos()) do
         local a = areaOf(silo)
-        if a ~= nil and MathUtil.hasRectangleLineIntersection2D ~= nil then
+        if a ~= nil then
+            out[#out + 1] = a
+        end
+    end
+    return out
+end
+
+local function insideBunker(x, z, areas)
+    for _, a in ipairs(areas) do
+        if MathUtil.hasRectangleLineIntersection2D ~= nil then
             local ok, hit = call(MathUtil.hasRectangleLineIntersection2D, a.sx, a.sz, a.wx - a.sx, a.wz - a.sz, a.hx - a.sx, a.hz - a.sz, x, z, 0.01, 0.01)
             if ok and hit then
                 return true
@@ -245,13 +258,14 @@ local function scanCells(cells, cx, cz, radius)
     local c = ADLoaderJob.HEAP_CELL
     local n = math.floor(radius / c)
     local i0, j0 = math.floor(cx / c), math.floor(cz / c)
+    local areas = bunkerAreas()
     for i = i0 - n, i0 + n do
         for j = j0 - n, j0 + n do
             cells[i] = cells[i] or {}
             if cells[i][j] == nil then
                 local x, z = (i + 0.5) * c, (j + 0.5) * c
                 local ft = cellFillType(x, z)
-                if ft ~= nil and ft > 0 and not insideBunker(x, z) then
+                if ft ~= nil and ft > 0 and not insideBunker(x, z, areas) then
                     cells[i][j] = ft
                 else
                     cells[i][j] = false
@@ -301,14 +315,16 @@ end
 -- tas autour du véhicule et des marqueurs
 function ADLoaderJob.scanHeaps(vehicle)
     local cells = {}
+    local vx, vz = nil, nil
     if vehicle ~= nil and vehicle.components ~= nil then
         local x, _, z = getWorldTranslation(vehicle.components[1].node)
+        vx, vz = x, z
         scanCells(cells, x, z, ADLoaderJob.HEAP_SCAN_RADIUS)
     end
     if ADGraphManager ~= nil then
         for _, m in pairs(ADGraphManager:getMapMarkers() or {}) do
             local wp = m ~= nil and ADGraphManager:getWayPointById(m.id) or nil
-            if wp ~= nil then
+            if wp ~= nil and (vx == nil or MathUtil.vector2Length(wp.x - vx, wp.z - vz) <= ADLoaderJob.HEAP_MARKER_MAX) then
                 scanCells(cells, wp.x, wp.z, ADLoaderJob.HEAP_MARKER_RADIUS)
             end
         end
@@ -358,6 +374,12 @@ function ADLoaderJob.heapSource(heap)
 end
 
 function ADLoaderJob.sources(vehicle)
+    -- (22/11) même véhicule, moins de SOURCES_CACHE ms : même liste
+    local now = g_time or 0
+    local cache = ADLoaderJob.fpSourcesCache
+    if cache ~= nil and cache.vehicle == vehicle and now - cache.time < ADLoaderJob.SOURCES_CACHE then
+        return cache.list
+    end
     local out = {}
     if ADTriggerManager ~= nil then
         for _, silo in pairs(ADTriggerManager.getBunkerSilos()) do
@@ -387,6 +409,7 @@ function ADLoaderJob.sources(vehicle)
         end
         return a.dist < b.dist
     end)
+    ADLoaderJob.fpSourcesCache = { vehicle = vehicle, time = now, list = out }
     return out
 end
 

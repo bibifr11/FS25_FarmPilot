@@ -46,6 +46,68 @@ function AutoDriveVehicleData.registerFunctions(vehicleType)
     SpecializationUtil.registerFunction(vehicleType, "setParkDestination", AutoDriveVehicleData.setParkDestination)
 end
 
+-- (22/11) les véhicules FarmPilot détruisent la culture comme un joueur. Le jeu ne la détruit jamais sous un
+-- véhicule « IA active » ; FarmPilot se déclare IA active (AutoDrive:getIsAIActive), donc ses bennes et tracteurs
+-- roulaient dans la culture sans l'abîmer. Pendant ce seul contrôle des roues, l'IA FarmPilot ne compte pas
+-- (l'ouvrier du jeu garde sa règle). Toutes les machines (tracteur, remorque, outil) : spécialisation sur tous les types.
+AutoDriveVehicleData.WHEEL_DESTRUCTION_FUNCS = {"getIsWheelFoliageDestructionAllowed", "getIsFoliageDestructionAllowed"}
+
+-- (22/11 10h55) FS25 : aucune des fonctions ci-dessus n'existe (pas de ligne [FP-Culture] dans log.txt, culture
+-- toujours intacte en 1.2.2.5). Le contrôle de destruction est fait dans les mises à jour de la spécialisation Wheels du
+-- jeu : on les enveloppe toutes, l'IA FarmPilot n'y compte pas (AutoDrive.fpIgnoreAIForWheels, voir
+-- AutoDrive:getIsAIActive). L'ouvrier du jeu garde sa règle.
+AutoDriveVehicleData.WHEEL_UPDATE_EVENTS = {"onUpdate", "onUpdateTick", "onPostUpdate", "onPostUpdateTick", "onUpdateEnd"}
+
+function AutoDriveVehicleData.wrapWheelsUpdates()
+    -- drapeau sur Wheels : ce fichier est lu deux fois (register.lua et la spécialisation)
+    if Wheels == nil or Wheels.fpCropWrapped then
+        return
+    end
+    Wheels.fpCropWrapped = true
+    local done = {}
+    for _, name in ipairs(AutoDriveVehicleData.WHEEL_UPDATE_EVENTS) do
+        local orig = Wheels[name]
+        if type(orig) == "function" then
+            Wheels[name] = function(self, ...)
+                local before = AutoDrive.fpIgnoreAIForWheels
+                AutoDrive.fpIgnoreAIForWheels = true
+                local ok, err = pcall(orig, self, ...)
+                AutoDrive.fpIgnoreAIForWheels = before
+                if not ok then
+                    error(err)
+                end
+            end
+            table.insert(done, name)
+        end
+    end
+    print(string.format("[FP-Culture] destruction de la culture par les roues active sous FarmPilot (Wheels.%s)", table.concat(done, ", Wheels.")))
+end
+AutoDriveVehicleData.wrapWheelsUpdates()
+
+function AutoDriveVehicleData.registerOverwrittenFunctions(vehicleType)
+    AutoDriveVehicleData.wrapWheelsUpdates()
+    for _, name in ipairs(AutoDriveVehicleData.WHEEL_DESTRUCTION_FUNCS) do
+        if vehicleType.functions[name] ~= nil then
+            SpecializationUtil.registerOverwrittenFunction(vehicleType, name, AutoDriveVehicleData.wheelDestructionAllowed)
+            if not AutoDriveVehicleData.wheelDestructionLogged then
+                AutoDriveVehicleData.wheelDestructionLogged = true
+                print(string.format("[FP-Culture] destruction de la culture par les roues active sous FarmPilot (%s)", name))
+            end
+        end
+    end
+end
+
+function AutoDriveVehicleData:wheelDestructionAllowed(superFunc, ...)
+    local before = AutoDrive.fpIgnoreAIForWheels
+    AutoDrive.fpIgnoreAIForWheels = true
+    local ok, a, b, c = pcall(superFunc, self, ...)
+    AutoDrive.fpIgnoreAIForWheels = before
+    if not ok then
+        error(a)
+    end
+    return a, b, c
+end
+
 function AutoDriveVehicleData:onPreLoad(savegame)
     -- if self.spec_advd == nil then
     -- self.spec_advd = AutoDriveVehicleData

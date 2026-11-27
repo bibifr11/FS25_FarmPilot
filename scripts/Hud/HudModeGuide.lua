@@ -252,7 +252,7 @@ function ADModeGuide:onDraw(vehicle, uiScale)
     end
     self:layout()
     local sm = vehicle.ad.stateModule
-    local current = sm:getMode()
+    local current = sm:getHudMode()
     local running = sm:isActive()
     rounded(self.position.x, self.position.y, self.size.width, self.size.height, self.uiScale, color("ad_color_background"))
 
@@ -323,14 +323,14 @@ function ADModeGuide:act(vehicle, posX, posY, isDown, isUp, button)
     local i = self:cellAt(posX, posY)
     local mode = i ~= nil and modes()[i] or nil
     local sm = vehicle.ad.stateModule
-    if mode == nil or mode == sm:getMode() then
+    if mode == nil or mode == sm:getHudMode() then
         return true, true
     end
     if not sm:isModeAllowed(mode) then
         log("guide des modes : %s interdit pour %s", tostring(ADModeGuide.NAME[mode]), tostring(sm:getName()))
         return true, true
     end
-    log("guide des modes : %s passe de %s a %s", tostring(sm:getName()), tostring(ADModeGuide.NAME[sm:getMode()]), tostring(ADModeGuide.NAME[mode]))
+    log("guide des modes : %s passe de %s a %s", tostring(sm:getName()), tostring(ADModeGuide.NAME[sm:getHudMode()]), tostring(ADModeGuide.NAME[mode]))
     AutoDriveHudInputEventEvent:sendFpModeEvent(vehicle, mode)
     return true, false
 end

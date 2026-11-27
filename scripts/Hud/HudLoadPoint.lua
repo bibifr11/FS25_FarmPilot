@@ -60,7 +60,7 @@ end
 
 local function isLoadMode(vehicle)
     local sm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule or nil
-    return sm ~= nil and ADLoadPoint.MODES[sm:getMode()] == true
+    return sm ~= nil and ADLoadPoint.MODES[sm:getHudMode()] == true
 end
 
 -- ------------------------------------------------------------------------------------------------------------

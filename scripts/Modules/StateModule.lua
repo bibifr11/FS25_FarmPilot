@@ -633,6 +633,11 @@ function ADStateModule:getMode()
     return self.mode
 end
 
+-- (27/11) mode montré par le HUD : le même, sauf pendant un échange de masse (Modes/MassAutoModes.lua le remplace)
+function ADStateModule:getHudMode()
+    return self.mode
+end
+
 function ADStateModule:getCurrentMode()
     return self.vehicle.ad.modes[self.mode]
 end

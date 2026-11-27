@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!--
+  FarmPilot : fenêtre « Plan du champ », ouverte par la roue dentée de la 1re ligne (Champ) du mode Autonome.
+  À gauche le champ vu de dessus (dessiné par le code dans la case planArea, légende dessous), à droite les
+  réglages (flèches), les véhicules et la couverture ; boutons Aperçu au sol / Enregistrer le plan / Retour.
+  (19/11) bouton « Recalculer le plan » (seul recalcul d'un plan rangé, à la demande du joueur).
+  (19/11) ligne « Débord 1re fourrière » sous Chevauchement : les lignes suivantes descendent de 46 px.
+  (18/11) ligne « Sens des tours » entre Départ et Coins : les lignes suivantes descendent de 50 px.
+  Même forme que les autres fenêtres FarmPilot (seederSettingsGUI.xml) ; profils dans gui/fieldPlanProfiles.xml ;
+  le code est dans scripts/Gui/FieldPlanGUI.lua (logique : scripts/FieldPlan/FieldPlanWindow.lua).
+-->
+<GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
+    <GuiElement profile="newLayer"/>
+    <Bitmap profile="dialogFullscreenBg" />
+    <GuiElement profile="fs25_dialogBg" size="1700px 990px">
+        <ThreePartBitmap profile="fp_dialogBgMiddleSmall" id="fpBgMiddle"/>
+        <ThreePartBitmap profile="fp_dialogBgTopSmall" id="fpBgTop"/>
+        <ThreePartBitmap profile="fp_dialogBgBottom" id="fpBgBottom"/>
+
+        <Text profile="fp_planBrand" position="44px -28px" text="$l10n_gui_fpPlan_brand"/>
+        <Text profile="fp_planSubtitle" position="290px -28px" id="subtitleText" text=""/>
+        <Button profile="fp_planCloseButton" position="-40px -32px" onClick="onClickBack"/>
+
+        <GuiElement profile="fp_planArea" position="44px -96px" id="planArea"/>
+
+        <GuiElement profile="fp_planPanel" position="1050px -96px" id="settingsPanel">
+            <Text profile="fp_planSection" position="32px -24px" text="$l10n_gui_fpPlan_settings"/>
+                <Text profile="fp_planRowLabel" position="32px -66px" text="$l10n_gui_fpPlan_tool"/>
+                <MultiTextOption profile="fp_planOption" position="282px -66px" id="optTool" name="tool" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -110px" text="$l10n_gui_fpPlan_order"/>
+                <MultiTextOption profile="fp_planOption" position="282px -110px" id="optOrder" name="order" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -154px" text="$l10n_gui_fpPlan_headlands"/>
+                <MultiTextOption profile="fp_planOption" position="282px -154px" id="optHeadlands" name="headlands" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -198px" text="$l10n_gui_fpPlan_angle"/>
+                <MultiTextOption profile="fp_planOption" position="282px -198px" id="optAngle" name="angle" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -242px" text="$l10n_gui_fpPlan_start"/>
+                <MultiTextOption profile="fp_planOption" position="282px -242px" id="optStart" name="start" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -286px" text="$l10n_gui_fpPlan_direction"/>
+                <MultiTextOption profile="fp_planOption" position="282px -286px" id="optDirection" name="direction" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -330px" text="$l10n_gui_fpPlan_corners"/>
+                <MultiTextOption profile="fp_planOption" position="282px -330px" id="optCorners" name="corners" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -374px" text="$l10n_gui_fpPlan_overlap"/>
+                <MultiTextOption profile="fp_planOption" position="282px -374px" id="optOverlap" name="overlap" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -418px" text="$l10n_gui_fpPlan_outer"/>
+                <MultiTextOption profile="fp_planOption" position="282px -418px" id="optOuter" name="outer" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -462px" text="$l10n_gui_fpPlan_straw"/>
+                <MultiTextOption profile="fp_planOption" position="282px -462px" id="optStraw" name="straw" onClick="onClickOption"/>
+                <Text profile="fp_planRowLabel" position="32px -506px" text="$l10n_gui_fpPlan_startPoint"/>
+                <MultiTextOption profile="fp_planOption" position="282px -506px" id="optStartPoint" name="startPoint" onClick="onClickOption"/>
+            <Text profile="fp_planSection" position="32px -560px" text="$l10n_gui_fpPlan_vehicles"/>
+                <Text profile="fp_planVehicleName" position="76px -602px" id="vehicleName1" text=""/>
+                <Text profile="fp_planVehicleWidth" position="478px -602px" id="vehicleWidth1" text=""/>
+                <Text profile="fp_planVehicleName" position="76px -630px" id="vehicleName2" text=""/>
+                <Text profile="fp_planVehicleWidth" position="478px -630px" id="vehicleWidth2" text=""/>
+                <Text profile="fp_planVehicleName" position="76px -658px" id="vehicleName3" text=""/>
+                <Text profile="fp_planVehicleWidth" position="478px -658px" id="vehicleWidth3" text=""/>
+                <Text profile="fp_planVehicleName" position="76px -686px" id="vehicleName4" text=""/>
+                <Text profile="fp_planVehicleWidth" position="478px -686px" id="vehicleWidth4" text=""/>
+                <Text profile="fp_planVehicleName" position="76px -714px" id="vehicleName5" text=""/>
+                <Text profile="fp_planVehicleWidth" position="478px -714px" id="vehicleWidth5" text=""/>
+            <Text profile="fp_planCoverage" position="32px -748px" id="coverageText" text=""/>
+            <Text profile="fp_planMessage" position="32px -778px" id="messageText" text=""/>
+        </GuiElement>
+
+        <BoxLayout profile="ad_common_dialogButtonBoxOutsideContentContainer">
+            <Button profile="buttonOK" id="previewButton" text="$l10n_gui_fpPlan_preview" onClick="onClickPreview" />
+            <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
+            <Button profile="buttonActivate" id="saveButton" text="$l10n_gui_fpPlan_save" onClick="onClickSave" />
+            <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
+            <Button profile="buttonExtra1" id="rebuildButton" text="$l10n_gui_fpPlan_rebuild" onClick="onClickRebuild" />
+            <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
+            <Button profile="buttonBack" text="$l10n_button_back" onClick="onClickBack" />
+        </BoxLayout>
+    </GuiElement>
+</GUI>

@@ -175,6 +175,11 @@ function ADTaskModule:isJobRunning(what, logTag)
         or mode.state == CombineUnloaderMode.STATE_FOLLOW_COMBINE or mode.state == CombineUnloaderMode.STATE_ACTIVE_UNLOAD_COMBINE
         or mode.state == CombineUnloaderMode.STATE_FOLLOW_CURRENT_UNLOADER or mode.state == CombineUnloaderMode.STATE_REVERSE_FROM_BAD_LOCATION) then
         reason = "working for a harvester"
+    elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS and mode ~= nil and mode.headerStage ~= nil then
+        -- barre de coupe en cours (attente de la remorque, pose) : le plein attend qu'elle soit finie, la moissonneuse
+        -- ne part pas du champ avec la barre montée
+        reason = "header " .. tostring(mode.headerStage)
+    elseif ADFieldWorkMode ~= nil and ADFieldWorkMode.isWorking ~= nil and ADFieldWorkMode.isWorking(vehicle) then reason = "FarmPilot field plan running" -- (17/11) jamais de plein pendant le travail du plan (sauf secours 5 %), voir AutonomousFieldWorkTank.lua
     else
         local units = AutoDrive.getAllUnits(vehicle)
         if units ~= nil and #units > 0 then

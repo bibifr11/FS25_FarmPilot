@@ -108,7 +108,7 @@ function PathFinderModule:isStretchClear(a, b, inner, narrow, obstaclesOnly)
     end
 
     if self.restrictToField and not (self.fallBackMode1 or self.fallBackMode2) then
-        local sideHalf = halfWidth - PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN
+        local sideHalf = halfWidth - self:getTrainMargin()
         local sideX, sideZ = math.cos(leftAngle) * sideHalf, -math.sin(leftAngle) * sideHalf
         for _, t in ipairs({0, 0.5, 1}) do
             local px, pz = a.x + vectorX * t, a.z + vectorZ * t
@@ -247,13 +247,38 @@ end
 -- Contrôle du trajet lissé (fonction principale)
 -- ------------------------------------------------------------------------------------------------------------
 -- accroche de smoothResultingPPPath_Refined (fin du lissage) ; true = smoothResultingPPPath_Refined s'arrête là
+-- (22/11 17h25, champ 27) ensileuse, strict : en cases fines la grille tourne plus court que le
+-- tracteur ; son morceau partiel garde des angles que l'attelage coupe dans le maïs. D'abord le tour par la bande
+-- (arcs au rayon réel, chaque mètre sans culture) : complet, sinon le morceau valable le plus proche (BandTourModule).
+-- Une fois par place (TOUR_RETRY_*) : ensuite l'ancien morceau de grille.
+function PathFinderModule:tourBeforeGridPartial(why)
+    if not (self.strictFruit or self.strictField) or not self:isChopperWork() then
+        return false
+    end
+    if (self.minTurnRadius or 0) >= (self.realTurnRadius or 0) - 0.01 then
+        return false -- cases au rayon réel : la grille respecte déjà le braquage
+    end
+    if not self:startBandTour() then
+        return false
+    end
+    print(string.format("[AD-Tour] %s: %s en cases de %.1f m (rayon reel %.1f m), tour au rayon de braquage d'abord", self:getLogName(), why, self.minTurnRadius or 0, self.realTurnRadius or 0))
+    self.isFinished = false
+    self.smoothDone = false
+    self.dubinsDone = false
+    return true
+end
+
 function PathFinderModule:checkSmoothedPath()
     -- the cells can be wider than a free strip: a path found on the grid may still cross crop or an obstacle
     -- (15/11) benne de moissonneuse, strict, grille fine : escalier de la grille lissé le long du couloir, gain d'un
     -- trajet partiel mesuré le long du trajet (PathFinderModuleCorners.lua, PathFinderModulePartial.lua)
     local corridor = self:useCorridorSmoothing() and not self.chasingVehicle and not self.isSecondChasingVehicle
     self.partialAlongRoute = corridor
-    if corridor then
+    -- (25/11, champ 13, broyeur : « aucun chemin vers le point de départ ») trajet d'un outil dans son champ : une
+    -- ligne en biais dans le champ libre faisait le même escalier, refusé comme virages trop serrés ; même lissage
+    -- et même jugement sur la courbure réelle (le reste, trajet partiel et virage large, ne change pas)
+    local curve = corridor or (self:useFieldWorkSmoothing() and not self.chasingVehicle and not self.isSecondChasingVehicle)
+    if curve then
         self:smoothAlongCorridor()
     end
     if self.gridScaleStep ~= nil and not self.chasingVehicle and not self.isSecondChasingVehicle then
@@ -269,9 +294,18 @@ function PathFinderModule:checkSmoothedPath()
             if corridor then
                 print(string.format("[AD-Fin] %s: troncon refuse (%s vers %.0f,%.0f, %.0f m le long du trajet), trajet partiel jusqu'avant lui", self:getLogName(), tostring(reason), p.x, p.z, self:alongRouteGain(p)))
             end
-            if (self.strictFruit or self.strictField) and self:usePartialPath(badIndex) then
+            if self:tourBeforeGridPartial("troncon refuse") then
+                -- (22/11) ensileuse : le tour au rayon de braquage (complet ou morceau valable) avant le morceau de grille
+                self.smoothStep = 3
+                return true
+            elseif (self.strictFruit or self.strictField) and self:usePartialPath(badIndex) then
                 -- the clean beginning of the route is kept, the task plans again on arrival
             elseif (self.strictFruit or self.strictField) and self:tryGuidedDeparture() then
+                self.smoothDone = true
+                return true
+            elseif (self.strictFruit or self.strictField) and self:tryGuidedDeparture(true) then
+                -- (23/11) culture au premier virage : on part tout droit sur le sol coupé, le demi-tour
+                -- (ou le tour du champ) se calcule plus loin, là où il y a de la place
                 self.smoothDone = true
                 return true
             elseif self.strictFruit or self.strictField then
@@ -309,7 +343,13 @@ function PathFinderModule:checkSmoothedPath()
     if self.gridScaleStep ~= nil and self.gridScaleStep > 1 then
         local kept, sharp = self:roundCornersToTurnRadius()
         kept, sharp = kept or 0, sharp or 0
-        if corridor then
+        -- (22/11 17h34, champ 27) en cases plus petites que le
+        -- rayon réel, un angle gardé (pas la place de l'arrondir) est coupé par l'attelage : le tour au rayon d'abord
+        if kept > 0 and self:tourBeforeGridPartial(string.format("%d angle(s) garde(s)", kept)) then
+            self.smoothStep = 3
+            return true
+        end
+        if curve then
             -- (15/11) virages jugés sur la courbure réelle, pas sur les pas de la grille
             local tight, first, angle, length, places = self:findTightCurves()
             -- (15/11) un vrai virage serré avec de la place à côté : virage au rayon du train, élargi dans l'espace libre
@@ -328,6 +368,9 @@ function PathFinderModule:checkSmoothedPath()
             print(string.format("[AD-Fin] %s: %d virage(s) trop serre(s) en cases de %.1f m, recalcul plus fin", self:getLogName(), sharp, self.minTurnRadius))
             self.isFinished = false
             self:shrinkGrid()
+            return true
+        elseif sharp > 0 and self:tourBeforeGridPartial("virage trop serre") then
+            self.smoothStep = 3
             return true
         elseif sharp > 0 and (self.strictFruit or self.strictField) and self:usePartialBeforeSharp() then
             -- the route is driven up to the corner, planned again there

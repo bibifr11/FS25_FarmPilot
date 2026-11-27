@@ -48,7 +48,7 @@ PathFinderModule.GUIDED_MIN_GAIN = 5
 -- no route but with a corner too sharp, no clean stop closer: drive on to a clean stop further, up to
 -- GUIDED_MAX_LOSS farther from the target, the one with the most room of the strips around it, then plan again.
 -- Once per place (GUIDED_LOSS_PLACE m, GUIDED_LOSS_TIME ms), GUIDED_LOSS_MAX_IN_ROW in a row, then the task's U-turn
-PathFinderModule.GUIDED_MAX_LOSS = 30
+PathFinderModule.GUIDED_MAX_LOSS = 40 -- (23/11) 30 -> 40 : partir tout droit plus loin pour faire demi-tour
 PathFinderModule.GUIDED_LOSS_PLACE = 15
 PathFinderModule.GUIDED_LOSS_TIME = 120000
 PathFinderModule.GUIDED_LOSS_MAX_IN_ROW = 2
@@ -288,7 +288,9 @@ function PathFinderModule:tryGuidedDeparture(allowLoss)
     local level = self.guidedLevel or 0
     local further = self.guidedFurther == true
     if further then
-        level = 0
+        -- (23/11) partir tout droit plus loin : comme au dernier niveau, les deux premières lignes de bord
+        -- de culture sont permises sur les premiers mètres (on mord un peu), la zone d'arrêt reste propre
+        level = PathFinderModule.GUIDED_MAX_LEVEL
     end
     local rx, _, rz = AutoDrive.localDirectionToWorld(self.vehicle, 0, 0, 1)
     local heading = math.atan2(rx, rz)

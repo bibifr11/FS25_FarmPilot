@@ -223,7 +223,7 @@ function ADTrafficYieldModule:searchSpotAlongRoute(maxAhead, sideFilter, keepCle
     end
     local _, tractorLength = ADTrafficYieldModule.getUnitDimensions(parker)
     local parkerFront, parkerRear = ADTrafficYieldModule.getTrainExtents(parker)
-    local margin = AutoDrive.getSetting("trafficYieldMargin") or ADTrafficYieldModule.LATERAL_MARGIN
+    local margin = ADTrafficYieldModule.LATERAL_MARGIN
     local baseLateral = (parkerWidth + reverserWidth) / 2 + margin
     local trailLength = math.max(0, parkerRear - tractorLength / 2)
     local towedLength = ADTrafficYieldModule.getTowedLength(parker)
@@ -419,13 +419,23 @@ function ADTrafficYieldModule:isSpotClearForPartner(path, finalS, parkerFront, p
         end
     end
     local needed = partnerWidth / 2 + (parkerWidth or 0) / 2 + ADTrafficYieldModule.SPOT_PASS_MARGIN
+    -- half crossing (24/11): a spot short of up to HALF_CROSS_MAX is kept, the one that passes shifts by what is missing
+    -- on its own side (AvoidModule isParkedPartner tests its shifted corridor)
+    local halfCross = 0
     for _, p in ipairs(points) do
         local d = ADTrafficYieldModule.distanceToPolyline(route, p.x, p.z)
-        if d < needed then
+        if d < needed and d >= needed - ADTrafficYieldModule.HALF_CROSS_MAX then
+            halfCross = math.max(halfCross, needed - d)
+        elseif d < needed then
             self:logSpotRefused(string.format("%s would not pass (%.1f m from its route, %.1f m needed)", ADTrafficYieldModule.getName(widest), d, needed),
                 string.format("place refusee : %s ne passerait pas a cote (%.1f m de son trajet, il faut %.1f m)", ADTrafficYieldModule.getName(widest), d, needed))
             return false
         end
+    end
+    if halfCross > 0.05 and self.halfCrossLogged ~= g_updateLoopIndex then
+        self.halfCrossLogged = g_updateLoopIndex
+        self:logSpotRefused(string.format("half crossing: %s shifts %.1f m on its side to pass", ADTrafficYieldModule.getName(widest), halfCross),
+            string.format("demi-croisement : place gardee, %s s'ecarte de %.1f m de son cote pour passer", ADTrafficYieldModule.getName(widest), halfCross))
     end
     -- mouth of a single track on my route or on its route near the parked train
     local ids = {}

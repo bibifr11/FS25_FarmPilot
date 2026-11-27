@@ -1,0 +1,511 @@
+-- ============================================================================================================
+-- FarmPilot : FieldWorkTaskHarvest.lua
+-- Travail au champ, RÉCOLTE : la moissonneuse et les récolteuses (pommes de terre, betteraves…) conduites par notre
+-- plan (FieldWorkTask). Trémie, goulotte, arrêts demandés par les bennes, état « en virage » lu par les bennes.
+-- Jamais l'ensileuse (logique à part) : profil d'outil kind « recolte » avec entrySquare (FPToolProfile.kindOf).
+-- 17/11/2026
+--
+-- Règles appliquées :
+-- - coupe baissée avant la culture, levée après : points du plan (FieldWorkTask, inchangé) ; la batteuse reste en
+--   route pendant les demi-tours (seule la coupe se lève), arrêtée à la fin du plan ;
+-- - goulotte : sortie quand une benne de cette machine arrive à moins de PIPE_NEAR m (appelée par ADHarvestManager)
+--   ou quand la trémie est pleine et que la machine attend ; rentrée PIPE_CLOSE_DELAY ms après, jamais pendant
+--   que le grain coule : la benne sous la goulotte est remplie en roulant ;
+-- - trémie pleine (FULL) sans grain qui coule : JAMAIS en pleine manœuvre (la manœuvre finit, pas de baisse, arrêt
+--   avant d'entrer dans la ligne suivante) ; sur une ligne ou une liaison : arrêt au point même ; attente (goulotte
+--   sortie, les bennes sont appelées comme avec Courseplay) ; trémie redescendue sous RESUME : reprise EXACTE au même
+--   point, la coupe rebaissée d'abord si elle travaillait (le jeu la relève quand la trémie est pleine) ;
+-- - arrêt demandé par une benne (holdCPCombine des bennes, adaptateur CombineUnloaderModeFpPlan.lua) : machine
+--   arrêtée HOLD_MAX ms au plus par demande, rien d'autre ne change ;
+-- - « en virage » pour les bennes : manœuvre, recul ou liaison du plan (pas pendant l'attente trémie pleine) ;
+-- - journal [FP-Plan] : trémie pleine, attente, reprise, goulotte sortie / rentrée.
+-- - (18/11) goulotte qui ne donne pas sur du récolté (1er tour, goulotte côté culture) : jamais de vidage en roulant
+--   (goulotte gardée rentrée à l'approche d'une benne) ; à 90 % la machine se fait la place (poche ou recul de côté,
+--   FieldWorkTaskPocket.lua) ; pleine sans place : arrêt, goulotte rentrée, « Trémie pleine : pas de place pour la
+--   benne », nouvel essai du recul de temps en temps.
+--
+-- Branché par : enveloppes posées au chargement de ce fichier sur FieldWorkTask:setUp, :update, :getInfoText ;
+-- liens avec le jeu ajoutés à FieldWorkTaskGame (harvestFill, setPipe, pipeIsOut, isDischarging, unloaderDistance).
+-- Chargé par register.lua après FieldWorkTaskGame.lua. Lu par CombineUnloaderModeFpPlan.lua (signaux des bennes).
+-- ============================================================================================================
+
+FieldWorkTaskHarvest = {}
+local FH = FieldWorkTaskHarvest
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglages
+-- ------------------------------------------------------------------------------------------------------------
+FH.FULL = 0.99              -- part de la trémie : pleine
+FH.RESUME = 0.95            -- part de la trémie : en dessous, la machine repart
+FH.PIPE_NEAR = 30           -- m : benne de cette machine plus près = goulotte sortie
+FH.PIPE_CLOSE_DELAY = 3000  -- ms sans raison de la garder sortie avant de la rentrer
+FH.HOLD_MAX = 1000          -- ms d'arrêt au plus par demande d'une benne
+FH.FILL_CHECK = 250         -- ms entre deux lectures de la trémie
+FH.RELOWER_TIMEOUT = 8000   -- ms au plus pour rebaisser la coupe à la reprise
+FH.FULL_LOG_GAP = 60000     -- ms entre deux lignes « attend une benne »
+-- (22/11, 1.2.1.9) en bout de champ, place manquante pour remonter la file : elle attend que le tracteur la vide ;
+-- si même après vidage elle n'y arrive pas, elle repart quand même
+FH.RATE_MIN_M = 5           -- m récoltés au moins entre deux mesures du remplissage (part de trémie par mètre)
+FH.RATE_KEEP = 0.7          -- poids de l'ancienne mesure (moyenne glissante)
+FH.ROW_MARGIN = 1.05        -- remplissage prévu du rang suivant x ça (marge)
+
+local function PK()
+    return FieldWorkTaskPocket
+end
+
+local function log(fmt, ...)
+    if FieldWorkTask ~= nil and FieldWorkTask.log ~= nil then
+        FieldWorkTask.log(fmt, ...)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Outils
+-- ------------------------------------------------------------------------------------------------------------
+-- profil d'outil d'une récolte à trémie (moissonneuse, récolteuse) : jamais l'ensileuse
+function FH.isHarvestProfile(profile)
+    return type(profile) == "table" and profile.kind == "recolte" and profile.entrySquare == true
+end
+
+function FH.new(task)
+    return { fill = nil, fillTimer = FH.FILL_CHECK, pipe = nil, pipeSince = 0, holdUntil = nil, waiting = false, pending = false,
+        relowering = false, stats = { fulls = 0, waitMs = 0, holds = 0 } }
+end
+
+-- l'arrêt d'une benne (adaptateur des bennes)
+function FH.hold(task, ms)
+    local h = task ~= nil and task.harvest or nil
+    if h == nil or task.io == nil then
+        return
+    end
+    local now = task.io:now()
+    local untilT = now + math.min(tonumber(ms) or 200, FH.HOLD_MAX)
+    if h.holdUntil == nil or now >= h.holdUntil then
+        h.stats.holds = h.stats.holds + 1
+    end
+    if h.holdUntil == nil or untilT > h.holdUntil then
+        h.holdUntil = untilT
+    end
+end
+
+-- en virage pour les bennes : manœuvre, recul ou liaison du plan
+function FH.isTurning(task)
+    local h = task ~= nil and task.harvest or nil
+    if h == nil or h.waiting then
+        return false
+    end
+    local st = task.state
+    if st == "manoeuvre" or st == "recul" or st == "liaison" then
+        return true
+    end
+    if st == "outil" and task.leg ~= nil and task:inManeuver() then
+        return true
+    end
+    return false
+end
+
+-- trémie pleine, la machine attend une benne
+function FH.isWaitingFull(task)
+    local h = task ~= nil and task.harvest or nil
+    if h ~= nil and PK() ~= nil and PK().isWaiting(task) then
+        return true
+    end
+    return h ~= nil and h.waiting == true and h.noPlace ~= true
+end
+
+-- (18/11) poche ou place du recul : la benne vient, vide, puis recule (FieldWorkTaskPocket.lua)
+function FH.isInPocket(task)
+    return PK() ~= nil and PK().inPocket(task)
+end
+
+-- (18/11) vidage en roulant permis ici : la goulotte donne sur du récolté
+function FH.rollingAllowed(task)
+    return PK() == nil or PK().rollingAllowed(task)
+end
+
+-- au travail (pour les bennes : « conducteur au travail ») : plan en cours, pas fini
+function FH.isWorking(task)
+    local h = task ~= nil and task.harvest or nil
+    if h == nil or task.aborted then
+        return false
+    end
+    local st = task.state
+    return st ~= "fin" and st ~= "fini" and st ~= "carburant" and st ~= "vide"
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Goulotte
+-- ------------------------------------------------------------------------------------------------------------
+function FH.updatePipe(task, h)
+    local io = task.io
+    local now = io:now()
+    local d = io:unloaderDistance()
+    local reason = nil
+    if PK() ~= nil and PK().inPocket(task) then
+        reason = "poche"
+    elseif h.waiting and not h.noPlace then
+        reason = "trémie pleine"
+    elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) then
+        reason = string.format("benne à %.0f m", d)
+    elseif io:isDischarging() then
+        reason = "grain qui coule"
+    end
+    if reason ~= nil then
+        h.pipeSince = now
+        if h.pipe ~= true then
+            h.pipe = true
+            io:setPipe(true)
+            log("%s : goulotte sortie (%s), trémie %d %%", task:name(), reason, math.floor((h.fill or 0) * 100 + 0.5))
+        end
+    elseif h.pipe == true and now - h.pipeSince >= FH.PIPE_CLOSE_DELAY then
+        h.pipe = false
+        io:setPipe(false)
+        log("%s : goulotte rentrée, trémie %d %%", task:name(), math.floor((h.fill or 0) * 100 + 0.5))
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Fonction principale : à chaque image, avant la conduite ; true = l'image est prise (machine arrêtée)
+-- ------------------------------------------------------------------------------------------------------------
+function FH.update(task, h, dt)
+    local st = task.state
+    -- (18/11) fin du champ juste après le départ de la benne : goulotte rentrée tout de suite (plus d'image pour le
+    -- délai de PIPE_CLOSE_DELAY après la fin) ; gardée sortie tant qu'une benne est dessous ou que le grain coule
+    if st == "fin" and h.pipe == true then
+        local d = task.io:unloaderDistance()
+        if (d == nil or d > FH.PIPE_NEAR) and not task.io:isDischarging() then
+            h.pipe = false
+            task.io:setPipe(false)
+            log("%s : goulotte rentrée (fin du champ, plus de benne), trémie %d %%", task:name(), math.floor((h.fill or 0) * 100 + 0.5))
+        end
+    end
+    if st == "fin" or st == "fini" or st == "pause" or st == "carburant" or st == "vide" or st == "calcul" then
+        return false
+    end
+    local io = task.io
+    local now = io:now()
+    h.fillTimer = h.fillTimer + (dt or 0)
+    if h.fillTimer >= FH.FILL_CHECK then
+        h.fillTimer = 0
+        h.fill = io:harvestFill()
+        FH.learnRate(task, h)
+    end
+    -- (18/11) poche / recul de côté : la manœuvre prend l'image (FieldWorkTaskPocket.lua)
+    local taken = PK() ~= nil and PK().update(task, h, dt)
+    FH.updatePipe(task, h)
+    if taken then
+        return true
+    end
+
+    -- trémie pleine : attente au point, reprise quand une benne l'a vidée
+    if h.waiting then
+        local stay = h.fill ~= nil and h.fill >= FH.RESUME
+        if h.anticipated then
+            -- attente avant un rang trop long pour la trémie : repart dès que le rang tient, ou après un vidage
+            -- (benne partie, grain arrêté), même si le rang ne tient toujours pas
+            if io:isDischarging() then
+                h.sawDischarge = true
+            end
+            local fits = h.fill ~= nil and h.fill + (h.need or 0) <= FH.FULL
+            local emptied = h.sawDischarge and not io:isDischarging()
+            stay = not fits and not emptied
+            if not stay then
+                log("%s : %s (trémie %d %%, rang suivant ≈ %d %%) : repart", task:name(), fits and "le rang suivant tient dans la trémie"
+                    or "vidée, le rang suivant ne tient toujours pas", math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
+                h.anticipated, h.sawDischarge, h.need = nil, nil, nil
+            end
+        end
+        if stay then
+            h.stats.waitMs = h.stats.waitMs + (dt or 0)
+            if now - (h.waitLogged or 0) >= FH.FULL_LOG_GAP then
+                h.waitLogged = now
+                log("%s : trémie pleine (%d %%) au point %d : %s", task:name(), math.floor(h.fill * 100 + 0.5), task.idx,
+                    h.noPlace and "pas de place pour la benne, attend" or "attend une benne")
+            end
+            io:hold(dt)
+            return true
+        end
+        h.waiting = false
+        h.noPlace = false
+        task.emptyPending = h.savedEmptyPending
+        task:setState(h.savedState or "rang")
+        log("%s : trémie à %d %% après %.0f s d'attente : reprise exacte au point %d", task:name(), math.floor((h.fill or 0) * 100 + 0.5),
+            (now - h.waitStart) / 1000, task.idx)
+        if task.toolCmd == "down" then
+            -- le jeu relève la coupe quand la trémie est pleine : rebaissée avant de repartir
+            io:lowerTool()
+            task.toolCmdTime = now
+            h.relowering = true
+            h.relowerStart = now
+        end
+    end
+    if h.relowering then
+        if io:toolIsLowered() or now - h.relowerStart >= FH.RELOWER_TIMEOUT then
+            h.relowering = false
+            log("%s : coupe rebaissée%s, la récolte reprend", task:name(), io:toolIsLowered() and "" or " (délai dépassé)")
+        else
+            io:hold(dt)
+            return true
+        end
+    end
+
+    -- arrêt demandé par une benne
+    if h.holdUntil ~= nil then
+        if now < h.holdUntil then
+            io:hold(dt)
+            return true
+        end
+        h.holdUntil = nil
+    end
+
+    -- trémie pleine sans grain qui coule : arrêt hors manœuvre
+    local full = h.fill ~= nil and h.fill >= FH.FULL and not io:isDischarging()
+    if full then
+        if task:inManeuver() then
+            if not h.pending then
+                h.pending = true
+                h.savedEmptyPending = task.emptyPending
+                task.emptyPending = true -- pas de baisse : arrêt avant la ligne suivante
+                log("%s : trémie pleine pendant une manœuvre : arrêt après la manœuvre, avant de baisser la coupe", task:name())
+            end
+            return false
+        end
+        if not h.pending then
+            h.savedEmptyPending = task.emptyPending
+        end
+        h.pending = false
+        h.waiting = true
+        h.waitStart = now
+        h.waitLogged = now
+        h.savedState = task.state
+        h.stats.fulls = h.stats.fulls + 1
+        task:setState("plein")
+        h.pipeSince = now
+        -- (18/11) goulotte qui ne donne pas sur du récolté et pas de place trouvée : goulotte rentrée, message
+        h.noPlace = not FH.rollingAllowed(task)
+        h.noPlaceTry = now
+        if h.noPlace then
+            h.stats.noPlaceStops = (h.stats.noPlaceStops or 0) + 1
+            log("%s : trémie pleine (%d %%) au point %d (%s) : PAS DE PLACE pour la benne (goulotte pas au-dessus du récolté) : arrêt, goulotte rentrée, attend",
+                task:name(), math.floor(h.fill * 100 + 0.5), task.idx, tostring(h.savedState))
+        else
+            log("%s : trémie pleine (%d %%) : arrêt au point %d (%s), goulotte sortie, attend une benne", task:name(),
+                math.floor(h.fill * 100 + 0.5), task.idx, tostring(h.savedState))
+        end
+        FH.updatePipe(task, h)
+        io:hold(dt)
+        return true
+    elseif h.pending and h.anticipated then
+        if not task:inManeuver() then
+            -- manœuvre finie, rang suivant trop long pour la trémie : arrêt avant de baisser, attend une benne
+            h.pending = false
+            h.waiting = true
+            h.waitStart = now
+            h.waitLogged = now
+            h.savedState = task.state
+            h.stats.anticipated = (h.stats.anticipated or 0) + 1
+            task:setState("plein")
+            h.pipeSince = now
+            h.noPlace = not FH.rollingAllowed(task)
+            log("%s : arrêt au point %d avant le rang suivant (trémie %d %%, rang ≈ %d %%) : attend d'être vidée%s", task:name(), task.idx,
+                math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5), h.noPlace and " (goulotte pas au-dessus du récolté)" or "")
+            FH.updatePipe(task, h)
+            io:hold(dt)
+            return true
+        end
+    elseif h.pending then
+        -- vidée pendant la manœuvre : la baisse redevient permise
+        h.pending = false
+        task.emptyPending = h.savedEmptyPending
+    elseif FH.rowTooLong(task, h) then
+        h.pending = true
+        h.anticipated = true
+        h.savedEmptyPending = task.emptyPending
+        task.emptyPending = true -- pas de baisse : arrêt avant la ligne suivante
+    end
+    return false
+end
+
+-- (1.2.2.8) champs fh* : h.rate / h.rateFill sont aussi ceux de FieldWorkTaskPocket.measureRate (erreur ligne 665)
+-- part de trémie remplie par mètre récolté (coupe baissée, grain qui ne coule pas), moyenne glissante
+function FH.learnRate(task, h)
+    local io = task.io
+    if h.fill == nil or task.toolCmd ~= "down" or io:isDischarging() or task:inManeuver() then
+        h.fhRateX, h.fhRateZ, h.fhRateFill = nil, nil, nil
+        return
+    end
+    local x, z = io:tractorPose()
+    if h.fhRateX == nil then
+        h.fhRateX, h.fhRateZ, h.fhRateFill, h.fhRateDist = x, z, h.fill, 0
+        return
+    end
+    h.fhRateDist = h.fhRateDist + math.sqrt((x - h.fhRateX) ^ 2 + (z - h.fhRateZ) ^ 2)
+    h.fhRateX, h.fhRateZ = x, z
+    if h.fhRateDist >= FH.RATE_MIN_M then
+        local d = h.fill - h.fhRateFill
+        if d >= 0 then
+            local r = d / h.fhRateDist
+            h.fhRate = h.fhRate ~= nil and (FH.RATE_KEEP * h.fhRate + (1 - FH.RATE_KEEP) * r) or r
+        end
+        h.fhRateFill, h.fhRateDist = h.fill, 0
+    end
+end
+
+-- dans une manœuvre de bout de rang : le rang suivant (coupe baissée jusqu'à sa levée) remplirait la trémie
+function FH.rowTooLong(task, h)
+    if h.fhRate == nil or h.fhRate <= 0 or h.fill == nil or not task:inManeuver() or task.wps == nil or task.an == nil then
+        return false
+    end
+    local i0 = task.idx - 1
+    if h.checkedFrom == i0 then
+        return false
+    end
+    h.checkedFrom = i0
+    local L = task.an.nextLower[math.max(1, i0)]
+    if L == nil then
+        return false
+    end
+    local len = 0
+    local k = L
+    while k < #task.wps and task.an.down[k] do
+        local a, b = task.wps[k], task.wps[k + 1]
+        len = len + math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        k = k + 1
+    end
+    local need = h.fhRate * len * FH.ROW_MARGIN
+    if h.fill + need <= FH.FULL then
+        return false
+    end
+    h.need = need
+    log("%s : bout de rang, trémie %d %% : le rang suivant (%.0f m, ≈ %d %%) ne tient pas : arrêt avant de baisser, attend d'être vidée",
+        task:name(), math.floor(h.fill * 100 + 0.5), len, math.floor(need * 100 + 0.5))
+    return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Enveloppes de FieldWorkTask (posées au chargement)
+-- ------------------------------------------------------------------------------------------------------------
+if FieldWorkTask ~= nil then
+    local baseSetUp = FieldWorkTask.setUp
+    function FieldWorkTask:setUp()
+        baseSetUp(self)
+        if self.harvest == nil and FH.isHarvestProfile(self.opts ~= nil and self.opts.profile or nil) and self.io ~= nil
+            and self.io.harvestFill ~= nil then
+            self.harvest = FH.new(self)
+            log("%s : récolte : trémie surveillée, goulotte pilotée, signaux pour les bennes", self:name())
+        end
+    end
+
+    local baseUpdate = FieldWorkTask.update
+    function FieldWorkTask:update(dt)
+        local h = self.harvest
+        if h ~= nil and not self.aborted and self.geo ~= nil then
+            if FH.update(self, h, dt) then
+                return
+            end
+        end
+        baseUpdate(self, dt)
+    end
+
+    local baseInfo = FieldWorkTask.getInfoText
+    function FieldWorkTask:getInfoText()
+        if self.harvest ~= nil and self.harvest.waiting then
+            if self.harvest.noPlace then
+                return "Trémie pleine : pas de place pour la benne"
+            end
+            return "Trémie pleine : attend une benne"
+        end
+        if self.harvest ~= nil and PK() ~= nil and PK().isActive(self) then
+            return PK().isWaiting(self) and "Poche : attend une benne" or "Poche de vidage"
+        end
+        return baseInfo(self)
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Liens avec le jeu (FieldWorkTaskGame) : la machine qui récolte, sa trémie, sa goulotte, sa benne
+-- ------------------------------------------------------------------------------------------------------------
+if FieldWorkTaskGame ~= nil then
+    local GM = FieldWorkTaskGame
+
+    local function safe(f, ...)
+        if type(f) ~= "function" then
+            return nil
+        end
+        local ok, a, b, c, d = FarmPilotCall(f, ...)
+        if ok then
+            return a, b, c, d
+        end
+        return nil
+    end
+
+    -- le véhicule lui-même s'il récolte, sinon la récolteuse attelée
+    function GM:harvester()
+        if self.harvesterObj ~= nil then
+            return self.harvesterObj
+        end
+        local v = self.vehicle
+        if v.spec_combine ~= nil then
+            self.harvesterObj = v
+            return v
+        end
+        local all = AutoDrive ~= nil and AutoDrive.getAllImplements ~= nil and safe(AutoDrive.getAllImplements, v, true) or nil
+        for _, o in pairs(all or {}) do
+            if type(o) == "table" and o.spec_combine ~= nil then
+                self.harvesterObj = o
+                return o
+            end
+        end
+        return nil
+    end
+
+    -- part de la trémie (0..1), nil si illisible
+    function GM:harvestFill()
+        local h = self:harvester()
+        if h == nil or AutoDrive.getObjectFillLevels == nil then
+            return nil
+        end
+        local level, capacity = safe(AutoDrive.getObjectFillLevels, h)
+        if type(level) ~= "number" or type(capacity) ~= "number" or capacity <= 0 then
+            return nil
+        end
+        return math.max(0, math.min(1, level / capacity))
+    end
+
+    function GM:setPipe(open)
+        local h = self:harvester()
+        if h ~= nil and AutoDrive.setAugerPipeOpen ~= nil then
+            safe(AutoDrive.setAugerPipeOpen, { h }, open == true)
+        end
+    end
+
+    function GM:pipeIsOut()
+        local h = self:harvester()
+        return h ~= nil and AutoDrive.isPipeOut ~= nil and safe(AutoDrive.isPipeOut, h) == true
+    end
+
+    function GM:isDischarging()
+        local h = self:harvester()
+        if h == nil or h.getDischargeState == nil or Dischargeable == nil then
+            return false
+        end
+        local s = safe(h.getDischargeState, h)
+        return s ~= nil and s ~= Dischargeable.DISCHARGE_STATE_OFF
+    end
+
+    -- distance (m) de la benne appelée par cette machine (ADHarvestManager), nil sans benne
+    function GM:unloaderDistance()
+        local h = self:harvester()
+        if h == nil or ADHarvestManager == nil or ADHarvestManager.getAssignedUnloader == nil then
+            return nil
+        end
+        local u = safe(ADHarvestManager.getAssignedUnloader, ADHarvestManager, h)
+        if u == nil or AutoDrive.getDistanceBetween == nil then
+            return nil
+        end
+        local d = safe(AutoDrive.getDistanceBetween, u, h)
+        return type(d) == "number" and d or nil
+    end
+end
+
+return FH

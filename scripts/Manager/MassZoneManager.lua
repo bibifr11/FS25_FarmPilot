@@ -26,8 +26,8 @@ ADMassZone.FILE_NAME = "FarmPilot_Masses.xml"
 ADMassZone.PLACES = 5                -- places côte à côte
 ADMassZone.PLACE_WIDTH = 1.8         -- m par place (masse jusqu'à 1,2 m de large + marge)
 ADMassZone.ROW_DISTANCE = 0          -- m entre la destination et la ligne des points d'attelage : (18/11) au niveau du point (20 m avant : carré trop loin, derrière un talus à Ma$se)
-ADMassZone.ROW_DEPTH = 2.5           -- m de profondeur de la rangée (longueur d'une masse + marge)
-ADMassZone.FRONT_MARGIN = 1          -- m dessinés devant les points d'attelage
+ADMassZone.ROW_DEPTH = 1.5           -- m de profondeur de la rangée (longueur d'une masse + marge) ; (25/11) zone de 1,8 m de profondeur en tout
+ADMassZone.FRONT_MARGIN = 0.3        -- m dessinés devant les points d'attelage
 ADMassZone.ENTRY = 3                 -- m devant la place (en plus du tracteur et de la masse) où le chemin arrive
 ADMassZone.EXIT_MARGIN = 4           -- m de recul en plus du tracteur et de la masse après la dépose
 ADMassZone.INSIDE_MARGIN = 1.5       -- m autour du carré : une masse posée là compte dans la zone
@@ -307,13 +307,18 @@ function ADMassZone:loadFromXml()
     if file == nil then
         return
     end
-    if (self.loaded and self.loadedFile == file) or self.failedFile == file then
+    -- (25/11) même partie = même missionInfo : pendant la sauvegarde, le jeu peut donner un autre dossier
+    -- (sauvegarde temporaire) ; ce n'est pas une autre partie, on ne relit pas
+    local mission = g_currentMission.missionInfo
+    if (self.loaded and self.loadedMission == mission) or self.failedFile == file then
         return
     end
     self.zones = {}
     if not fileExists(file) then
         self.loaded = true
         self.loadedFile = file
+        self.loadedMission = mission
+        log("pas de %s dans la sauvegarde : aucune zone des masses", ADMassZone.FILE_NAME)
         return
     end
     local xml = loadXMLFile("fpMasses", file)
@@ -337,13 +342,18 @@ function ADMassZone:loadFromXml()
     delete(xml)
     self.loaded = true
     self.loadedFile = file
+    self.loadedMission = mission
     log("%d zone(s) des masses chargée(s) depuis %s", i, ADMassZone.FILE_NAME)
 end
 
 function ADMassZone:saveToXml()
     local file = savegameFile()
-    -- (20/11) seulement le fichier vraiment lu (ou absent) : jamais une liste vide par-dessus des zones pas lues
-    if not self.loaded or file == nil or self.loadedFile ~= file then
+    -- (20/11) seulement la partie vraiment lue (fichier lu ou absent) : jamais une liste vide par-dessus des zones pas
+    -- lues. (25/11) Comparé à la partie (missionInfo), plus au chemin du fichier : le jeu sauvegarde parfois dans un
+    -- autre dossier puis le met à la place ; le chemin différent faisait sauter l'écriture, et le fichier disparaissait
+    -- de la sauvegarde (zones à refaire à chaque redémarrage)
+    if not self.loaded or file == nil or self.loadedMission ~= g_currentMission.missionInfo then
+        log("zones des masses pas enregistrées (%s)", not self.loaded and "jamais lues" or (file == nil and "dossier de la sauvegarde inconnu" or "autre partie"))
         return
     end
     local xml = createXMLFile("fpMasses", file, "farmPilotMasses")
@@ -362,4 +372,5 @@ function ADMassZone:saveToXml()
     end
     saveXMLFile(xml)
     delete(xml)
+    log("%d zone(s) des masses enregistrée(s) dans %s", #names, tostring(file))
 end

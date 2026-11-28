@@ -937,9 +937,15 @@ function FPToolProfile.read(vehicle)
     table.sort(ids)
 
     local defaults = KIND_DEFAULTS[kind]
+    -- (28/11) outil replié : le décalage lu replié est faux (semoir lu à -5,4 m, 0 déplié) ; plan fait outil centré
+    local offsetX = round(best.offsetX, FPToolProfile.WIDTH_STEP)
+    if best.object ~= nil and isFolded(best.object) and offsetX ~= 0 then
+        notes[#notes + 1] = string.format("outil replie : decalage lu replie %.1f m ignore, plan fait outil centre", offsetX)
+        offsetX = 0
+    end
     local profile = {
         width = round(best.width, FPToolProfile.WIDTH_STEP),
-        offsetX = round(best.offsetX, FPToolProfile.WIDTH_STEP),
+        offsetX = offsetX,
         turnRadius = turnRadius,
         cornerRadius = cornerRadius, -- (28/11) arrondi des coins de fourrière (semi-porté en butée : suit le tracteur)
         canReverse = true,

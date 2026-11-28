@@ -940,9 +940,31 @@ local function store(job)
         return z
     end
     local z = { boundary = job.boundary, members = job.members, nums = job.memberNums, area = job.area,
-        reads = job.reads, rawCount = job.rawCount, nodes = job.count, syncSoil = job.syncSoil }
+        reads = job.reads, rawCount = job.rawCount, nodes = job.count, syncSoil = job.syncSoil, byGame = job.byGame }
+    if not job.byGame then
+        -- (28/11) contour lu au sol : jamais à la place du contour du détecteur du jeu d'un champ du même sol continu
+        for f, _ in pairs(job.members) do
+            local o = FG.zones[f]
+            if o ~= nil and o.byGame and o.members ~= nil and o.members[job.field] then
+                -- seulement les champs que ce contour du jeu couvre lui-même ; les autres gardent leur lecture
+                for g, _ in pairs(job.members) do
+                    local og = FG.zones[g]
+                    if og == nil or not og.byGame then
+                        FG.zones[g] = o.members[g] and o or z
+                    end
+                end
+                FG.zones[job.field] = o
+                trace("champ %s : contour lu au sol écarté, contour du détecteur du jeu du champ %s gardé (même sol continu)",
+                    tostring(numberOf(job.field)), tostring(numberOf(f)))
+                return o
+            end
+        end
+    end
     for f, _ in pairs(job.members) do
-        FG.zones[f] = z
+        local of = FG.zones[f]
+        if job.byGame or of == nil or not of.byGame then
+            FG.zones[f] = z
+        end
     end
     FG.zones[job.field] = z
     trace("champ %s : sol continu = champs du jeu %s, %.1f ha, contour %s %d points (%d relevés), %d lectures du sol",

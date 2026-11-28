@@ -401,6 +401,15 @@ function ADUnloaderAutoPick.hasUnloader(h, marker, except)
                 return true, v
             end
         end
+        -- (28/11) benne choisie ici, partie d'abord changer de masse (mode autonome le temps de l'échange, puis
+        -- départ du mode benne) : elle est en route, elle compte
+        if v ~= except and v ~= h and v ~= drv and sm ~= nil and ADUnloaderAutoPick.picked[v] == h and sm:isActive()
+            and v.ad.fpMassModesRestart ~= nil and v.ad.fpMassModesRestart.mode == AutoDrive.MODE_UNLOAD then
+            local first = sm:getFirstMarker()
+            if first ~= nil and (first == marker or first == own) then
+                return true, v
+            end
+        end
         -- (19/11) benne choisie ici pour cette moissonneuse, arrêtée : elle compte encore
         if v ~= except and v ~= h and v ~= drv and sm ~= nil and ADUnloaderAutoPick.picked[v] == h and not sm:isActive() then
             local first = sm:getFirstMarker()

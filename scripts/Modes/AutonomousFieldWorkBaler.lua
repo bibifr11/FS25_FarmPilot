@@ -187,7 +187,7 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry, ...)
     s.pipeSide = cs.pipeSide
     s.borderFree = cs.borderFree or s.borderFree
     s.presseFrom = e.key
-    s.signature = s.signature .. ";presse=" .. tostring(e.key) .. ";angle=" .. tostring(s.angle)
+    s.signature = s.signature .. ";presse=" .. tostring(e.key) .. ";angle=" .. tostring(s.angle) .. ";sansEventail"
     trace("champ %s : presse sur le plan de moissonneuse « %s » : angle %s, %s fourrière(s), largeur %.1f m, virages de la presse (rayon %.1f m)",
         tostring(fieldNum), tostring(e.key), tostring(s.angle), tostring(s.headlandCount), tonumber(first.width) or 0, tonumber(s.turnRadius) or 0)
     return s
@@ -199,6 +199,7 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside, ...)
     if settings ~= nil and settings.presseFrom ~= nil then
         input.direction = settings.direction
         input.pipeSide = settings.pipeSide
+        input.noFan = true -- outil traîné : coins et entrée sans les reculs en éventail de la moissonneuse
     end
     return input
 end

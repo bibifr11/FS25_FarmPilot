@@ -24,7 +24,10 @@
 --   posé : le tracteur va directement à sa place).
 -- - Bloqué encore et encore pendant le retour : au bout de RESTART_MAX relances en RESTART_WINDOW ms, plus de
 --   relance, il s'arrête (le message « est bloqué » est déjà affiché) au lieu de tourner sans fin.
--- - Arrêt et départ à la main par le joueur : rien ne change (départ habituel). Une relance notée qui n'a pas eu
+-- - Arrêt et départ à la main par le joueur : rien ne change (départ habituel). (28/11) Le retour gardé à la sauvegarde
+--   ne reprend qu'à la relance automatique du chargement (autostartHelpers) ; tout autre départ l'oublie (avant : un
+--   tracteur jamais relancé en Autonome depuis le chargement repartait au garage au premier départ, même des heures après).
+--   Une relance notée qui n'a pas eu
 --   lieu dans les RESTART_VALID ms (arrêté entre-temps) est oubliée.
 -- - Bouton parking lancé depuis un autre mode (Chargement, Livraison… : le mode d'avant revient à l'arrêt, voir
 --   AutonomousParkButton.lua) : la relance après blocage reste celle d'avant (ce mode-là reprend son travail).
@@ -209,6 +212,13 @@ if AutonomousMode ~= nil and AutonomousMode.start ~= nil then
             why = nil -- relance pas faite (arrêté entre-temps) : départ habituel
             sm.fpAutoReturn = nil
         end
+        -- (1.4.0.x) retour gardé à la sauvegarde : seulement pour la relance automatique du chargement (autostartHelpers).
+        -- Tout autre départ (au bouton, après un changement de mode) = départ habituel, le vieux retour est oublié.
+        if why == "park" and not ADResumeReturn.inAutostart then
+            sm.fpAutoReturn = nil
+            log("%s : départ à la main : le retour d'avant le chargement est oublié", nameOf(self.vehicle))
+            why = nil
+        end
         -- (18/11, LEXION 6900 : 7R puis ARION 570 appelés pour la remorque porte-barre, tous deux repartis se garer avec
         -- le retour gardé d'avant le chargement : « aucun tracteur libre ») : mission donnée par FarmPilot = le vieux
         -- retour est oublié, la mission part
@@ -229,5 +239,18 @@ if AutonomousMode ~= nil and AutonomousMode.start ~= nil then
             end
         end
         return baseStart(self, user, ...)
+    end
+end
+
+-- (1.4.0.x) relance automatique au chargement : seul moment où le retour gardé à la sauvegarde reprend
+if AutoDrive ~= nil and AutoDrive.autostartHelpers ~= nil then
+    local baseAutostart = AutoDrive.autostartHelpers
+    function AutoDrive:autostartHelpers(...)
+        ADResumeReturn.inAutostart = true
+        local ok, err = FarmPilotCall(baseAutostart, self, ...)
+        ADResumeReturn.inAutostart = false
+        if not ok then
+            log("ERREUR relance au chargement : %s", tostring(err))
+        end
     end
 end

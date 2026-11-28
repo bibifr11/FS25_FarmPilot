@@ -79,10 +79,10 @@ local function inward(pts, i, sign)
 end
 
 -- path : 1er tour (boucle fermée), width : largeur de l'outil ; obstacleAt(x, z, half) -> nom ou nil
--- vehHigh (facultatif) : hauteur de l'attelage en m
+-- vehHigh (facultatif) : hauteur de l'attelage en m ; field (facultatif) : contour du champ
 -- rend le nouveau tour (ou path s'il ne change pas), le nombre d'endroits écartés, l'écart maxi, un nom d'obstacle,
 -- la hauteur sondée
-function S.apply(path, width, obstacleAt, vehHigh)
+function S.apply(path, width, obstacleAt, vehHigh, field)
     local high = (vehHigh ~= nil and vehHigh > 0) and (vehHigh + S.HIGH_MARGIN) or S.HIGH
     if type(obstacleAt) ~= "function" or path == nil or #path < 3 then
         return path, 0, 0, nil, high
@@ -153,6 +153,54 @@ function S.apply(path, width, obstacleAt, vehHigh)
         end
         shift[i] = s
         maxShift = max(maxShift, s)
+    end
+    -- (28/11, semoir champ 58, pointe sud le long de la haie : l'écart vers « l'intérieur » d'un point de la pointe
+    -- partait de l'autre côté, le 1er tour sortait du champ et coupait le coin) un point écarté reste toujours dans
+    -- le tour d'origine ; sinon l'écart est réduit jusqu'à ce qu'il y reste (au pire le point ne bouge pas)
+    local function inside(x, z)
+        local c = false
+        local m = #path
+        local j = m
+        for k = 1, m do
+            local a, b = path[k], path[j]
+            if ((a.z > z) ~= (b.z > z)) and (x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) then
+                c = not c
+            end
+            j = k
+        end
+        return c
+    end
+    -- et, contour du champ connu : le point écarté y reste, pas plus près du bord qu'avant
+    local geo = FPPlanGeometry
+    local function keeps(i, s)
+        local x, z = pts[i].x + nx[i] * s, pts[i].z + nz[i] * s
+        if not inside(x, z) then
+            return false
+        end
+        if field ~= nil and geo ~= nil and #field >= 3 then
+            if not geo.inside(field, x, z) then
+                return false
+            end
+            local _, _, _, d1 = geo.project(field, x, z)
+            local _, _, _, d0 = geo.project(field, pts[i].x, pts[i].z)
+            if d1 ~= nil and d0 ~= nil and d1 < d0 - 0.05 then
+                return false
+            end
+        end
+        return true
+    end
+    for i = 1, n do
+        local s = shift[i]
+        while s > 0.01 and not keeps(i, s) do
+            s = s - S.SHIFT_STEP
+        end
+        if s < shift[i] then
+            shift[i] = math.max(0, s)
+        end
+    end
+    maxShift = 0
+    for i = 1, n do
+        maxShift = max(maxShift, shift[i])
     end
     local out = {}
     local inShift = false

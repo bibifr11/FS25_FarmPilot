@@ -139,9 +139,15 @@ end
 
 -- place du virage d'arrivée derrière la ligne d'approche : outil traîné, tracteur sur le champ ou sa bordure ; 0 sinon
 -- (entrée depuis la route : couloir d'entrée, inchangé)
+-- (28/11, champ 58, 728 + Momentum 18 : à chaque départ et reprise, ligne d'approche raccourcie à 0 m ou début de la
+-- ligne décalé de 22-25 m, plus de départ direct au point) jamais au départ ni à la reprise : comme avant la 1.3.8.4
+T.ARRIVE_RESERVE_SKIP = { ["départ"] = true, ["reprise"] = true, ["reprise après pause"] = true, ["reprise sans plein"] = true }
 function T:arriveReserve()
     local g = self.geo
     if not g.trailed or self.io == nil or self.io.tractorPose == nil then
+        return 0
+    end
+    if self.joinWhy ~= nil and T.ARRIVE_RESERVE_SKIP[self.joinWhy] then
         return 0
     end
     local x, z = self.io:tractorPose()

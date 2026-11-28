@@ -68,7 +68,7 @@ FPPlan = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FPPlan.VERSION = 1
-FPPlan.GEN_VERSION = 42          -- (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
+FPPlan.GEN_VERSION = 43          -- (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
 FPPlan.DEFAULT_BUDGET = 3000     -- opérations par appel de step sans budget
 FPPlan.MAX_OPS_STEP = 4000       -- (28/11) opérations au plus par image même avec horloge : en jeu l'horloge ne bouge
                                  -- pas pendant une image, tout le plan se calculait d'un bloc (jeu figé, « prêt en 1 images »)
@@ -331,6 +331,7 @@ local function prepare(input)
         -- (17/11) récolte (goulotte, ou carré d'entrée : moissonneuse, récolteuses) : coins « auto » d'origine
         harvest = input.harvest == true or input.entrySquare == true or (FPPlanHarvest ~= nil and FPPlanHarvest.side(input) ~= nil),
         chopper = input.chopper == true, -- (18/11) ensileuse : coins à elle, voir FieldPlanChopperCorner.lua
+        noFan = input.noFan == true, -- (28/11) presse traînée sur le plan de moissonneuse : pas de coin ni d'entrée en éventail (reculs longs)
     }
 end
 
@@ -365,7 +366,7 @@ local function run(job, tick)
     end
     local rings, inner = FPPlanHeadlands.buildField(d.boundary, widths, d.cornerRadius, d.clockwise, tick, warnings, d.cornerStyle,
         d.harvest, d.chopper or d.dirMode ~= nil, -- (18/11) coins vifs gardés dans les deux sens
-        d.harvest == true and not d.chopper) -- (21/11, 1.2.0.1) moissonneuse : coins du 1er tour vifs, faits en éventail
+        d.harvest == true and not d.chopper and not d.noFan) -- (21/11, 1.2.0.1) moissonneuse : coins du 1er tour vifs, faits en éventail
     -- limite du centre : les rangs (modèle à largeur utile largeur − chevauchement) recouvrent la fourrière de
     -- headlandOverlap ; sans chevauchement : bord intérieur de la dernière fourrière
     local H = inner
@@ -382,7 +383,7 @@ local function run(job, tick)
     -- (19/11, v4) 1er tour écarté des arbres, poteaux, bâtiments du bord (FieldPlanTreeShift.lua)
     if rings[1] ~= nil and rings[1].path ~= nil and type(input.obstacleAt) == "function" and FPPlanTreeShift ~= nil then
         local r1 = rings[1]
-        local path, places, maxShift, what, high = FPPlanTreeShift.apply(r1.path, r1.width, input.obstacleAt, tonumber(input.obstacleHigh))
+        local path, places, maxShift, what, high = FPPlanTreeShift.apply(r1.path, r1.width, input.obstacleAt, tonumber(input.obstacleHigh), d.boundary)
         if places > 0 then
             r1.path = path
             FPPlan.log("1er tour écarté de %d obstacle(s) du bord (%s), écart maxi %.1f m vers l'intérieur, sondé jusqu'à %.1f m de haut", places, tostring(what), maxShift, high or 0)
@@ -567,6 +568,7 @@ local function run(job, tick)
         standingCrop = d.standingCrop,
         harvest = d.harvest,
         chopper = d.chopper,
+        noFan = d.noFan,
     }
     -- (24/11) direction d'arrivée au champ : départ du 1er tour aligné (FieldPlanOrder.startAligned)
     if FPPlanDirection ~= nil and FPPlanDirection.arrival ~= nil and d.entry ~= nil then

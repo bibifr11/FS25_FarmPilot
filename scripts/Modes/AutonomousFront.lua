@@ -783,7 +783,8 @@ function ADFrontFlow.fetchRoutePoint(vehicle, tool)
         if pwp ~= nil and pwp.x ~= nil and MathUtil.vector2Length(pwp.x - hitch.x, pwp.z - hitch.z) <= AutonomousMode.FETCH_MARKER_NEAR then
             return reversePlaceRoute(pwp)
         end
-        return nil
+        -- (28/11) masse posée ailleurs (hors zone, hors place du tracteur) : par le réseau jusqu'au point le plus
+        -- proche devant elle (2), comme un outil sans place, plus jamais tout droit depuis là où il est
     end
     local mwp = marker ~= nil and ADGraphManager:getWayPointById(marker.id) or nil
     if mwp ~= nil and MathUtil.vector2Length(mwp.x - hitch.x, mwp.z - hitch.z) <= AutonomousMode.FETCH_MARKER_NEAR and not startHere(mwp) then
@@ -795,7 +796,7 @@ function ADFrontFlow.fetchRoutePoint(vehicle, tool)
             return mwp, "marker", marker.name
         end
     end
-    if marker == nil then
+    if marker == nil and not ADAutonomousManager.isMass(tool) then
         -- (10/11) pas de place à lui, mais rangé dans une place prise en marche arrière (devant l'outil arrière) :
         -- repris comme si c'était sa place, par les routes puis la courbe
         local okP, place = FarmPilotCall(AutonomousMode.reversePlaceOf, hitch)

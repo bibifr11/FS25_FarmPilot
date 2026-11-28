@@ -353,7 +353,9 @@ function FieldWorkTask:startJoin(j, zones, why, back)
     -- ligne d'approche : tout l'attelage sur le champ ou sa bordure, outil traîné assez long sinon début décalé
     -- (17/11, champ 7), voir FieldWorkTaskApproach.lua
     local pose
+    self.joinWhy = why -- (28/11) départ / reprise : pas de place de virage gardée, voir T:arriveReserve
     j, pose, back = self:fitApproach(j, back)
+    self.joinWhy = nil
     self.idx = j
     self.joinIdx = j
     if self.an.down[j - 1] and not self.an.lowerAt[j - 1] then -- (18/11) baisse reportée au bout d'un recul : FieldWorkTaskFollow.lowerAfterReverse
@@ -1466,34 +1468,60 @@ function FieldWorkTask:keepTractorInside(leg, frac, hx, hz, look)
     local W = g.wheelBase or 2.8
     if c ~= nil and now - c.t < FieldWorkTask.INSIDE_CHECK_MS then
         if c.hold then
-            -- braquage vers la ligne recalculé à chaque image (une valeur figée entre deux contrôles fait onduler)
+            -- braquage réduit gardé jusqu'au contrôle suivant ; sinon braquage vers la ligne recalculé à chaque image
+            -- (une valeur figée entre deux contrôles fait onduler)
+            if c.partial then
+                return c.f
+            end
             return self:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
         end
         return frac
     end
     local d = FieldWorkTask.INSIDE_AHEAD
-    -- point devant le tracteur sur l'arc de ce braquage
-    local delta = frac * maxSteer
-    local turn = d * math.tan(delta) / W
-    local ch, sh = math.cos(turn / 2), math.sin(turn / 2)
-    local dx, dz = hx * ch - hz * sh, hz * ch + hx * sh
-    local qx, qz = px + dx * d, pz + dz * d
-    local bad = io:onField(qx, qz) ~= true
-    if not bad and FPPlanBorder ~= nil and FPPlanBorder.obstacleAt ~= nil and io:onField(px, pz) == true then
-        local ok, what = pcall(FPPlanBorder.obstacleAt, qx, qz, FieldWorkTask.INSIDE_OBST_HALF)
-        bad = ok and what ~= nil
+    local inside = io:onField(px, pz) == true
+    -- point devant le tracteur sur l'arc du braquage f : permis ?
+    local function allowed(f)
+        local delta = f * maxSteer
+        local turn = d * math.tan(delta) / W
+        local ch, sh = math.cos(turn / 2), math.sin(turn / 2)
+        local dx, dz = hx * ch - hz * sh, hz * ch + hx * sh
+        local qx, qz = px + dx * d, pz + dz * d
+        if io:onField(qx, qz) ~= true then
+            return false
+        end
+        if inside and FPPlanBorder ~= nil and FPPlanBorder.obstacleAt ~= nil then
+            local ok, what = pcall(FPPlanBorder.obstacleAt, qx, qz, FieldWorkTask.INSIDE_OBST_HALF)
+            if ok and what ~= nil then
+                return false
+            end
+        end
+        return true
     end
+    local bad = not allowed(frac)
     local out = frac
     if bad then
-        -- le tracteur suit la ligne elle-même (point devant lui sur le tracé)
-        out = self:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
-        if not (c ~= nil and c.hold) then
-            log("%s : outil traîné : le tracteur sortirait du champ ou irait dans un obstacle pour ramener l'outil : il suit sa ligne, l'outil se réaligne peu à peu", self:name())
+        -- (28/11, champ 58, 728 + Momentum 18, fourrière au bord en Strict : le tracteur suivait sa ligne dès que le
+        -- braquage voulu menait au bord, plus aucune correction, outil à 7 m de sa ligne) braquage le plus proche de
+        -- celui voulu qui reste permis (entre lui et celui qui suit la ligne), sinon la ligne elle-même
+        local own = self:followOwnLine(leg, px, pz, hx, hz, look, W, maxSteer)
+        out = own
+        for _, t in ipairs(FieldWorkTask.INSIDE_STEPS) do
+            local f = frac + (own - frac) * t
+            if allowed(f) then
+                out = f
+                break
+            end
         end
+        if not (c ~= nil and c.hold) then
+            log("%s : outil traîné : le tracteur sortirait du champ ou irait dans un obstacle pour ramener l'outil : braquage réduit à %.2f (voulu %.2f), l'outil se réaligne peu à peu", self:name(), out, frac)
+        end
+        leg.inside = { t = now, hold = true, f = out, partial = out ~= own }
+        return out
     end
-    leg.inside = { t = now, hold = bad }
+    leg.inside = { t = now, hold = false }
     return out
 end
+FieldWorkTask.INSIDE_STEPS = { 0.25, 0.5, 0.75 } -- part du chemin vers « suit sa ligne » essayée, dans l'ordre
 
 -- braquage du tracteur vers un point devant lui sur la ligne elle-même
 -- Abscisse du tracteur = celle de l'outil (leg.sTool, tenue par le suivi du tronçon) + la distance tracteur -> outil.
@@ -1570,11 +1598,13 @@ function FieldWorkTask:checkManeuver(leg)
     -- cours. Avant, toute la passe était abandonnée (coupe levée au point de reprise, virage recalculé tout de
     -- suite : la machine « tournait dès qu'elle touchait la culture »). Maintenant la partie droite de la passe est
     -- récoltée jusqu'au coin, puis seul le coin est recalculé (contrôlé de nouveau en arrivant au point b0)
-    if self.harvest ~= nil and leg.mode == "tool" and not leg.reverse and b0 > leg.k0 then
+    -- (1.4.0.x, champ 58 728 + Momentum 18 en Strict : coin invalide au bout du tour de fourrière, tout le tour 31
+    -- sauté, 980 morceaux outil baissé laissés) même règle pour tous les outils : travail jusqu'au coin, puis le coin
+    if leg.mode == "tool" and not leg.reverse and b0 > leg.k0 then
         local short = F.buildLeg(wps, self.an, leg.k0, self.geo, b0 - 1)
         if short ~= nil and short.k1 < b0 then
             self.maneuverChecked[b0] = nil
-            log("%s : manœuvre %s du plan (points %d à %d) %s : passe récoltée jusqu'au point %d, le coin sera recalculé là",
+            log("%s : manœuvre %s du plan (points %d à %d) %s : passe travaillée jusqu'au point %d, le coin sera recalculé là",
                 self:name(), tostring(wps[first].maneuver or wps[first].kind), b0, b1, why, b0 - 1)
             return false, short
         end

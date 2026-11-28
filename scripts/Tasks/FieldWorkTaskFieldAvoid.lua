@@ -35,12 +35,12 @@ local FA = FieldWorkTaskFieldAvoid
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FA.DV = { 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0 } -- m de décalage essayés, dans l'ordre
-FA.AHEAD = 40            -- m après l'obstacle : un autre obstacle du bord vu là, la machine reste décalée jusqu'après lui
+FA.AHEAD = 20            -- m après l'obstacle : un autre obstacle du bord vu là, la machine reste décalée jusqu'après lui (28/11 : 40 -> 20, au-delà retour puis nouvel écart)
 FA.PROBE_HIGH = 4.5      -- m : haut de la sonde des obstacles suivants si la hauteur de l'attelage est inconnue
 FA.HIGH_MARGIN = 0.3     -- m au-dessus de l'attelage (27/11 : hauteur lue sur la machine et ses outils)
 FA.PROBE_HALF = 0.45     -- m : demi-côté de la sonde
 FA.INTERIOR = 20         -- m : sonde de l'intérieur du champ pour choisir le côté
-FA.PASS_EXTRA = 12       -- m après l'obstacle avant de revenir (machine entière passée)
+FA.PASS_EXTRA = 3        -- m après l'obstacle avant de revenir (28/11 : 12 -> 3, écart juste le temps du passage : coupe passée, le corps est loin du bord)
 FA.HEADER_MARGIN = 1.0   -- m : coupe déjà décalée à ça avant l'obstacle
 FA.EDGE_MARGIN = 0.5     -- m sondés en plus au bord extérieur de la coupe
 FA.BACK_MAX = 25         -- m de recul au plus pour prendre le S
@@ -69,13 +69,14 @@ local function PS()
 end
 
 -- bande (u0 -> u1) suivant v(u) : points du monde avec leur sens
-local function strip(fr, u0, u1, vOf)
+local alongLine
+local function strip(fr, u0, u1, vOf, line)
     local pts = {}
     local n = max(1, ceil(abs(u1 - u0) / 1.5))
     for i = 0, n do
         local u = u0 + (u1 - u0) * i / n
-        local x, z = PK().toWorld(fr, u, vOf(u))
-        pts[#pts + 1] = { x = x, z = z, dx = fr.dx, dz = fr.dz }
+        local x, z, dx, dz = alongLine(line, fr, u, vOf(u))
+        pts[#pts + 1] = { x = x, z = z, dx = dx, dz = dz }
     end
     return pts
 end
@@ -123,8 +124,60 @@ local function insideSide(task, fr, u)
     return best.s
 end
 
+-- (28/11, Lexion champ 7 : bord en courbe, écart tracé tout droit dans le sens du point de départ, reprise 7,5 m à
+-- côté de la ligne, 11° de travers) ligne de la passe telle que le plan la trace : abscisse u = longueur parcourue
+-- sur les points du plan depuis l'origine du repère fr (u <= 0 : droite du repère, comme avant)
+local function passLine(task, fr, k0, uMax)
+    local wps = task.wps
+    local k = max(2, k0)
+    local b = wps[k]
+    local s = PK().toLine(fr, b.x, b.z)
+    local line = { { s = 0, x = fr.x, z = fr.z, dx = fr.dx, dz = fr.dz }, sOf = { [k] = s } }
+    local prev = b
+    while k < #wps and s < uMax do
+        k = k + 1
+        local q = wps[k]
+        local dx, dz, l = F().norm(q.x - prev.x, q.z - prev.z)
+        if l ~= nil and l > 1e-3 then
+            line[#line + 1] = { s = s, x = prev.x, z = prev.z, dx = dx, dz = dz }
+            s = s + l
+            prev = q
+        end
+        line.sOf[k] = s
+    end
+    return line
+end
+
+-- (u, v) du repère -> monde, le long de la ligne du plan (sens de la ligne au point)
+function alongLine(line, fr, u, v)
+    if line == nil or u <= 0 then
+        local x, z = PK().toWorld(fr, u, v)
+        return x, z, fr.dx, fr.dz
+    end
+    local e = line[1]
+    for i = 2, #line do
+        if line[i].s <= u then
+            e = line[i]
+        else
+            break
+        end
+    end
+    local lx, lz = F().left(e.dx, e.dz)
+    local d = u - e.s
+    return e.x + e.dx * d + lx * v, e.z + e.dz * d + lz * v, e.dx, e.dz
+end
+
+local function bendPts(line, fr, pts)
+    for _, p in ipairs(pts) do
+        if p.u ~= nil then
+            p.x, p.z = alongLine(line, fr, p.u, p.v)
+        end
+    end
+    return pts
+end
+
 -- premier point de la passe en cours dont l'abscisse (repère fr) dépasse u ; nil si la passe finit avant
-local function rejoinIndex(task, fr, k0, u)
+local function rejoinIndex(task, fr, k0, u, line)
     local wps = task.wps
     local an = task.an
     local k = max(2, k0)
@@ -132,7 +185,7 @@ local function rejoinIndex(task, fr, k0, u)
         if not an.down[k - 1] or F().isManeuverPoint(wps[k]) then
             return nil
         end
-        local uk = PK().toLine(fr, wps[k].x, wps[k].z)
+        local uk = line ~= nil and line.sOf[k] or PK().toLine(fr, wps[k].x, wps[k].z)
         if uk >= u then
             return k
         end
@@ -144,7 +197,7 @@ end
 -- (26/11, Lexion champ 80 : écart fait pour un arbre, retour sur la ligne, blocage sur l'arbre suivant 24 m plus
 -- loin) abscisse du dernier obstacle fixe du bord touché par la moitié extérieure de la coupe (ligne de la passe)
 -- entre uFrom et uFrom + AHEAD, chaque obstacle trouvé prolongeant la recherche ; nil si aucun (ou hors jeu)
-local function lastObstacleAhead(fr, s, W, uFrom, high)
+local function lastObstacleAhead(fr, s, W, uFrom, high, line)
     local B = FPPlanBorder
     if B == nil or B.obstacleAt == nil then
         return nil
@@ -155,7 +208,7 @@ local function lastObstacleAhead(fr, s, W, uFrom, high)
     while u <= uTo do
         local v = W / 2 + 0.35
         while v >= 1.5 do
-            local x, z = PK().toWorld(fr, u, -s * v)
+            local x, z = alongLine(line, fr, u, -s * v)
             local ok, name = pcall(B.obstacleAt, x, z, FA.PROBE_HALF, high)
             if ok and name ~= nil then
                 last = u
@@ -199,9 +252,13 @@ function FA.build(task, o, minDv, base)
     local R = PK().turnRadius(task)
     local u1 = uo + r + FA.PASS_EXTRA                 -- tracteur : retour sur la ligne à partir d'ici
     local vh = FPPlanBorder ~= nil and FPPlanBorder.heightOf ~= nil and FPPlanBorder.heightOf(task.vehicle) or nil
-    local uMore = lastObstacleAhead(fr, s, W, uo + r, vh ~= nil and (vh + FA.HIGH_MARGIN) or nil)
+    local line = passLine(task, fr, k, uo + r + 4 * FA.AHEAD)
+    local uMore = lastObstacleAhead(fr, s, W, uo + r, vh ~= nil and (vh + FA.HIGH_MARGIN) or nil, line)
     if uMore ~= nil then
         u1 = max(u1, uMore + r + FA.PASS_EXTRA)       -- autre obstacle du bord juste après : décalée jusqu'après lui
+    end
+    if u1 + FA.AHEAD > uo + r + 4 * FA.AHEAD then
+        line = passLine(task, fr, k, u1 + FA.AHEAD)
     end
     local why = "aucun décalage ne passe"
     for _, dv in ipairs(FA.DV) do
@@ -211,7 +268,7 @@ function FA.build(task, o, minDv, base)
             local Tr = PK().shiftLength(dv, R)
             local uEnd = uo - r - FA.HEADER_MARGIN - fh      -- tracteur : S fini ici
             local uB = min(0, uEnd - T)                       -- départ du S (recul si < 0)
-            local j = rejoinIndex(task, fr, k, u1 + Tr + FA.TAIL)
+            local j = rejoinIndex(task, fr, k, u1 + Tr + FA.TAIL, line)
             if -uB > FA.BACK_MAX then
                 why = string.format("recul de %.0f m nécessaire pour le S (au plus %d)", -uB, FA.BACK_MAX)
             elseif j == nil then
@@ -219,10 +276,10 @@ function FA.build(task, o, minDv, base)
             else
                 -- bande de coupe décalée (bord extérieur + marge) : sur le champ ou sa bordure, sans obstacle fixe
                 local half = W / 2 + FA.EDGE_MARGIN
-                local okBand, r1 = PS().area(task, strip(fr, uB + T, u1, const(v1)), half, { border = true })
+                local okBand, r1 = PS().area(task, strip(fr, uB + T, u1, const(v1), line), half, { border = true })
                 local okBack, r2 = true, nil
                 if uB < -0.5 then
-                    okBack, r2 = PS().area(task, strip(fr, uB, 0, const(v0)), FA.BODY_HALF, { border = true, noCrop = true })
+                    okBack, r2 = PS().area(task, strip(fr, uB, 0, const(v0), line), FA.BODY_HALF, { border = true, noCrop = true })
                 end
                 if not okBand then
                     why = string.format("décalage de %.1f m : %s", dv, tostring(r1))
@@ -241,6 +298,7 @@ function FA.build(task, o, minDv, base)
                     for i = 2, #back do
                         go[#go + 1] = back[i]
                     end
+                    bendPts(line, fr, go)
                     steps[#steps + 1] = { op = "drive", reverse = false, harvest = true, forward = true,
                         label = string.format("écart de %.1f m", dv), pts = go }
                     return { steps = steps, i = 1, dv = dv, s = s, fr = fr0, k = k, j = j, o = o, back = -uB, more = uMore,

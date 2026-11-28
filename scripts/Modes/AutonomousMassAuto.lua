@@ -41,7 +41,7 @@ ADMassAuto = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 ADMassAuto.TOLERANCES = { 500, 750, 1000 }   -- kg : écart accepté, palier par palier
-ADMassAuto.CIBLE = { porte = 0.45, semiPorte = 0.50, traine = 0.60, remorque = 0.30 } -- part sur l'avant (AutoSwitch) ; (28/11) remorque 0,50 → 0,30 : une benne ne tire pas dans la terre, seulement direction et freinage (3,45 t conseillées pour une Big Body 750 S)
+ADMassAuto.CIBLE = { porte = 0.45, semiPorte = 0.45, traine = 0.40, remorque = 0.30 } -- part sur l'avant au travail ; (28/11) répartition des constructeurs (tracteur 4RM : porté 45/55, semi-porté 45/55, traîné au crochet 40/60) : semiPorte 0,50 → 0,45, traine 0,60 → 0,40 (2,65 t conseillées pour une presse Big Pack sur double essieu, rien sur le crochet) ; (28/11) remorque 0,50 → 0,30 : une benne ne tire pas dans la terre, seulement direction et freinage (3,45 t conseillées pour une Big Body 750 S)
 ADMassAuto.CIBLE_2RM = 0.30                  -- tracteur 2 roues motrices : au travail (AutoSwitch)
 ADMassAuto.TRANSPORT = 0.30                  -- outil levé : au moins ça sur l'avant
 ADMassAuto.LOAD_SHARE = 0.5                  -- outil à charge variable : calculé à moitié plein
@@ -375,6 +375,9 @@ end
 ADMassAuto.stuckSaid = {}
 ADMassAuto.justDropped = {}            -- (28/11) tracteur → { tool, t } : masse qu'il vient de poser
 ADMassAuto.JUST_DROPPED_TIME = 180000  -- ms : pas reprise pendant ça
+ADMassAuto.unreachable = {}            -- (28/11) tracteur → { [masse] = g_time } : masse pas attelée (passage bloqué)
+ADMassAuto.UNREACHABLE_TIME = 600000   -- ms : pas choisie de nouveau pendant ça
+ADMassAuto.OTHER_TRIES = 2             -- autres masses essayées au plus, après un échec, avant l'arrêt
 
 -- masses des zones que ce tracteur peut prendre : { { tool, kg, zone } }
 function ADMassAuto.zoneMasses(vehicle, zones)
@@ -388,7 +391,9 @@ function ADMassAuto.zoneMasses(vehicle, zones)
                 -- (28/11, 1.3.7.5) jamais celle qu'il vient de poser (il la reprenait, la reposait, sans fin)
                 local just = ADMassAuto.justDropped[vehicle]
                 local dropped = just ~= nil and just.tool == v and g_time ~= nil and g_time - just.t < ADMassAuto.JUST_DROPPED_TIME
-                if zone ~= nil and not dropped and not reservedByOther(vehicle, v) then
+                local unr = ADMassAuto.unreachable[vehicle] ~= nil and ADMassAuto.unreachable[vehicle][v] or nil
+                local blocked = unr ~= nil and g_time ~= nil and g_time - unr < ADMassAuto.UNREACHABLE_TIME
+                if zone ~= nil and not dropped and not blocked and not reservedByOther(vehicle, v) then
                     -- (28/11) reprise là où elle est vraiment (son point d'attelage, son axe) ; coincée entre les autres
                     -- (il faudrait les pousser) : pas prise, on le dit
                     local hitch = ADAutonomousManager.frontHitch(vehicle, v)
@@ -492,6 +497,8 @@ function ADMassAuto.decide(vehicle)
         end
     end
     local d = { advised = advised, info = info, toolLabel = ADAutonomousManager.toolLabel(tool), currentKg = curKg }
+    vehicle.ad.fpMassLastAdvised = advised -- (28/11) pour choisir une autre masse si celle-ci ne peut pas être attelée
+    vehicle.ad.fpMassOtherTries = 0
     if not (minOne and current == nil) and math.abs(curKg - advised) <= ADMassAuto.TOLERANCES[1] then
         d.action, d.why = "keep", string.format("%s attelée, à %s kg près", label(current), kgText(math.abs(curKg - advised)))
         return d
@@ -725,6 +732,53 @@ function ADMassAuto.zoneApproach(zone, vehicle)
     return best or wp
 end
 
+-- (28/11) fin de la tâche d'attelage : masse auto, masse d'une zone pas attelée -> une autre ; true si relancé ici
+function ADMassAuto.fetchOther(mode)
+    local vehicle = mode.vehicle
+    local tool = mode.fetchTool
+    if mode.fetchStage == "route" or tool == nil or mode.fetchTask == nil or mode.fetchTask.result == nil or mode.fetchTask.result == "ok"
+        or mode.fetchSide ~= "front" or not ADAutonomousManager.isMass(tool) or vehicle.ad.isStoppingWithError then
+        return false
+    end
+    local sm = vehicle.ad.stateModule
+    local advised = vehicle.ad.fpMassLastAdvised
+    if sm.getFpFrontAuto == nil or not sm:getFpFrontAuto() or advised == nil or ADMassZone.zoneOf(tool) == nil then
+        return false
+    end
+    ADMassAuto.unreachable[vehicle] = ADMassAuto.unreachable[vehicle] or {}
+    ADMassAuto.unreachable[vehicle][tool] = g_time or 0
+    local tries = (vehicle.ad.fpMassOtherTries or 0) + 1
+    if tries > ADMassAuto.OTHER_TRIES then
+        log("%s : « %s » pas attelée (%s), déjà %d autres masses essayées : arrêt", nameOf(vehicle), label(tool), tostring(mode.fetchTask.result), ADMassAuto.OTHER_TRIES)
+        return false
+    end
+    local candidates = ADMassAuto.zoneMasses(vehicle, ADMassZone.list())
+    local best = ADMassAuto.pick(candidates, advised)
+    if best == nil then
+        -- rien à 1 t près : la plus proche quand même (comme decide)
+        local bestD = nil
+        for _, c in ipairs(candidates) do
+            local dd = math.abs(c.kg - advised)
+            if bestD == nil or dd < bestD - 0.5 then
+                best, bestD = c, dd
+            end
+        end
+    end
+    if best == nil or best.tool == nil then
+        log("%s : « %s » pas attelée (%s), aucune autre masse libre dans les zones : arrêt", nameOf(vehicle), label(tool), tostring(mode.fetchTask.result))
+        return false
+    end
+    vehicle.ad.fpMassOtherTries = tries
+    log("%s : « %s » pas attelée (%s, passage bloqué) : prend « %s » à la place (%s kg conseillés, essai %d/%d)", nameOf(vehicle), label(tool),
+        tostring(mode.fetchTask.result), label(best.tool), kgText(advised), tries, ADMassAuto.OTHER_TRIES)
+    mode.fetchTask = nil
+    mode.fetchStage = nil
+    mode.fetchTool = nil
+    mode.fetchSide = "front"
+    mode:startFetch(best.tool)
+    return true
+end
+
 function ADMassAuto.install()
     if ADFrontFlow == nil or ADMassAuto.installed then
         return
@@ -888,6 +942,21 @@ function ADMassAuto.install()
             if task ~= nil and task.direct and self.fetchSide == "front" and ADAutonomousManager.isMass(tool) and ADMassZone.zoneOf(tool) ~= nil then
                 task.direct = false
             end
+        end
+    end
+
+    -- (28/11) masse d'une zone pas attelée (passage bloqué par un véhicule garé, pas de chemin) : une autre masse qui
+    -- convient, au lieu de l'arrêt ; celle-ci n'est plus choisie pendant UNREACHABLE_TIME
+    if AutonomousMode ~= nil and AutonomousMode.handleFetchStage ~= nil then
+        local baseHandleFetchStage = AutonomousMode.handleFetchStage
+        function AutonomousMode:handleFetchStage()
+            local okO, done = FarmPilotCall(ADMassAuto.fetchOther, self)
+            if not okO then
+                log("ERREUR autre masse : %s", tostring(done))
+            elseif done then
+                return
+            end
+            return baseHandleFetchStage(self)
         end
     end
 

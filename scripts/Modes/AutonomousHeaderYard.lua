@@ -101,6 +101,7 @@ ADHeaderFlow.FIELD_OFF_ROAD = 5       -- m au moins du réseau : la remorque est
 -- (26/11 soir) place dans le champ à récolter : le cadre de la barre regarde l'intérieur du champ, le chemin est
 -- derrière lui. La moissonneuse vient du chemin, attelle face au champ et part de là. false : n'importe quel sens
 ADHeaderFlow.FIELD_FACING = true
+ADHeaderFlow.FIELD_STRAIGHT = { 20, 14, 8 } -- (28/11) m de fin de pose en ligne droite dans le champ, le plus long d'abord
 ADHeaderFlow.FIELD_FACING_HEADINGS = 16 -- caps essayés par place (le plus droit face au champ passe d'abord)
 ADHeaderFlow.FIELD_FACING_RADIUS = 36 -- m autour du bout de la route du champ
 ADHeaderFlow.FIELD_AHEAD = { 4, 10 }  -- m devant le cadre : le champ à récolter y est encore
@@ -1011,7 +1012,29 @@ local function startFieldSpot(mode, job, spots)
     t.ad.fpCropFree = { fn = ADHeaderFlow.fieldCropFree(job), job = job, untilTime = (g_time or 0) + ADHeaderFlow.FIELD_HOLD_TIME }
     AutonomousMode.message(t, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_headerInField")
     mode.headerStage = "yard"
+    -- (28/11, essai 1.4.0.0 champ 7 : place (-394, -49) cap -23° à 9 m du bout de la route, le tracteur y est entré
+    -- tout droit cap opposé : remorque à l'envers, cadre côté culture, la Lexion a attelé dos au champ) : fin de pose
+    -- en ligne droite dans le champ, dans le sens de la place ; arrivée à l'envers refusée (ADHeaderPlaceTask)
+    for _, sp in ipairs(spots) do
+        if sp.straight == nil and sp.dirX ~= nil then
+            for _, len in ipairs(ADHeaderFlow.FIELD_STRAIGHT) do
+                local ok = true
+                local along = 0
+                while ok and along <= len + 0.001 do
+                    if not ADHeaderFlow.isTargetField(job, sp.x - sp.dirX * along, sp.z - sp.dirZ * along) then
+                        ok = false
+                    end
+                    along = along + 2
+                end
+                if ok then
+                    sp.straight = len
+                    break
+                end
+            end
+        end
+    end
     local task = ADHeaderPlaceTask:new(t, job.combine, job.header, job.trailer, spots)
+    task.checkHeading = true
     task.label = "va poser la remorque dans le champ à récolter"
     task.i18n = "$l10n_AD_task_autonomous_headerInField;"
     task.area = ADHeaderFlow.fieldArea(job, t)

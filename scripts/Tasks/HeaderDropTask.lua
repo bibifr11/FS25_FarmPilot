@@ -99,6 +99,7 @@ ADHeaderPlaceTask.PLACE_DIST = 40       -- m entre la moissonneuse et l'arrêt d
 ADHeaderPlaceTask.NEAR = 55             -- m : le tracteur est déjà plus près que ça, il reste là
 ADHeaderPlaceTask.STOP_TIMEOUT = 8000   -- ms
 ADHeaderPlaceTask.DRIVE_TIMEOUT = 180000 -- ms
+ADHeaderPlaceTask.HEADING_MAX = 90     -- ° (28/11) place dans le champ : au-delà, arrivé à l'envers
 
 ADHeaderPlaceTask.STATE_PLAN = 1
 ADHeaderPlaceTask.STATE_PLANNING = 2
@@ -290,6 +291,25 @@ function ADHeaderPlaceTask:update(dt)
         if math.abs(self.vehicle.lastSpeedReal or 0) < 0.0015 or self.timer > ADHeaderPlaceTask.STOP_TIMEOUT then
             if self.state == ADHeaderPlaceTask.STATE_STOPPING and self:startAlign(name) then
                 return
+            end
+            -- (28/11) place dans le champ : tracteur arrivé à plus de HEADING_MAX° du sens de la place = remorque à
+            -- l'envers, la barre aussi : endroit suivant (la moissonneuse attellerait dos au champ)
+            local sp = self.curSpot
+            if self.checkHeading and self.state == ADHeaderPlaceTask.STATE_STOPPING and sp ~= nil and sp.dirX ~= nil then
+                local hx, _, hz = localDirectionToWorld(self.vehicle.components[1].node, 0, 0, 1)
+                local a = math.abs(math.deg(math.atan2(hx, hz) - math.atan2(sp.dirX, sp.dirZ))) % 360
+                a = a > 180 and 360 - a or a
+                if a > ADHeaderPlaceTask.HEADING_MAX then
+                    if self.spots ~= nil and self.spotIndex < #self.spots then
+                        ADHeaderFlow.log("%s : arrivé à %.0f° du sens de la place (remorque à l'envers) : endroit suivant", name, a)
+                        self.state = ADHeaderPlaceTask.STATE_PLAN
+                        self.timer = 0
+                        return
+                    end
+                    ADHeaderFlow.log("%s : arrivé à %.0f° du sens de la place (remorque à l'envers), plus d'autre endroit", name, a)
+                    self:finish("noPath")
+                    return
+                end
             end
             if self.state == ADHeaderPlaceTask.STATE_ALIGN_STOP then
                 local x, _, z = getWorldTranslation(self.vehicle.components[1].node)

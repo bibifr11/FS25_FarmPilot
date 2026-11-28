@@ -906,6 +906,7 @@ function Job:step(budget)
             -- avance image par image et n'a pas fini ; pas d'attente, lecture du sol tout de suite
             trace("champ %s : détecteur de champ du jeu pas fini en %d mises à jour d'un coup, lecture du sol", tostring(numberOf(self.field)), self.gameUpdates)
             self.course, self.gameDone = nil, true
+            self.syncSoil = true -- (28/11) contour du sol faute de temps : refait quand le détecteur aura le temps (FG.mustWait)
             self.phase = "fill"
         end
         if self.phase == "game" then
@@ -939,7 +940,7 @@ local function store(job)
         return z
     end
     local z = { boundary = job.boundary, members = job.members, nums = job.memberNums, area = job.area,
-        reads = job.reads, rawCount = job.rawCount, nodes = job.count }
+        reads = job.reads, rawCount = job.rawCount, nodes = job.count, syncSoil = job.syncSoil }
     for f, _ in pairs(job.members) do
         FG.zones[f] = z
     end
@@ -995,6 +996,44 @@ function FG.request(field)
     if job ~= nil then
         FG.pending[#FG.pending + 1] = { field = field, job = job }
     end
+end
+
+-- (28/11) attente au départ d'un travail : jamais avant START_WAIT_MS de partie (jeu et mods démarrés), puis tant que
+-- le détecteur du jeu n'a pas fini le contour du champ (calcul étalé, jeu pas figé), au plus CONTOUR_WAIT_MS ;
+-- sans attente le contour était lu au sol (bord en escalier, tours de bord en zigzag, champ 7)
+FG.START_WAIT_MS = 30000
+FG.CONTOUR_WAIT_MS = 30000
+-- true tant qu'il faut attendre pour ce champ ; waited = ms déjà attendues
+function FG.mustWait(field, waited)
+    if field == nil or not FG.available() then
+        return false
+    end
+    if (waited or 0) >= FG.CONTOUR_WAIT_MS then
+        if FG.zones[field] == nil then
+            trace("champ %s : contour du détecteur du jeu pas prêt après %.0f s d'attente, départ quand même", tostring(numberOf(field)), (waited or 0) / 1000)
+        end
+        return false
+    end
+    -- (28/11, 1.4.1.0 champ 7) contour lu au sol faute de temps (plan rangé repris au chargement) : oublié, refait par
+    -- le détecteur du jeu en calcul étalé
+    local z = FG.zones[field]
+    if z ~= nil and z.syncSoil then
+        for f, zz in pairs(FG.zones) do
+            if zz == z then
+                FG.zones[f] = nil
+            end
+        end
+        trace("champ %s : contour lu au sol faute de temps oublié, refait par le détecteur du jeu", tostring(numberOf(field)))
+    end
+    if (FG.clock or 0) < FG.START_WAIT_MS then
+        FG.request(field)
+        return true
+    end
+    if FG.zones[field] ~= nil then
+        return false
+    end
+    FG.request(field)
+    return true
 end
 
 -- oublie les zones (sol changé : champ labouré, acheté)
@@ -1121,6 +1160,7 @@ function FG:update(dt)
     if not FG.available() then
         return
     end
+    FG.clock = (FG.clock or 0) + (dt or 0)
     if not FG.prepared then
         FG.sinceStart = (FG.sinceStart or 0) + (dt or 0)
         if FG.sinceStart >= FG.PREPARE_AFTER_MS then

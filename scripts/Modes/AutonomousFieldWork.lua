@@ -188,6 +188,9 @@ function ADFieldWorkMode.onArrival(mode, opts)
     if not ADFieldWorkMode.available() then
         return false
     end
+    if ADFieldWorkMode.waitContour(mode, opts) then
+        return true
+    end
     local ok, taken = FarmPilotCall(ADFieldWorkMode.arrive, mode, opts or {})
     if not ok then
         trace("ERREUR arrivée au champ : %s", tostring(taken))
@@ -269,6 +272,72 @@ function ADFieldWorkMode.arrive(mode, opts)
         ADFieldWorkMode.startPlan(mode)
     end
     return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (28/11) attente du contour du champ (FPFieldGround.mustWait) : tracteur à l'arrêt, puis arrivée refaite
+-- ------------------------------------------------------------------------------------------------------------
+function ADFieldWorkMode.waitContour(mode, opts)
+    local vehicle = mode.vehicle
+    if mode.fpContourDone then
+        mode.fpContourDone = nil
+        return false
+    end
+    if FPFieldGround == nil or FPFieldGround.mustWait == nil or ADFieldWorkMode.sourceSetting() == ADFieldWorkMode.SOURCE_CP
+        or ADFieldWorkMode.soilProfile(vehicle) == nil or ADAutonomousManager == nil or ADAutonomousManager.nearField == nil then
+        return false
+    end
+    local okF, field = FarmPilotCall(ADAutonomousManager.nearField, vehicle)
+    if not okF or field == nil then
+        return false
+    end
+    local okW, wait = FarmPilotCall(FPFieldGround.mustWait, field, 0)
+    if not okW or not wait then
+        return false
+    end
+    trace("%s : attente du contour du champ par le jeu avant le plan (jeu démarré depuis %.0f s)", nameOf(vehicle), (FPFieldGround.clock or 0) / 1000)
+    mode.fpContourOpts = opts or {}
+    mode.fieldWorkStage = "contour"
+    mode.fieldWorkCtx = { contour = true }
+    mode.fieldWorkTask = ADFieldContourTask:new(vehicle, field)
+    vehicle.ad.taskModule:addTask(mode.fieldWorkTask)
+    return true
+end
+
+ADFieldContourTask = ADInheritsFrom(AbstractTask)
+
+function ADFieldContourTask:new(vehicle, field)
+    local o = ADFieldContourTask:create()
+    o.taskType = "ADFieldContourTask"
+    o.vehicle = vehicle
+    o.field = field
+    o.timer = 0
+    o.done = false
+    return o
+end
+
+function ADFieldContourTask:setUp()
+    self.timer = 0
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+end
+
+function ADFieldContourTask:update(dt)
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+    self.vehicle.ad.specialDrivingModule:update(dt)
+    if self.done then
+        return
+    end
+    self.timer = self.timer + (dt or 0)
+    local ok, wait = FarmPilotCall(FPFieldGround.mustWait, self.field, self.timer)
+    if not ok or not wait then
+        self.done = true
+        trace("%s : contour du champ prêt après %.1f s d'attente", nameOf(self.vehicle), self.timer / 1000)
+        self.vehicle.ad.taskModule:setCurrentTaskFinished()
+    end
+end
+
+function ADFieldContourTask:getI18nInfo()
+    return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -647,6 +716,17 @@ function ADFieldWorkMode.handleStage(mode)
     mode.fieldWorkTask = nil
     if vehicle.ad.isStoppingWithError or ctx == nil then
         ADFieldWorkMode.stopAndWait(mode)
+        return
+    end
+    if stage == "contour" then
+        local opts = mode.fpContourOpts or {}
+        mode.fpContourOpts = nil
+        ADFieldWorkMode.reset(mode)
+        mode.fpContourDone = true
+        if not ADFieldWorkMode.onArrival(mode, opts) then
+            mode.fpContourDone = nil
+            ADFieldWorkMode.stopAndWait(mode)
+        end
         return
     end
     if stage == "rest" and ADFieldWorkMode.finishRest ~= nil then

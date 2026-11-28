@@ -614,7 +614,7 @@ O.CORNER_FAN_SHIFT_MAX = 5.0  -- (1.2.0.8) m d'écart au plus sur chaque côté 
 function O.cornerFan(bld, p, h0, h1, nextP, o)
     local geo = G()
     local job, v = bld.job, bld.vehicle
-    if not job.harvest or job.chopper or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil or v.canReverse == false then
+    if not job.harvest or job.chopper or job.noFan or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil or v.canReverse == false then
         return false
     end
     local w, R = bld.width or 0, math.max(bld.radius or 0, 3)
@@ -912,7 +912,7 @@ O.CORNER_SQUARE_BACK = 2     -- m de recul en plus du glissement en S
 function O.cornerSquare(bld, p, h0, h1, nextP, o)
     local geo = G()
     local job, v = bld.job, bld.vehicle
-    if not job.harvest or job.chopper or job.cornerStyle ~= "droit" or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil
+    if not job.harvest or job.chopper or job.noFan or job.cornerStyle ~= "droit" or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil
         or v.canReverse == false then
         return false
     end
@@ -2291,7 +2291,7 @@ function O.assemble(job, v, tick)
         local fromEntry = job.harvest and not job.chopper and job.headlandFirst and job.startPoint == nil
             and #v.rings > 0 and v.rings[1].index == 1
         local okFan, P0, h0 = false, nil, nil
-        if job.harvest and v.canReverse ~= false then
+        if job.harvest and not job.noFan and v.canReverse ~= false then
             okFan, P0, h0 = O.entryFan(bld, job.boundary, entry, v.width, radius, fromEntry and v.rings[1].path or nil)
         end
         if not okFan then

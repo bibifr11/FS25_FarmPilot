@@ -69,6 +69,8 @@ O.SQUARE_SIZE = 20
 O.FREE_MAX_CELLS = 300000 -- cases au plus dans la grille de zone libre (cases de 1 m ou plus)
 O.MAX_WARNINGS = 8        -- avertissements de manœuvre détaillés par véhicule (au-delà : un résumé)
 O.MANEUVER_COST = 60      -- opérations comptées par appel au catalogue de manœuvres
+O.INVALID_SHORTEN_STEP = 3   -- m : (28/11) pas de raccourcissement des deux passes quand aucun demi-tour ne tient
+O.INVALID_SHORTEN_TRIES = 6  -- au plus 18 m
 O.CONFLICT_MARGIN = 0.5   -- m ajoutés quand une passe est raccourcie pour laisser place à l'attelage
 O.FLAT_CORNER_DEG = 25    -- (18/11) coin vif dont le virage net (mesuré sur une largeur d'outil de part et d'autre)
                           -- est sous cet angle : pas de manœuvre, la fourrière continue (arrondi au rayon : manque < 0,5 m²)
@@ -505,6 +507,47 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         if moved then
             bld.stats.shortened = bld.stats.shortened + 1
             cand, why, present, ctx = O.callCatalog(bld, from, h0, to, h1, false)
+        end
+    end
+    -- (28/11) aucun demi-tour valide en bout de ligne (champ 58, semoir rayon 13,5 m) : les deux passes sont
+    -- raccourcies pas à pas jusqu'à ce qu'un demi-tour tienne dans le champ ; sinon tout est remis comme avant
+    if cand ~= nil and cand.valid == false and bld.rowStartIndex ~= nil then
+        local i0 = bld.rowStartIndex
+        local saved = {}
+        for k = i0, #bld.wps do
+            saved[#saved + 1] = bld.wps[k]
+        end
+        local from0, to0, total = from, to, 0
+        local found = false
+        for _ = 1, O.INVALID_SHORTEN_TRIES do
+            local e = O.shortenEnd(bld, O.INVALID_SHORTEN_STEP)
+            if e == nil then
+                break
+            end
+            total = total + O.INVALID_SHORTEN_STEP
+            from = e
+            if nextEnd ~= nil and G().dist(to0, nextEnd) > total + bld.width then
+                to = { x = to0.x + total * math.cos(h1), z = to0.z + total * math.sin(h1) }
+            end
+            local c2, w2, p2, ctx2 = O.callCatalog(bld, from, h0, to, h1, false)
+            if c2 ~= nil and c2.valid ~= false then
+                cand, why, present, ctx = c2, w2, p2, ctx2
+                found = true
+                break
+            end
+        end
+        if found then
+            bld.stats.shortened = bld.stats.shortened + 1
+            plog("bout de ligne (%.1f, %.1f) : aucun demi-tour dans le champ, lignes raccourcies de %.0f m : %s valide",
+                from0.x, from0.z, total, tostring(cand.kind))
+        else
+            for k = #bld.wps, i0, -1 do
+                bld.wps[k] = nil
+            end
+            for k, w in ipairs(saved) do
+                bld.wps[i0 + k - 1] = w
+            end
+            from, to = from0, to0
         end
     end
     -- (18/11) entrée en avant (outil traîné) : la passe suivante doit être assez longue pour l'avance, sinon le

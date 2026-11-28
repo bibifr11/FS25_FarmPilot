@@ -523,6 +523,8 @@ for _, name in ipairs({"FieldWorkTaskFollow", "FieldWorkTask", "FieldWorkTaskObs
     local file = Utils.getFilename("scripts/Tasks/" .. name .. ".lua", g_currentModDirectory)
     if fileExists(file) then source(file) end
 end
+-- (28/11) moissonneuse barre montée : chemin vers le départ du plan avec l'emprise de la barre (après les fichiers FieldWorkTask)
+source(Utils.getFilename("scripts/Modes/AutonomousHeaderPlanJoin.lua", g_currentModDirectory))
 -- (17/11) mode Autonome, travail du sol avec notre plan (après FieldPlan et AutonomousResumeStage.lua) : arrivée, source du parcours, équipe, reprise
 for _, name in ipairs({"AutonomousFieldWork", "AutonomousFieldWorkSource", "AutonomousFieldWorkTeam", "AutonomousFieldWorkShare", "AutonomousFieldWorkTraffic", "AutonomousFieldWorkNet", "AutonomousFieldWorkResume", "AutonomousFieldWorkHeadFirst", "AutonomousFieldWorkStartPoint", "AutonomousFieldWorkStraw", "AutonomousFieldWorkTank", "AutonomousFieldWorkManure", "AutonomousFieldWorkGrass"}) do
     local file = Utils.getFilename("scripts/Modes/" .. name .. ".lua", g_currentModDirectory)

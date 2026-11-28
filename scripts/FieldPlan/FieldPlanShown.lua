@@ -180,7 +180,7 @@ function FPPlanShown.staleBorder(key, stored)
     end
     -- (19/11) règle du joueur : un plan en mémoire est rejoué tel quel, jamais recalculé (ni ancienne bordure, ni
     -- coins « auto » invalides d'avant) ; seuls un autre champ ou un autre contour le font rejeter (FieldPlanStale.lua)
-    if string.find(stored.signature, FPPlanShown.BORDER_MARK, 1, true) == nil then
+    if string.find(stored.signature, FPPlanShown.BORDER_MARK, 1, true) == nil and string.find(stored.signature, "bordure=strict", 1, true) == nil then
         trace("plan en mémoire rejoué : « %s » fait avec l'ancienne bordure (sans limite), gardé tel quel", tostring(key))
     end
     return false
@@ -195,7 +195,7 @@ function FPPlanShown.newInput(fieldNum, slots, entry, boundary, field, stored)
     if win then
         FPPlanWindow.applyChoices(settings, c)
     end
-    local outside = FPPlanPreview ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(field) or nil
+    local outside = FPPlanPreview ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict") or nil
     local input = ADFieldWorkMode.makeInput(boundary, settings, outside)
     if win then
         input.finish = FPPlanWindow.finishPoint(c)

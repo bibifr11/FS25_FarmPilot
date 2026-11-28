@@ -238,6 +238,7 @@ function T:noPathFallback(p)
             self.idx = p.j or self.idx
             local leg = self:virtualLeg({ { x = x, z = z }, { x = ex, z = ez } }, false, "tractor", "chemin", F.APPROACH_SPEED, true)
             leg.rejoin = { zones = p.zones, why = "après l'entrée dans le champ" }
+            leg.entryBack = true -- (28/11) l'outil traîné qui suit n'arrête pas l'entrée (FieldWorkTaskApproach.pathGuard)
             self:queueLeg(leg)
             self:setState("chemin")
             return true
@@ -309,6 +310,12 @@ function T:noPathFallback(p)
     -- une fois la passe rejointe (FieldWorkTaskApproach.lua, entryBackAfterJoin)
     local entryBack = self.fallbackFrom == 2 and self.wps[j - 1].kind == "entry" and self.wps[k - 1].kind == "entry" and not self.geo.trailed
         and self.harvest ~= nil
+    -- (28/11) début d'un rang, coupe portée : même chose, recul sur le rang jusqu'à son début puis coupe en avant
+    -- (champ 77 : demi-tours barre montée gardés dans le champ, 11 à 22 m laissés au début de 6 rangs)
+    if not entryBack and self.wps[self.fallbackFrom - 1].kind == "row" and self.wps[k - 1].kind == "row" and not self.geo.trailed
+        and self.harvest ~= nil then
+        entryBack = true
+    end
     if entryBack then
         self.entryBackFrom = self.fallbackFrom
     else

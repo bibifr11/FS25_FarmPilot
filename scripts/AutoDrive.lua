@@ -589,9 +589,45 @@ function AutoDrive:init()
         end
     end
 	AutoDrivePlaceableData:setActive(true)
+	if g_server ~= nil then
+		AutoDrive.fpLoadSaveFiles("début de la partie")
+	end
 	AutoDrive:setValidSupportedFillTypesForAllVehicles()
 	AutoDrive:autostartHelpers()
 	AutoDrive.shownErrors = {}
+end
+
+-- (28/11) fichiers FarmPilot de la sauvegarde (masses, semoirs, épandeurs, presses, remorques à balles, Autonome,
+-- plans) : lus au démarrage de la partie et, si l'un ne l'a pas été, juste avant d'écrire, depuis le vrai dossier de
+-- la partie (savegameN). Un fichier pas lu n'était pas réécrit et le jeu refaisait le dossier sans lui : réglages
+-- perdus après une partie où ils n'avaient pas servi (zones des masses, 27/11 21:36).
+function AutoDrive.fpLoadSaveFiles(why)
+	local info = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+	if info == nil then
+		return
+	end
+	local keep = info.savegameDirectory
+	if info.savegameIndex ~= nil and getUserProfileAppPath ~= nil then
+		info.savegameDirectory = getUserProfileAppPath() .. "savegame" .. tostring(info.savegameIndex)
+	end
+	local list = {
+		{ "masses", ADMassZone, ":" }, { "semoirs", ADSeederManager, ":" }, { "épandeurs", ADSprayerManager, ":" },
+		{ "remorques à balles", ADBaleLoaderManager, ":" }, { "presses", ADBalerManager, ":" },
+		{ "autonome", ADAutonomousManager, ":" }, { "plans", FPPlanStore, "." }
+	}
+	for _, e in ipairs(list) do
+		local m = e[2]
+		if m ~= nil and m.loadFromXml ~= nil and not m.loaded then
+			local ok, err
+			if e[3] == ":" then
+				ok, err = pcall(m.loadFromXml, m)
+			else
+				ok, err = pcall(m.loadFromXml)
+			end
+			print(string.format("[FarmPilot] sauvegarde : fichier %s lu (%s)%s", e[1], tostring(why), ok and "" or (" ERREUR " .. tostring(err))))
+		end
+	end
+	info.savegameDirectory = keep
 end
 
 function AutoDrive:saveSavegame()
@@ -599,6 +635,7 @@ function AutoDrive:saveSavegame()
 	if g_server ~= nil then
 		--        Logging.info("[AD] AutoDrive:saveSavegame g_server ~= nil start")
 		AutoDrive.saveToXML()
+		AutoDrive.fpLoadSaveFiles("avant la sauvegarde")
 		ADUserDataManager:saveToXml()
 		ADAutonomousManager:saveToXml()
 		ADSeederManager:saveToXml()
@@ -754,6 +791,10 @@ function AutoDrive:update(dt)
 		end
 	end
 
+	-- (28/11) masses de travers dans leur zone : recalées au milieu de leur place (MassZoneManager.lua)
+	if ADMassZone ~= nil and ADMassZone.settle ~= nil then
+		FarmPilotCall(ADMassZone.settle, dt)
+	end
 	-- portails ouverts / refermés par FarmPilot (GateManager.lua)
 	if ADGates ~= nil and ADGates.update ~= nil then
 		FarmPilotCall(ADGates.update, dt)

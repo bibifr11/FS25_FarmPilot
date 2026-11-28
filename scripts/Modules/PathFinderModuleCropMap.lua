@@ -162,7 +162,8 @@ function PathFinderModule.readCropSample(x, z)
     if fruitTypeIndex == nil or fruitTypeIndex == 0 or growthState == nil or growthState == 0 then
         return 0
     end
-    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS then
+    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS or AutoDrive.isCoverCrop(fruitTypeIndex) then
+        -- (27/11) couvert végétal : roulable comme l'herbe
         -- second value (25/10 19:14): grass ground, not the field of a harvester working another crop
         return 0, true
     end

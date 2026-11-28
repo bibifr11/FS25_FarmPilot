@@ -177,6 +177,7 @@ function ADDrivePathModule:update(dt)
     end
 
     if self.wayPoints ~= nil and self:getCurrentWayPointIndex() <= #self.wayPoints then
+        self:watchStill(dt) -- FarmPilot : arrêté sur sa route sans raison, voir DrivePathModuleStuck.lua
         if self.isReversing then
             self.vehicle.ad.specialDrivingModule:handleReverseDriving(dt)
         else

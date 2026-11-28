@@ -59,6 +59,8 @@ ADUnloaderAutoPick.SCAN_TIME = 5000             -- ms entre deux relevés
 ADUnloaderAutoPick.WORK_TIME = 20000            -- ms de récolte avant le choix
 ADUnloaderAutoPick.HARVEST_RECENT = 30000       -- ms : dernière surface récoltée il y a moins de ça = récolte en cours
 ADUnloaderAutoPick.RETRY_TIME = 60000           -- ms entre deux choix pour la même machine
+ADUnloaderAutoPick.refusedStart = setmetatable({}, { __mode = "k" }) -- (28/11) tracteur dont le départ a été refusé : g_time
+ADUnloaderAutoPick.RETRY_SAME_ROUND = 3        -- (28/11) départ refusé : autres tracteurs essayés tout de suite, au plus ça de fois
 ADUnloaderAutoPick.LAUNCH_GUARD = 300000        -- ms : tracteur arrêté sans sa remorque, pas repris avant ça
 ADUnloaderAutoPick.PLACE_RADIUS = 50            -- m entre un déchargement et son marqueur
 ADUnloaderAutoPick.FIELD_MARKER_RANGE = 300     -- m : champ sans numéro, sa 1re destination si elle est à moins de ça
@@ -837,6 +839,10 @@ local function tractorRefusal(v, h, farmId, teamOf, headerTractor)
     if owner ~= nil then
         return string.format("équipe de « %s »", nameOf(owner))
     end
+    local refusedAt = ADUnloaderAutoPick.refusedStart[v]
+    if refusedAt ~= nil and g_time - refusedAt <= ADUnloaderAutoPick.LAUNCH_GUARD then
+        return string.format("départ refusé au dernier choix, pas repris avant %d min", ADUnloaderAutoPick.LAUNCH_GUARD / 60000)
+    end
     if failedLaunch(v) then
         return string.format("remorque pas attelée au dernier départ, pas repris avant %d min", ADUnloaderAutoPick.LAUNCH_GUARD / 60000)
     end
@@ -1009,7 +1015,8 @@ function ADUnloaderAutoPick.launch(h, pair, fieldMarker)
     if sm:getSecondMarker() ~= pair.dest then
         sm:setSecondMarker(pair.dest.markerIndex)
     end
-    if sm.setFpTrailer ~= nil and sm:getFpTrailer() ~= pair.trailer then
+    local prevTrailer = sm.getFpTrailer ~= nil and sm:getFpTrailer() or nil
+    if sm.setFpTrailer ~= nil and prevTrailer ~= pair.trailer then
         sm:setFpTrailer(pair.trailer)
     end
     -- parking : celui du tracteur, gardé tel quel
@@ -1023,6 +1030,10 @@ function ADUnloaderAutoPick.launch(h, pair, fieldMarker)
     v.ad.harvestJobDone = nil
     mode:start(AutoDrive.USER_PLAYER)
     if not sm:isActive() then
+        -- (28/11) départ refusé : la remorque ne lui reste pas réservée (sinon aucun autre tracteur ne la prend)
+        if sm.setFpTrailer ~= nil and pair.trailer ~= nil and sm:getFpTrailer() == pair.trailer and not pair.attached then
+            sm:setFpTrailer(prevTrailer ~= pair.trailer and prevTrailer or nil)
+        end
         return "départ refusé"
     end
     ADUnloaderAutoPick.launched[v] = g_time
@@ -1136,20 +1147,42 @@ function ADUnloaderAutoPick.check(h)
         sm:setFirstMarker(marker.markerIndex)
     end
     local count = 0
-    for _, pair in ipairs(list) do
-        local ok, why = FarmPilotCall(ADUnloaderAutoPick.launch, h, pair, marker)
-        local ratio = pair.info.full > 0 and pair.hp / pair.info.full or 0
-        if not ok then
-            trace("%s:   ERREUR depart de %s : %s", name, nameOf(pair.tractor), tostring(why))
-        elseif why ~= nil then
-            trace("%s:   %s pas parti (%s)", name, nameOf(pair.tractor), why)
-        else
-            count = count + 1
-            trace("%s:   %s choisi%s : %d ch, remorque %s%s, %.1f t pleine (%.1f t a vide + %d l), %.1f ch/t (%d ch au moins), vidage %s (%s)",
-                name, nameOf(pair.tractor), pair.home == "unload" and " (rentrait au garage, vide d'abord)" or (pair.home == "park" and " (rentrait au garage)" or ""),
-                math.floor(pair.hp + 0.5), trailerName(pair.trailer), pair.attached and " (attelee)" or " (a atteler)",
-                pair.info.full, pair.info.empty, math.floor(pair.info.capacity + 0.5), ratio, math.ceil(pair.info.needHp),
-                tostring(pair.dest.name), tostring(pair.destHow))
+    -- (28/11, 1.3.9.3, Lexion champ 77 : MF 7S.210 choisi toutes les minutes, « départ refusé », 7R jamais essayé)
+    -- départ refusé : ce tracteur est écarté LAUNCH_GUARD ms et les autres sont essayés tout de suite
+    local tries = 0
+    while true do
+        local refused = 0
+        for _, pair in ipairs(list) do
+            local ok, why = FarmPilotCall(ADUnloaderAutoPick.launch, h, pair, marker)
+            if ok and why ~= nil then
+                ADUnloaderAutoPick.refusedStart[pair.tractor] = g_time
+                refused = refused + 1
+            end
+            local ratio = pair.info.full > 0 and pair.hp / pair.info.full or 0
+            if not ok then
+                trace("%s:   ERREUR depart de %s : %s", name, nameOf(pair.tractor), tostring(why))
+            elseif why ~= nil then
+                trace("%s:   %s pas parti (%s)", name, nameOf(pair.tractor), why)
+            else
+                count = count + 1
+                trace("%s:   %s choisi%s : %d ch, remorque %s%s, %.1f t pleine (%.1f t a vide + %d l), %.1f ch/t (%d ch au moins), vidage %s (%s)",
+                    name, nameOf(pair.tractor), pair.home == "unload" and " (rentrait au garage, vide d'abord)" or (pair.home == "park" and " (rentrait au garage)" or ""),
+                    math.floor(pair.hp + 0.5), trailerName(pair.trailer), pair.attached and " (attelee)" or " (a atteler)",
+                    pair.info.full, pair.info.empty, math.floor(pair.info.capacity + 0.5), ratio, math.ceil(pair.info.needHp),
+                    tostring(pair.dest.name), tostring(pair.destHow))
+            end
+        end
+        tries = tries + 1
+        if count > 0 or refused == 0 or tries >= ADUnloaderAutoPick.RETRY_SAME_ROUND then
+            break
+        end
+        trace("%s: %d départ(s) refusé(s) : autres tracteurs essayés tout de suite", name, refused)
+        list, refusals, noDest = ADUnloaderAutoPick.choose(h, marker, ft, wanted)
+        for _, r in ipairs(refusals) do
+            trace("%s:   refus %s", name, r)
+        end
+        if #list == 0 then
+            break
         end
     end
     if count > 0 then

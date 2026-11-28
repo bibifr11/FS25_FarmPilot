@@ -291,6 +291,32 @@ function ADNoseIn.clearance(vehicle, tool)
     return math.max(w, tw) / 2 + ADNoseIn.CLEAR_MARGIN
 end
 
+-- (28/11, 1.3.7.6) aucun objet fixe (silo, mur, bâtiment, objet posé) sur les points, sur la demi-largeur half :
+-- la courbe de sortie ne voyait que les véhicules et finissait nez contre un silo
+ADNoseIn.FIXED_HEIGHT = 3              -- m de haut vérifiés au-dessus du sol
+function ADNoseIn.fixedClear(points, half)
+    if overlapBox == nil or g_currentMission == nil or g_currentMission.terrainRootNode == nil or FollowCombineTask == nil
+        or FollowCombineTask.lineCollisionCallback == nil or AutoDrive.collisionMaskTerrain == nil then
+        return true
+    end
+    local probe = { hits = 0, callback = FollowCombineTask.lineCollisionCallback }
+    for i, p in ipairs(points) do
+        local q = points[i + 1] or points[i - 1]
+        if q ~= nil then
+            local dx, dz = q.x - p.x, q.z - p.z
+            if dx * dx + dz * dz > 0.0001 then
+                local a = AutoDrive.normalizeAngle(math.atan2(-dz, dx))
+                local y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, p.x, 1, p.z)
+                overlapBox(p.x, y + 0.3 + ADNoseIn.FIXED_HEIGHT / 2, p.z, 0, a, 0, 0.5, ADNoseIn.FIXED_HEIGHT / 2, half, "callback", probe, AutoDrive.collisionMaskTerrain, true, true, true, true)
+                if probe.hits > 0 then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
 -- en virage, le coin avant du tracteur (ou de l'outil avant) passe à l'extérieur du couloir : de combien (m), au
 -- rayon r
 function ADNoseIn.swing(vehicle, tool, r)
@@ -734,8 +760,10 @@ function ADNoseIn.exitPlan(vehicle, minBack, tool, ignore)
         end)
         for i = 1, math.min(#list, ADNoseIn.EXIT_TRIES) do
             local candidate = list[i]
-            if ADNoseIn.pointsClear(ADNoseIn.samplePoints(candidate.curve, 0), obstacles, clearance, swing)
-                and ADNoseIn.staysOnNetwork(candidate.curve, segments, ADNoseIn.MAX_OFF_NETWORK) then
+            local pts = ADNoseIn.samplePoints(candidate.curve, 0)
+            if ADNoseIn.pointsClear(pts, obstacles, clearance, swing)
+                and ADNoseIn.staysOnNetwork(candidate.curve, segments, ADNoseIn.MAX_OFF_NETWORK)
+                and ADNoseIn.fixedClear(pts, clearance) then
                 best = candidate
                 break
             end

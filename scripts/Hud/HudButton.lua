@@ -247,8 +247,17 @@ function ADHudButton:getNewState(vehicle)
             self.isVisible = vehicle.ad.stateModule:getHudMode() == AutoDrive.MODE_AUTONOMOUS
                 and ((not AutoDrive.isEditorModeEnabled()) or (AutoDrive.getSetting("wideHUD") and AutoDrive.getSetting("addSettingsToHUD")))
         end
+        -- (1.3.8.9) parcours de l'autre mod : bouton masqué s'il n'est pas chargé
+        self.isVisible = self.isVisible and ADFieldWorkMode ~= nil and ADFieldWorkMode.cpInstalled() == true
     end
 
+    if self.primaryAction == "input_fpSeederSettings" and self.fpFront then
+        -- (1.3.8.3) ligne « Outil avant » : visible seulement si l'outil avant a une cuve à remplir
+        local okF, st = FarmPilotCall(ADSeederManager.frontStatus, vehicle, self.fpNext == true)
+        st = okF and st or "none"
+        self.isVisible = st ~= "none"
+        return st == "ok" and 2 or 1
+    end
     if self.primaryAction == "input_fpSeederSettings" then
         -- (08/11) roue dentée du semoir : visible seulement si la ligne a un semoir ; 1 = à régler, 2 = validé
         local okS, status = FarmPilotCall(ADSeederManager.status, vehicle, self.fpNext == true)
@@ -360,6 +369,17 @@ function ADHudButton:act(vehicle, posX, posY, isDown, isUp, button)
         if self.primaryAction == "input_fpGroundPlan" and FPRouteDraw ~= nil then return FPRouteDraw.onHudClick(vehicle, button, isDown, isUp) end -- (18/11) plan au sol : clic gauche affiché/caché, clic droit plan entier, voir FieldPlan/FieldPlanRouteView.lua
         if self.primaryAction == "input_fpPlanSettings" and ADFieldPlanGui ~= nil then return ADFieldPlanGui.onGear(vehicle, button, isDown, isUp) end -- (17/11) fenêtre « Plan du champ », voir Gui/FieldPlanGUI.lua
 
+        if self.primaryAction == "input_fpSeederSettings" and self.fpFront then
+            -- (1.3.8.3) ligne « Outil avant » : réglages de la cuve frontale (produit, point de remplissage)
+            if button == 1 and isUp then
+                AutoDrive.onOpenSeederSettings(vehicle, self.fpNext == true, true)
+                return true
+            end
+            if button > 0 and button < 4 and isDown then
+                return true, true
+            end
+            return false
+        end
         if self.primaryAction == "input_fpSeederSettings" then
             -- (08/11) fenêtre « Réglages du semoir » pour la ligne de cette roue dentée
             if self.fpTrailer and ADDeliverJobs ~= nil and ADDeliverJobs.gearShown(vehicle) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end -- Chargement et livraison : fenêtre « Charger et livrer », voir DeliverJobs.lua

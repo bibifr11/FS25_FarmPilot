@@ -219,6 +219,18 @@ end
 
 -- plan imposé (reprise) ou point retenu périmé : opts modifié (plan oublié, opts.replaced) ; true si périmé
 -- opts = { key, vid, index, why } ; from = « reprise » ou « point retenu »
+-- (28/11) réglages de la fenêtre d'un plan périmé jeté : le nouveau plan est calculé avec eux (FPPlanShown.newInput),
+-- sinon la fenêtre, rouverte, ne retrouve plus son plan et recalcule
+FPPlanStale.keptWindow = FPPlanStale.keptWindow or {}
+
+function FPPlanStale.storedFor(key, stored)
+    if stored ~= nil then
+        return stored
+    end
+    local w = key ~= nil and FPPlanStale.keptWindow[key] or nil
+    return w ~= nil and { fpWindow = w } or nil
+end
+
 function FPPlanStale.checkOpts(vehicle, opts, fieldNum, boundary, key, vid, index)
     if FPPlanStore == nil or key == nil then
         return false
@@ -233,6 +245,9 @@ function FPPlanStale.checkOpts(vehicle, opts, fieldNum, boundary, key, vid, inde
     end
     local worked = FPPlanStale.worked(plan, settings, vid, index)
     local inUse = FPPlanWindow ~= nil and FPPlanWindow.inUse ~= nil and FPPlanWindow.inUse(key)
+    if type(settings) == "table" and type(settings.fpWindow) == "table" then
+        FPPlanStale.keptWindow[key] = settings.fpWindow -- (28/11) réglages de la fenêtre repris par le plan refait
+    end
     if not inUse then
         FPPlanStore.remove(key)
     end
@@ -336,6 +351,37 @@ function FPPlanStale.note(settings, boundary)
         local ok, sig = call(FPPlanStale.signature, boundary)
         settings.boundarySig = ok and sig or nil
     end
+end
+
+-- (1.3.7.8) véhicule loin de sa part du plan rangé (remis au magasin par le jeu, déplacé à la main) : true, distance.
+-- La reprise ne prend alors pas le champ le plus proche du véhicule : départ habituel par la route vers sa destination,
+-- le point retenu est repris à l'arrivée. Plan ou part introuvable : false (rien de changé).
+FPPlanStale.FAR_FROM_PLAN = 60 -- m entre le tracteur et la ligne la plus proche de sa part
+function FPPlanStale.farFromPlan(vehicle, key, vid)
+    if FPPlanStore == nil or key == nil or vehicle == nil or vehicle.components == nil or vehicle.components[1] == nil then
+        return false
+    end
+    local plan, settings = FPPlanStore.get(key)
+    if plan == nil or plan.perVehicle == nil then
+        return false
+    end
+    local work = settings ~= nil and settings.fpWork or nil
+    local r = work ~= nil and work.range ~= nil and work.range[vid] or nil
+    local part = r ~= nil and r.part or vid
+    local pv = plan.perVehicle[part]
+    local wps = pv ~= nil and pv.waypoints or nil
+    if type(wps) ~= "table" or #wps < 2 then
+        return false
+    end
+    local x, _, z = getWorldTranslation(vehicle.components[1].node)
+    local best = nil
+    for i = 2, #wps do
+        local d = segDist(x, z, wps[i - 1], wps[i])
+        if best == nil or d < best then
+            best = d
+        end
+    end
+    return best ~= nil and best > FPPlanStale.FAR_FROM_PLAN, best
 end
 
 return FPPlanStale

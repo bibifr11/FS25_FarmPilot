@@ -623,8 +623,201 @@ function AutonomousMode:handleRefillStage()
         elseif stay then
             return
         end
+        -- (1.3.8.2) un produit encore à remplir ailleurs : arrêt suivant, puis le départ prévu
+        local okN, next = FarmPilotCall(ADSeederRefill.nextStop, self)
+        if not okN then
+            log("ERREUR plein suivant : %s", tostring(next))
+        elseif next then
+            return
+        end
     end
     return ADSeederRefill.originalHandleRefillStage(self)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (1.3.8.2) Plein en plusieurs arrêts : chaque produit à son point de remplissage
+-- ------------------------------------------------------------------------------------------------------------
+-- (28/11, champ 56, 942 + cuve frontale Grimme d'engrais liquide + planteur Grimme) le plein allait au seul point
+-- « Engrais / Semance » : semence chargée, engrais liquide resté vide (stock vide là, cuve frontale pas vue : seul le
+-- planteur était contrôlé). Maintenant : cuves de tout l'attelage (planteur, cuve frontale...) ; un produit choisi
+-- pas plein = arrêt au marqueur le plus près d'une zone qui en a en stock, un arrêt par point, au plus STOP_MAX.
+ADSeederRefill.MULTI_STOP = true
+ADSeederRefill.STOP_MAX = 4
+
+-- outils de l'attelage (avant et arrière) avec une vraie cuve pour ce produit : { { tool, unit } }
+function ADSeederRefill.holders(root, ft)
+    local out = {}
+    for _, v in ipairs(AutoDrive.getAllImplements(root, true) or {}) do
+        if v ~= nil and v.getFillUnits ~= nil and v.getFillUnitSupportedFillTypes ~= nil then
+            for i, _ in pairs(v:getFillUnits() or {}) do
+                local supported = v:getFillUnitSupportedFillTypes(i) or {}
+                if supported[ft] and (v:getFillUnitCapacity(i) or 0) >= ADSeederRefill.TINY_CAPACITY then
+                    out[#out + 1] = { tool = v, unit = i }
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- produits choisis dont une vraie cuve de l'attelage n'est pas pleine : { ft = premier outil qui le prend }
+function ADSeederRefill.missing(root, fillTypes)
+    local level = AutoDrive.getSetting("unloadFillLevel", root) or 1
+    local list, holder = {}, {}
+    for _, ft in ipairs(fillTypes or {}) do
+        for _, h in ipairs(ADSeederRefill.holders(root, ft)) do
+            local cap = h.tool:getFillUnitCapacity(h.unit) or 0
+            if (h.tool:getFillUnitFillLevel(h.unit) or 0) < cap * level * 0.999 - 0.01 then
+                list[#list + 1] = ft
+                holder[ft] = h.tool
+                break
+            end
+        end
+    end
+    return list, holder
+end
+
+-- marqueur pas encore visité le plus près d'une zone (ou big bag) qui a ces produits en stock ; produits trouvés là
+function ADSeederRefill.stopFor(root, fillTypes, visited)
+    if ADRefillSources == nil then
+        return nil
+    end
+    local farmId = root.getOwnerFarmId ~= nil and root:getOwnerFarmId() or nil
+    local best, bestD, bestTypes = nil, math.huge, nil
+    for _, ft in ipairs(fillTypes) do
+        local sources = ADRefillSources.find({ ft }, farmId)
+        for _, m in pairs(ADGraphManager:getMapMarkers() or {}) do
+            local wp = m ~= nil and m.name ~= nil and not visited[m.name] and ADGraphManager:getWayPointById(m.id) or nil
+            if wp ~= nil and wp.x ~= nil then
+                for _, src in ipairs(sources) do
+                    local d = math.sqrt((wp.x - src.x) ^ 2 + (wp.z - src.z) ^ 2)
+                    if d <= ADRefillSources.RADIUS and d < bestD then
+                        best, bestD = m, d
+                    end
+                end
+            end
+        end
+        if best ~= nil and bestTypes == nil then
+            bestTypes = { ft }
+        end
+        if best ~= nil then
+            break
+        end
+    end
+    if best == nil then
+        return nil
+    end
+    -- les autres produits manquants qui se chargent aussi à ce point
+    local wp = ADGraphManager:getWayPointById(best.id)
+    for _, ft in ipairs(fillTypes) do
+        if ft ~= bestTypes[1] then
+            for _, src in ipairs(ADRefillSources.find({ ft }, farmId)) do
+                if math.sqrt((wp.x - src.x) ^ 2 + (wp.z - src.z) ^ 2) <= ADRefillSources.RADIUS then
+                    bestTypes[#bestTypes + 1] = ft
+                    break
+                end
+            end
+        end
+    end
+    return best, bestTypes
+end
+
+-- (1.3.8.3) point choisi par le joueur pour l'outil qui prend ces produits (roue dentée de la ligne « Outil avant ») ;
+-- produits manquants de cet outil qui y sont réglés
+function ADSeederRefill.savedStop(field, miss, holder, visited)
+    if field == nil then
+        return nil
+    end
+    for _, ft in ipairs(miss) do
+        local tool = holder[ft]
+        local s = tool ~= nil and ADSeederManager:get(field, ADSeederManager.toolKey(tool)) or nil
+        local marker = s ~= nil and s.refill ~= nil and ADGraphManager:getMapMarkerByName(s.refill) or nil
+        if marker ~= nil and not visited[marker.name] then
+            local wanted = {}
+            for _, n in ipairs(s.fillTypes or {}) do
+                wanted[g_fillTypeManager:getFillTypeIndexByName(n) or -1] = true
+            end
+            local types = {}
+            for _, f in ipairs(miss) do
+                if holder[f] == tool and wanted[f] then
+                    types[#types + 1] = f
+                end
+            end
+            if #types > 0 then
+                return marker, types
+            end
+        end
+    end
+    return nil
+end
+
+-- plan de l'arrêt : outil qui prend les produits, produits du point, marqueur
+local function setStop(mode, plan, marker, types, holder)
+    plan.visited = plan.visited or {}
+    plan.visited[marker.name] = true
+    plan.stops = (plan.stops or 1) + 1
+    plan.marker = marker
+    plan.fillTypes = types
+    plan.tool = holder[types[1]] or plan.tool
+    ADSeederManager.setLoadFillTypes(mode.vehicle, types)
+end
+
+function ADSeederRefill.nextStop(mode)
+    local plan = mode.refillPlan
+    if not ADSeederRefill.MULTI_STOP or plan == nil or plan.marker == nil or plan.kind == "wrapper" then
+        return false
+    end
+    local vehicle = mode.vehicle
+    local name = vehicleName(vehicle)
+    plan.allTypes = plan.allTypes or plan.fillTypes
+    plan.visited = plan.visited or { [plan.marker.name] = true }
+    local miss, holder = ADSeederRefill.missing(vehicle, plan.allTypes)
+    if #miss == 0 then
+        return false
+    end
+    if (plan.stops or 1) >= ADSeederRefill.STOP_MAX then
+        log("%s : plein : encore à remplir %s, mais déjà %d arrêts : départ", name, fillTypeNames(miss), plan.stops or 1)
+        return false
+    end
+    local marker, types = ADSeederRefill.savedStop(plan.field, miss, holder, plan.visited)
+    if marker == nil then
+        marker, types = ADSeederRefill.stopFor(vehicle, miss, plan.visited)
+    end
+    if marker == nil then
+        log("%s : plein : %s pas plein, aucun autre point avec du stock à moins de %d m d'un marqueur : départ", name,
+            fillTypeNames(miss), ADRefillSources ~= nil and ADRefillSources.RADIUS or 0)
+        return false
+    end
+    setStop(mode, plan, marker, types, holder)
+    log("%s : plein suivant : %s à « %s » (%s)", name, fillTypeNames(types), tostring(marker.name), ADSeederManager.fillText(plan.tool, types))
+    mode.fpRefusals = nil
+    mode:startRefillLoad()
+    return true
+end
+
+-- départ : planteur plein mais une autre cuve de l'attelage vide (cuve frontale d'engrais) = plein quand même
+ADSeederRefill.originalPrepare = ADSeederManager.prepare
+function ADSeederManager.prepare(vehicle)
+    local plan = ADSeederRefill.originalPrepare(vehicle)
+    if not ADSeederRefill.MULTI_STOP or plan == nil or plan.needsFill or #(plan.fillTypes or {}) == 0 then
+        return plan
+    end
+    local ok, miss, holder = FarmPilotCall(ADSeederRefill.missing, vehicle, plan.fillTypes)
+    if not ok or miss == nil or #miss == 0 then
+        return plan
+    end
+    plan.allTypes = plan.fillTypes
+    local okS, marker, types = FarmPilotCall(ADSeederRefill.savedStop, plan.field, miss, holder, {})
+    if okS and marker == nil then
+        okS, marker, types = FarmPilotCall(ADSeederRefill.stopFor, vehicle, miss, {})
+    end
+    if okS and marker ~= nil then
+        plan.visited = { [marker.name] = true }
+        plan.marker, plan.fillTypes, plan.tool = marker, types, holder[types[1]] or plan.tool
+        plan.needsFill = true
+        log("%s : semoir plein, mais %s pas plein (autre cuve de l'attelage) : plein à « %s »", vehicleName(vehicle), fillTypeNames(miss), tostring(marker.name))
+    end
+    return plan
 end
 
 -- 7. Courseplay « cuve vide » : état avant, plein lancé ou non après

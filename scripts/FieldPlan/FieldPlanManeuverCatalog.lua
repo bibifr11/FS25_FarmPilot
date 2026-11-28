@@ -79,6 +79,7 @@ M.END_POS_REL = 0.08
 M.END_ANG_TOL = math.rad(4)
 M.CORNER_MIN = math.rad(10)  -- déviation entre passes : en dessous ou au-dessus de 180 - CORNER_MIN, pas un coin
 M.ECHO = false
+M.EVAL_TICK = 2500         -- (28/11) opérations comptées par manœuvre essayée (pause du calcul étalé)
 
 local S = FPManeuverShapes
 local K = FPManeuverKinematics
@@ -156,6 +157,9 @@ end
 -- t = { kind, start = { x, z }, segs, startTool, endTool, working, frame, raise, lower (pour le coin) , corner }
 local function evaluate(P, t)
     local ctx, m, r = P.ctx, P.m, P.r
+    if ctx.tick ~= nil and FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall() then
+        ctx.tick(M.EVAL_TICK) -- (28/11) le catalogue fait 99 % du calcul : pause possible entre deux essais
+    end
     local pts = S.integrate(t.start.x, t.start.z, P.h0, t.segs, r, C.SAMPLE_STEP)
     local poses, kreason = K.simulate(m, pts)
     local zone = {

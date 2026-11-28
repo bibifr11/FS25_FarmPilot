@@ -99,6 +99,15 @@ function ADFieldWorkMode.resumeStage(mode, data)
         trace("%s : reprise du plan « %s » : pas sur le champ : départ habituel, le point %d reste retenu", nameOf(vehicle), d.key, d.index)
         return false
     end
+    -- (1.3.7.8) remis au magasin par le jeu (ou déplacé) : loin de son plan, le champ le plus proche n'est pas le sien
+    if FPPlanStale ~= nil and FPPlanStale.farFromPlan ~= nil then
+        local okFar, far, dist = FarmPilotCall(FPPlanStale.farFromPlan, vehicle, d.key, d.vid)
+        if okFar and far then
+            trace("%s : reprise du plan « %s » : tracteur à %.0f m de son plan (remis au magasin ou déplacé) : pas sur son champ, départ habituel par la route, le point %d reste retenu",
+                nameOf(vehicle), d.key, dist or 0, d.index)
+            return false
+        end
+    end
     if not ADResumeStage.activate(mode) then
         return false
     end

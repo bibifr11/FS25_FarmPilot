@@ -90,6 +90,7 @@ FieldWorkTask.LOWER_SIDE = 3.0          -- m : outil traîné à moins de ça (o
 FieldWorkTask.LOWER_SIDE_K = 0.15
 FieldWorkTask.CATCHUP_ANGLE_HARVEST = math.rad(30) -- (22/11) récolte : rattrapage jusqu'à ce cap
 FieldWorkTask.CATCHUP_ANGLE = math.rad(15) -- (18/11) baisse de rattrapage : outil dans l'axe du morceau à moins de ça
+FieldWorkTask.LOWER_ANGLE_HARVEST = math.rad(30) -- (28/11) récolte, coupe portée : baisse au début du rang seulement à moins de ce cap
 FieldWorkTask.LOWER_PATH = 30.0          -- m : chemin du plan restant jusqu'au point de baisse au plus (17/11 : ampoule-recul, outil baissé au bout du recul puis toute la boucle baissée)
 FieldWorkTask.LOWER_BEHIND = 15 -- m au plus entre une baisse au bout d'un recul déjà dépassée et le point suivi
 FieldWorkTask.LOWER_STOP = 0.3          -- m : outil pas prêt à moins de ça du début du rang = arrêt
@@ -841,7 +842,17 @@ function FieldWorkTask:handleLower(kmh)
             end
         end
     end
-    if self.loweredAt ~= i and along <= lead and along > -30 and side < sideMax and pathLeft <= FieldWorkTask.LOWER_PATH then
+    -- (28/11, Lexion champ 77, rang 9 : coupe baissée 9,4 m avant le rang en pleine courbe, cap 63° contre -117°, rang
+    -- fait à 7,9 m de sa ligne) récolte, coupe portée : baisse seulement machine dans l'axe du rang (sinon la baisse
+    -- de rattrapage la fait à la sortie du virage)
+    local headingOk = true
+    if self.harvest ~= nil and self.chopper == nil and not self.geo.trailed then
+        local _, _, hx, hz = self.io:tractorPose()
+        if hx ~= nil and hz ~= nil then
+            headingOk = abs(F.angle(dx, dz, hx, hz)) <= FieldWorkTask.LOWER_ANGLE_HARVEST
+        end
+    end
+    if self.loweredAt ~= i and along <= lead and along > -30 and side < sideMax and pathLeft <= FieldWorkTask.LOWER_PATH and headingOk then
         self.loweredAt = i
         self.toolTimeoutLogged = false
         if self.geo.isPlough then
@@ -908,6 +919,13 @@ function FieldWorkTask:catchUpLower()
     local ox, oz, ux, uz = self.io:toolPose()
     local side = abs((ox - a.x) * lx + (oz - a.z) * lz)
     local head = abs(F.angle(dx, dz, ux, uz))
+    -- (28/11) récolte, coupe portée devant : le cap de l'outil est pris vers la machine (à l'envers) : cap de la machine
+    if self.harvest ~= nil and self.chopper == nil and not self.geo.trailed then
+        local _, _, hx, hz = self.io:tractorPose()
+        if hx ~= nil and hz ~= nil then
+            head = abs(F.angle(dx, dz, hx, hz))
+        end
+    end
     local sideMax = max(FieldWorkTask.LOWER_SIDE, (self.geo.width or 0) * FieldWorkTask.LOWER_SIDE_K)
     local headMax = FieldWorkTask.CATCHUP_ANGLE
     -- (22/11, Big X champ 27 : baisse manquée au point 352 après une reprise en biais, 35 points roulés coupe levée dans
@@ -1040,6 +1058,20 @@ function FieldWorkTask:legSpeed(leg, s)
         speed = F.curveSpeed(leg.ref, s, max(6, speed / 3.6 * 2), speed)
     end
     return speed
+end
+
+-- S devant ou juste derrière : la ligne tourne à gauche et à droite entre s - CURVE_S_BACK et s + CURVE_S_AHEAD
+function FieldWorkTask:curveIsS(ref, s)
+    local step, eps = FieldWorkTask.CURVE_LOOK_STEP, FieldWorkTask.CURVE_S_EPS
+    local left, right = false, false
+    local d = -FieldWorkTask.CURVE_S_BACK
+    while d <= FieldWorkTask.CURVE_S_AHEAD do
+        local k = F.curvature(ref, math.max(0, s + d), step)
+        if k > eps then left = true elseif k < -eps then right = true end
+        if left and right then return true end
+        d = d + step
+    end
+    return false
 end
 
 function FieldWorkTask:driveLeg(dt)
@@ -1208,20 +1240,66 @@ function FieldWorkTask:driveLeg(dt)
         frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
     elseif leg.mode == "tool" then
         -- l'outil suit la ligne : point visé décalé de la distance tracteur -> outil et de l'écart de l'outil
+        -- (28/11, champ 13 : semoir derrière + cultivateur devant, zigzag, outil 2,65 m à côté en moyenne) distance
+        -- tracteur -> outil SUIVI mesurée sur place : la fiche donne le milieu de l'ensemble (6,5 m devant à 3 m
+        -- derrière : -1,8 m), le semoir suivi est 2,7 m derrière : le point visé tombait derrière le tracteur
+        local behind = g.behind or 0
+        local live = (px - ox) * hx + (pz - oz) * hz
+        if abs(live - behind) > FieldWorkTask.BEHIND_LIVE_GAP then
+            if not leg.behindLogged then
+                leg.behindLogged = true
+                log("%s : outil suivi à %.1f m derrière le tracteur (fiche de l'ensemble : %.1f m) : point visé calé sur l'outil suivi", self:name(), live, behind)
+            end
+            behind = live
+        end
         local look = F.clamp(abs(kmh) / 3.6 * F.LOOK_TIME, F.LOOK_MIN, F.LOOK_MAX)
+        -- (28/11, 1.3.6.8, champ 13, 7R + cultivateur avant + semoir arrière : rang 10 après le demi-tour, écart
+        -- ±0,7 m et cap ±12° sans jamais s'amortir, visée 3,5 m) outil suivi mesuré sur place (ensemble AV+AR) :
+        -- visée d'au moins LIVE_LOOK_WB empattements, plus loin en roulant vite ; les autres outils portés : inchangé
+        if behind ~= (g.behind or 0) then
+            look = max(look, FieldWorkTask.LIVE_LOOK_WB * (W or 2.8), abs(kmh) / 3.6 * F.LOOK_TIME + (W or 2.8))
+        end
         local sT = s + look
         local lx0, lz0 = F.Ref.point(leg.ref, sT)
         local tdx, tdz = F.Ref.tangent(leg.ref, sT, 1.5)
         local lx, lz = F.left(tdx, tdz)
         local tpx, tpz = F.Ref.tangent(leg.ref, s, 1.5)
         local fb = 0
-        if abs(F.angle(tpx, tpz, ux, uz)) <= math.rad(F.FB_HEADING_MAX) then
+        -- (28/11, 1.3.6.9, champ 13 : outil avant suivi « cap outil 180° », correction toujours à 0) outil dont le repère
+        -- regarde vers l'arrière (outil avant) : cap pris à 180° près
+        local uA = abs(F.angle(tpx, tpz, ux, uz))
+        if behind < 0 and uA > math.pi / 2 then
+            uA = math.pi - uA
+        end
+        if uA <= math.rad(F.FB_HEADING_MAX) then
             leg.fbInt = F.clamp(leg.fbInt - F.FB_INTEGRAL * e * ds, -F.FB_MAX, F.FB_MAX)
             fb = F.clamp(-F.FB_GAIN * e + leg.fbInt, -F.FB_MAX, F.FB_MAX)
         end
-        local tx = lx0 + tdx * g.behind - lx * g.gx + lx * fb
-        local tz = lz0 + tdz * g.behind - lz * g.gx + lz * fb
+        local tx = lx0 + tdx * behind - lx * g.gx + lx * fb
+        local tz = lz0 + tdz * behind - lz * g.gx + lz * fb
+        -- (28/11, 1.3.6.9, champ 13 et 27 : « sort trop dans les angles », outil avant 5,4 m devant, écart -3,4 m dans les
+        -- courbes de 13 m) outil suivi DEVANT le tracteur : le point visé recule sur la courbe (pas sur la tangente, qui
+        -- sort à l'extérieur) et passe à l'intérieur de κ·d²/2 (le tracteur roule à l'intérieur de l'outil avant).
+        -- Outil derrière : inchangé (le décalage extérieur de la tangente est juste)
+        if behind < 0 and FieldWorkTask.FRONT_ON_CURVE then
+            local sA = sT + behind
+            local ax, az = F.Ref.point(leg.ref, sA)
+            local adx, adz = F.Ref.tangent(leg.ref, sA, 1.5)
+            local alx, alz = F.left(adx, adz)
+            local kap = F.curvature(leg.ref, sA, -behind)
+            local shift = F.clamp(kap * behind * behind / 2, -FieldWorkTask.FRONT_SHIFT_MAX, FieldWorkTask.FRONT_SHIFT_MAX)
+            tx = ax + alx * (shift - g.gx + fb)
+            tz = az + alz * (shift - g.gx + fb)
+        end
         frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+        -- (28/11, champ 13) trace de suivi de l'outil porté (versions privées) : une ligne par seconde, outil baissé
+        local now = io.now ~= nil and io:now() or 0
+        if self.toolCmd == "down" and now - (leg.followLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+            leg.followLogAt = now
+            log("%s : suivi porté point %d : écart %.2f m, %.1f km/h, braquage %.2f, cap tracteur %.0f°, cap outil %.0f° (ligne), correction %.2f m, visée %.1f m, outil à %.1f m devant le tracteur",
+                self:name(), self.idx or 0, e, kmh, frac or 0, math.deg(F.angle(tpx, tpz, hx, hz)), math.deg(F.angle(tpx, tpz, ux, uz)), fb, look,
+                (ox - px) * hx + (oz - pz) * hz)
+        end
     else
         local look = F.LOOK_TURN
         -- (23/11, 1.2.5.0) manœuvre du catalogue recalculée (demi-tour sur place, détour d'obstacle) : suivie comme une
@@ -1249,7 +1327,18 @@ end
 
 -- outil traîné en avant sur sa ligne (F.steerForwardTrailed) : point visé selon la vitesse, part lente seulement
 -- outil dans l'axe de la ligne
+FieldWorkTask.FRONT_ON_CURVE = true -- (28/11, 1.3.6.9) outil suivi devant : point visé sur la courbe, décalé à l'intérieur
+FieldWorkTask.FRONT_SHIFT_MAX = 3.0 -- m : décalage intérieur au plus
+FieldWorkTask.LIVE_LOOK_WB = 2.0 -- (28/11, 1.3.6.8) ensemble AV+AR (outil suivi mesuré sur place) : visée au moins 2 empattements
+FieldWorkTask.BEHIND_LIVE_GAP = 1.0 -- (28/11) m : outil porté suivi plus loin que ça de la fiche = distance mesurée sur place
 FieldWorkTask.FOLLOW_LOG_MS = 1000 -- trace de suivi de l'outil traîné, une par seconde
+FieldWorkTask.CURVE_LOOK_K = 0.7 -- (28/11, 1.3.6.9) outil traîné : visée au plus 0,7 x le rayon le plus serré devant (coins)
+FieldWorkTask.CURVE_LOOK_STEP = 2 -- m entre deux lectures de la courbure devant
+-- (1.3.7.1) visée raccourcie seulement dans un vrai coin : pas dans un S (courbes à gauche et à droite entre
+-- CURVE_S_BACK m derrière et CURVE_S_AHEAD m devant), où elle fait zigzaguer l'outil traîné
+FieldWorkTask.CURVE_S_AHEAD = 30
+FieldWorkTask.CURVE_S_BACK = 20
+FieldWorkTask.CURVE_S_EPS = 0.03 -- 1/m : courbure en dessous = droit
 FieldWorkTask.NEAR_HITCH_LOOK = 5 -- m : point visé devant le tracteur (au moins), zone de travail près de l'attelage
 function FieldWorkTask:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, hx, hz)
     local g = self.geo
@@ -1270,12 +1359,38 @@ function FieldWorkTask:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, h
         return frac
     end
     local look = max(F.LOOK_MIN, F.LOOK_TRAILED * ((g.h or 0) + (g.L or 0)), abs(kmh) / 3.6 * F.LOOK_TIME)
+    -- (28/11, 1.3.6.9, champ 27 942 + Momentum 18, champ 56 728 + FraKomb : « sort trop dans les angles », écart
+    -- jusqu'à 4,8 m dans les coins de fourrière, visée 15 m pour un coin de 10-13 m de rayon) visée raccourcie là où
+    -- la ligne tourne : au plus CURVE_LOOK_K x rayon le plus serré devant, jamais sous LOOK_MIN ; en ligne droite rien
+    -- ne change (pas de vague, leçon du 25/11)
+    if FieldWorkTask.CURVE_LOOK_K ~= nil and FieldWorkTask.CURVE_LOOK_K > 0 and not self:curveIsS(leg.ref, s) then
+        local kMax = 0
+        local step = FieldWorkTask.CURVE_LOOK_STEP
+        local n = math.floor(look / step)
+        for i = 0, n do
+            local k = abs(F.curvature(leg.ref, s + i * step, step))
+            if k > kMax then kMax = k end
+        end
+        if kMax > 1e-4 then
+            local capped = max(F.LOOK_MIN, FieldWorkTask.CURVE_LOOK_K / kMax)
+            if capped < look then
+                look = capped
+            end
+        end
+    end
     local tpx, tpz = F.Ref.tangent(leg.ref, s, 1.5)
     if abs(F.angle(tpx, tpz, ux, uz)) <= math.rad(F.FB_HEADING_MAX) and abs(e) < 2 * F.FB_MAX then
         leg.fbInt = F.clamp(leg.fbInt - F.FB_INTEGRAL_TRAILED * e * ds, -F.FB_MAX, F.FB_MAX)
     end
     local frac, gamma, gammaD, sA = F.steerForwardTrailed(leg.ref, leg.sHintA or s, ox, oz, ux, uz, hx, hz, g, look, leg.fbInt)
     leg.sHintA = sA
+    -- (1.3.7.2) le tracteur suit la ligne de l'attelage : voir hitchPathSteer
+    if FieldWorkTask.HITCH_PATH then
+        local hf, hl = self:hitchPathSteer(leg, sA, e, kmh, ox, oz, ux, uz, hx, hz)
+        if hf ~= nil then
+            frac, look = hf, hl
+        end
+    end
     -- trace de suivi (versions privées) : une ligne par seconde, outil baissé
     local now = self.io.now ~= nil and self.io:now() or 0
     if self.toolCmd == "down" and now - (leg.followLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
@@ -1284,6 +1399,51 @@ function FieldWorkTask:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, h
             self:name(), self.idx or 0, e, kmh, frac, math.deg(gamma or 0), math.deg(gammaD or 0), leg.fbInt or 0, look)
     end
     return self:keepTractorInside(leg, frac, hx, hz, look)
+end
+
+-- (1.3.7.2, champ 56 728 + FraKomb : écart 1,6-2 m à chaque sortie de courbe d'une fourrière ondulée, visée 12 m)
+-- outil traîné en avant : quand l'outil est sur la ligne, l'attelage passe sur la ligne avancée de L le long de sa
+-- tangente, et l'essieu du tracteur h plus loin. Le tracteur suit cette ligne-là (poursuite depuis son essieu, recalé
+-- par la géométrie de l'attelage) avec une visée courte ; l'écart restant de l'outil et la part lente décalent la
+-- visée sur le côté. Hors jeu : coins et S de 8 à 15 m de rayon 0,4-0,5 m au lieu de 1,5-3,6 m, ligne droite pareille.
+-- Pas utilisé quand l'outil est de travers sur la ligne (au-delà de HITCH_PATH_MAX_ANGLE) : l'ancien suivi reprend.
+-- (1.3.7.9) coupé : en jeu champ 27 Arion + rouleau, jusqu'à 5 m d'écart dans la fourrière (hors jeu 0,5 m) ; suivi de
+-- la 1.3.7.1 (visée sur la ligne de l'outil, raccourcie dans les vrais coins). Ne pas remettre sans essai en jeu validé.
+FieldWorkTask.HITCH_PATH = false
+FieldWorkTask.HITCH_PATH_K = 0.3            -- m de décalage de la visée par m d'écart de l'outil
+FieldWorkTask.HITCH_PATH_LOOK_MIN = 4.5     -- m
+FieldWorkTask.HITCH_PATH_LOOK_ADD = 3.0     -- m ajoutés à la distance parcourue en LOOK_TIME
+FieldWorkTask.HITCH_PATH_MAX_ANGLE = math.rad(45)
+
+-- point de la ligne de l'essieu du tracteur à l'abscisse s de la ligne de l'outil
+function FieldWorkTask:hitchPathPoint(ref, s, L, h)
+    local px, pz = F.Ref.point(ref, s)
+    local tx, tz = F.Ref.tangent(ref, s, 1.5)
+    local qx, qz = px + tx * L, pz + tz * L
+    local p2x, p2z = F.Ref.point(ref, s + 0.5)
+    local t2x, t2z = F.Ref.tangent(ref, s + 0.5, 1.5)
+    local dx, dz = F.norm(p2x + t2x * L - qx, p2z + t2z * L - qz)
+    return qx + dx * h, qz + dz * h, dx, dz
+end
+
+function FieldWorkTask:hitchPathSteer(leg, sA, e, kmh, ox, oz, ux, uz, hx, hz)
+    local g = self.geo
+    local h, L = g.h or 0, max(g.L or 0, 0.5)
+    local tpx, tpz = F.Ref.tangent(leg.ref, sA, 1.5)
+    if abs(F.angle(tpx, tpz, ux, uz)) > FieldWorkTask.HITCH_PATH_MAX_ANGLE then
+        return nil
+    end
+    -- essieu du tracteur d'après l'attelage : essieu de l'outil + L le long de l'outil + h le long du tracteur
+    local c = (g.behind or (h + L)) - h - L
+    local gx = g.gx or 0
+    local ulx, ulz = F.left(ux, uz)
+    local rx, rz = ox + ux * (c + L) - ulx * gx + hx * h, oz + uz * (c + L) - ulz * gx + hz * h
+    local look = max(FieldWorkTask.HITCH_PATH_LOOK_MIN, abs(kmh) / 3.6 * F.LOOK_TIME + FieldWorkTask.HITCH_PATH_LOOK_ADD)
+    local tx, tz, dx, dz = self:hitchPathPoint(leg.ref, sA + look, L, h)
+    local lx, lz = F.left(dx, dz)
+    local side = (leg.fbInt or 0) - FieldWorkTask.HITCH_PATH_K * e - gx
+    tx, tz = tx + lx * side, tz + lz * side
+    return F.steerForward(rx, rz, hx, hz, tx, tz, g.wheelBase or 2.8, g.maxSteer or math.rad(40)), look
 end
 
 -- (24/11, champ 27 : broyeur traîné pas aligné au départ, 3 m à côté de sa ligne ; pour le ramener, le tracteur est
@@ -1672,6 +1832,17 @@ function FieldWorkTask:update(dt)
     if st == "obstacle" or st == "obstacle_demi_tour" or st == "bloque" then
         self:updateObstacle(dt)
         return
+    end
+    -- (1.3.7.8) outil levé hors rang : une trace par seconde de l'attelage (le suivi traîné ne trace qu'outil baissé)
+    if self.toolCmd ~= "down" and (st == "chemin" or st == "approche" or st == "manoeuvre") and self.io.trainTrace ~= nil then
+        local now = self.io.now ~= nil and self.io:now() or 0
+        if now - (self.trainLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+            self.trainLogAt = now
+            local ok, txt = pcall(self.io.trainTrace, self.io)
+            if ok and txt ~= nil and txt ~= "" then
+                log("%s : %s point %d : %s", self:name(), st, self.idx or 0, txt)
+            end
+        end
     end
     if self:checkFuel(dt) then
         return

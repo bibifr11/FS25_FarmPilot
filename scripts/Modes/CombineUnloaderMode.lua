@@ -448,8 +448,10 @@ function CombineUnloaderMode:getTaskAfterUnload(filledToUnload)
             -- (15/11) mode Strict, benne de moissonneuse : jamais de « Destruction de la culture » (elle roulait tout
             -- droit devant la moissonneuse à travers la culture). Elle reste là et ne repart que par un trajet propre
             local inCrop = AutoDrive.isVehicleOrTrailerInCrop(self.vehicle, true)
-            local strictCombine = inCrop and AutoDrive.getSetting("avoidFruit", self.vehicle) == "strict"
-                and not (self.combine ~= nil and self.combine.ad ~= nil and self.combine.ad.isChopper)
+            -- (22/11) plus jamais de « Destruction de la culture » (ClearCropTask), quel que soit le réglage
+            -- « Éviter les cultures » et aussi derrière l'ensileuse : recul sur son tracé si possible, sinon attente
+            -- et départ seulement par un trajet propre (retiré par erreur en 1.2.2.4, remis en 1.3.6.2)
+            local strictCombine = inCrop
             -- (16/11) champ 52 du Mechet : le 7R, nez dans le blé, n'a jamais reculé (6 calculs « pas de chemin »). Il
             -- recule maintenant sur son tracé, dans l'axe, par pas, jusqu'à sortir de la culture debout, puis recalcule
             local backTask, why = nil, nil

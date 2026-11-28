@@ -1215,6 +1215,13 @@ function ADHeaderFlow.tankRetry(mode, result)
         return
     end
     v.ad.fpHeaderTankWait = nil
+    if wait.nextField then
+        -- (28/11) vidée avant le champ suivant : arrêt, puis la suite habituelle du champ fini (champ suivant)
+        print(string.format("[AD-Coupe] %s: tremie videe (%d s d'attente), depart vers le champ suivant", nameOf(v), wait.checks * ADHeaderFlow.TANK_CHECK / 1000))
+        v.ad.fpBaleContinue = true
+        stopHere(mode, nil)
+        return
+    end
     print(string.format("[AD-Coupe] %s: tremie videe (%d s d'attente), repose de la coupe %s", nameOf(v), wait.checks * ADHeaderFlow.TANK_CHECK / 1000, label(header)))
     local ok, err = FarmPilotCall(ADHeaderFlow.fieldEndTry, v, header, false, false)
     if not ok then

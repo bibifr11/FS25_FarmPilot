@@ -303,12 +303,42 @@ function B.area(boundary, outside)
 end
 
 -- remplace la bordure de l'aperçu (tout terrain hors champ accepté sans limite) : même appel, bande limitée
+-- (28/11, champ 58 : semoir en Strict, demi-tours dans l'herbe derrière la haie) réglage « Recherche de parcours
+-- limité au champ » sur Strict : aucune bordure pour le plan, ses demi-tours et ses manœuvres, ni pour la conduite
+-- au champ ; seul le champ est permis. `strict` : true, false, ou un véhicule (ou une liste { vehicle = ... }) à lire.
+function B.strictFor(v)
+    if AutoDrive == nil or AutoDrive.getSetting == nil then
+        return false
+    end
+    if type(v) == "table" and v.vehicle ~= nil then
+        v = v.vehicle
+    elseif type(v) == "table" and v[1] ~= nil then
+        for _, s in ipairs(v) do
+            if B.strictFor(s.vehicle) then
+                return true
+            end
+        end
+        return false
+    end
+    local ok, value = call(AutoDrive.getSetting, "restrictToField", v)
+    return ok and value == "strict"
+end
+
 if FPPlanPreview ~= nil then
-    function FPPlanPreview.makeOutside(field, boundary)
+    function FPPlanPreview.makeOutside(field, boundary, strict)
         local num = nil
         if ADAutonomousManager ~= nil and ADAutonomousManager.fieldNumber ~= nil and field ~= nil then
             local ok, n = call(ADAutonomousManager.fieldNumber, field)
             num = ok and n or nil
+        end
+        if type(strict) == "table" then
+            strict = B.strictFor(strict)
+        end
+        if strict == true then
+            trace("bordure permise (champ %s) : aucune, réglage Strict (limité au champ), seul le champ est permis", tostring(num or "?"))
+            return function()
+                return false
+            end
         end
         return B.make(field, boundary, { name = "champ " .. tostring(num or "?") })
     end

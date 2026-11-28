@@ -593,18 +593,16 @@ end
 -- (21/11, 1.2.0.0, Lexion champ 56) COIN EN ÉVENTAIL de la récolte, 1er tour de fourrière seulement
 -- (« c'est pour la première fourrière uniquement »), machine qui peut reculer, coin de 60 à 120° :
 --   1. elle arrive coupe baissée tout droit jusqu'au bord, lève, recule sur sa trace ;
---   2. passe j (j = 0 .. tours de fourrière - 1, rouge) : coupe baissée, arc au rayon de braquage du côté qui arrive
---      vers le côté suivant, sur la ligne du tour décalée de j largeurs vers l'intérieur (« plus haut »), puis tout
---      droit CORNER_FAN_LENGTH m ; levée ; RECUL sur sa trace jusqu'au côté qui arrive (bleu), et encore en recul
---      sur ce côté jusqu'au départ de la passe suivante ;
---   3. jaune : en avant, coupe levée, sur la trace de la passe 0, baisse avant la fin du déjà récolté ; le tour
---      continue sur le côté suivant.
+--   2. (28/11, champ 77, 1.3.9.2) POCHE : recul sur la trace de la passe du bord jusqu'au point P ; pour chaque
+--      passe intérieure j (de la plus intérieure à la 1re), en avant coupe baissée, décalage de j largeurs vers
+--      l'intérieur puis tout droit jusqu'au bord, parallèle à la passe du bord ; levée, RECUL jusqu'à P ;
+--   3. en avant coupe baissée sur la trace de la passe du bord, virage dans le coin, elle enchaîne sur le tour.
 -- Tout point (outil, bords de la coupe) hors du champ, obstacle fixe touché (FPManeuverCheck.obstacle) ou côté
 -- suivant trop court : false, le coin habituel (O.corner) est fait.
 -- ------------------------------------------------------------------------------------------------------------
 O.CORNER_FAN_LENGTH = 20   -- m de passe droite sur le côté suivant
 O.CORNER_FAN_MIN_LENGTH = 10 -- (1.2.0.1) m de passe au moins (côté suivant court)
-O.CORNER_FAN_SHORT_LENGTH = 5 -- (26/11) m de passe au moins quand le côté suivant est court ou que son bord rentre
+O.CORNER_FAN_SHORT_LENGTH = 2 -- (26/11) m de passe au moins quand le côté suivant est court ou que son bord rentre (28/11, champ 77 en Strict : 5 -> 2, dernier coin du 1er tour près de l'entrée, côté suivant de 10 m)
 O.CORNER_FAN_STEP = 1.0    -- m entre deux points
 O.CORNER_FAN_MIN_DEG = 60
 O.CORNER_FAN_MAX_DEG = 120
@@ -671,6 +669,9 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
     end
     -- (1.2.0.8) tout le coin bâti depuis le point q (le coin p, ou p écarté vers l'intérieur d'un poteau, d'un arbre)
     local e = math.max(0, (w / 2) / sinPhi - O.CORNER_FAN_EDGE)
+    local n0 = { x = -sg * d0.z, z = sg * d0.x } -- vers l'intérieur, côté qui arrive
+    local n1 = { x = -sg * d1.z, z = sg * d1.x } -- vers l'intérieur, côté suivant
+    local det = n0.x * n1.z - n0.z * n1.x
     local function build(q, s0, s1)
         -- 1. tout droit jusqu'au bord (coupe au ras du côté suivant) ; côté suivant écarté de s1 : on va jusqu'au bord
         -- d'origine si l'on peut, sinon jusqu'au bord écarté
@@ -694,20 +695,19 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
         if c1 == nil then
             return nil, "bord " .. tostring(why)
         end
-        -- passes : liste de points (outil) de A_j (sur le côté qui arrive) au bout E_j
+        -- passe du bord (dernière) : arc au rayon de braquage du côté qui arrive vers le côté suivant, sur la ligne du
+        -- tour, puis tout droit Lp m ; le côté suivant y est pris coupe baissée, le tour continue
         local passes, starts = {}, {}
-        for j = 0, m - 1 do
-            local back = j * w / sinPhi
-            local X = { x = q.x - d0.x * back, z = q.z - d0.z * back }
-            local A = { x = X.x - d0.x * t, z = X.z - d0.z * t }
+        do
+            local A = { x = q.x - d0.x * t, z = q.z - d0.z * t }
             local C = { x = A.x - sg * d0.z * R, z = A.z + sg * d0.x * R }
             local a0 = math.atan2(A.z - C.z, A.x - C.x)
             local pts = { { x = A.x, z = A.z, h = h0 } }
             local nArc = math.max(2, math.ceil(phi * R / O.CORNER_FAN_STEP))
             for k = 1, nArc do
                 local th = phi * k / nArc
-                local a = a0 + sg * th
-                pts[#pts + 1] = { x = C.x + R * math.cos(a), z = C.z + R * math.sin(a), h = h0 + sg * th }
+                local an = a0 + sg * th
+                pts[#pts + 1] = { x = C.x + R * math.cos(an), z = C.z + R * math.sin(an), h = h0 + sg * th }
             end
             local B = pts[#pts]
             local nL = math.ceil(Lp / O.CORNER_FAN_STEP)
@@ -716,10 +716,9 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
             end
             for i, r in ipairs(pts) do
                 if not ok(r.x, r.z, r.h) then
-                    -- (26/11) bord qui rentre le long du côté suivant : passe arrêtée là, gardée si elle reste assez longue
                     local straight = (i - 1 - (nArc + 1)) * Lp / nL
                     if straight < O.CORNER_FAN_SHORT_LENGTH then
-                        return nil, string.format("passe %d %s", j + 1, tostring(why))
+                        return nil, "passe du bord " .. tostring(why)
                     end
                     for k = #pts, i, -1 do
                         pts[k] = nil
@@ -727,22 +726,73 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
                     break
                 end
             end
-            passes[#passes + 1] = pts
-            starts[#starts + 1] = A
+            passes[1] = pts
+            starts[1] = A
         end
-        -- le recul sur le côté qui arrive (jusqu'au départ de la dernière passe) doit rester dans le champ
-        local lastA = starts[#starts]
-        if not ok(lastA.x, lastA.z, h0) then
-            return nil, "recul " .. tostring(why)
+        -- (28/11, champ 77, « poche » du mod de référence) poches : passe j (1 .. tours - 1)
+        -- décalée de j largeurs vers l'intérieur sur le côté qui arrive, tout droit jusqu'au bord, coupe baissée ;
+        -- elle dégage la place du virage de la passe du bord. Départ et retour sur la trace de la passe 1 (point P).
+        local lk = t + w                -- longueur droite de la poche avant le coin
+        local pockets, P = {}, nil
+        local aMax = (m - 1) * w
+        local Ls = nil
+        if m > 1 then
+            -- recul le plus court qui reste dans le champ : glissement doux d'abord, plus court si le champ manque
+            for _, l in ipairs({ math.max(2 * R, 1.5 * aMax), 2 * R, math.max(R, aMax) }) do
+                local Q = { x = q.x - d0.x * (lk + l), z = q.z - d0.z * (lk + l) }
+                if ok(Q.x, Q.z, h0) then
+                    P, Ls = Q, l
+                    break
+                end
+            end
+            if P == nil then
+                return nil, "recul " .. tostring(why)
+            end
         end
-        return { c1 = c1, passes = passes, starts = starts, lastA = lastA }
+        for j = m - 1, 1, -1 do
+            local a = j * w
+            local S = { x = q.x + n0.x * a - d0.x * lk, z = q.z + n0.z * a - d0.z * lk }
+            -- bout de la poche : au ras du bord du côté suivant (le plus loin possible dans le champ)
+            local Ej = nil
+            local ee = e + a * math.abs(math.cos(phi)) / sinPhi + 2
+            while ee > -lk + 2 do
+                local c = { x = q.x + n0.x * a + d0.x * ee, z = q.z + n0.z * a + d0.z * ee }
+                if ok(c.x, c.z, h0) then
+                    Ej = c
+                    break
+                end
+                ee = ee - 0.5
+            end
+            if Ej == nil then
+                return nil, string.format("poche %d %s", j, tostring(why))
+            end
+            local pts = {}
+            -- glissement en S de P vers S (décalage a), puis tout droit jusqu'à Ej
+            local nS = math.max(4, math.ceil(Ls / O.CORNER_FAN_STEP))
+            for k = 1, nS do
+                local u = k / nS
+                local f = u * u * (3 - 2 * u)
+                local x = P.x + d0.x * Ls * u + n0.x * a * f
+                local z = P.z + d0.z * Ls * u + n0.z * a * f
+                pts[#pts + 1] = { x = x, z = z, h = h0 }
+            end
+            local dS = (Ej.x - S.x) * d0.x + (Ej.z - S.z) * d0.z
+            local nT = math.max(1, math.ceil(dS / O.CORNER_FAN_STEP))
+            for k = 1, nT do
+                pts[#pts + 1] = { x = S.x + (Ej.x - S.x) * k / nT, z = S.z + (Ej.z - S.z) * k / nT, h = h0 }
+            end
+            for _, r in ipairs(pts) do
+                if not ok(r.x, r.z, r.h) then
+                    return nil, string.format("poche %d %s", j, tostring(why))
+                end
+            end
+            pockets[#pockets + 1] = pts
+        end
+        return { c1 = c1, passes = passes, starts = starts, lastA = P or starts[1], P = P, pockets = pockets }
     end
     -- (1.2.0.8, Lexion champ 56, poteau à 9 m du coin) coin bâti sur p ; s'il touche un obstacle, côté qui arrive
     -- écarté de s0 et côté suivant de s1 vers l'intérieur (pas de CORNER_FAN_SHIFT_STEP, écart total le plus petit
     -- d'abord) : la culture au pied de l'obstacle reste debout, comme au 1er tour (FieldPlanTreeShift)
-    local n0 = { x = -sg * d0.z, z = sg * d0.x }
-    local n1 = { x = -sg * d1.z, z = sg * d1.x }
-    local det = n0.x * n1.z - n0.z * n1.x
     local built, firstWhy, s0, s1 = nil, nil, 0, 0
     local nS = math.floor(O.CORNER_FAN_SHIFT_MAX / O.CORNER_FAN_SHIFT_STEP + 0.5)
     for total = 0, 2 * nS do
@@ -773,7 +823,7 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
         plog("coin (%.1f, %.1f) : coin en éventail écarté d'un obstacle (%s), %.1f m côté qui arrive, %.1f m côté suivant",
             p.x, p.z, tostring(firstWhy), s0, s1)
     end
-    local c1, passes, starts, lastA = built.c1, built.passes, built.starts, built.lastA
+    local c1, passes, starts, lastA, P, pockets = built.c1, built.passes, built.starts, built.lastA, built.P, built.pockets
     -- trace
     local ring = { ring = o.ring, island = o.island, corner = true }
     local tag = { ring = o.ring, maneuver = "coin-eventail" }
@@ -784,7 +834,6 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
         wp.reverse = true
         return wp
     end
-    -- recul de c1 au départ de la passe 1 (sur sa trace, côté qui arrive)
     local function revLine(from, to)
         local d = geo.dist(from, to)
         local n = math.max(1, math.ceil(d / O.STEP))
@@ -792,44 +841,49 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
             rev(from.x + (to.x - from.x) * k / n, from.z + (to.z - from.z) * k / n)
         end
     end
-    revLine(c1, starts[1])
-    for j, pts in ipairs(passes) do
-        bld.pass = bld.pass + 1
-        bld.pendingReverse = false
-        for k = 2, #pts do
-            local wp = bld:point(pts[k].x, pts[k].z, "headland", tag)
-            wp.reverse = false
-            if k == 2 then
-                wp.lower = true -- baisse en marche avant, au premier point après le rebroussement
+    -- (28/11, croquis 77) 1. tout droit au bord (fait) ; 2. recul ; 3. poche décalée vers l'intérieur jusqu'au bord ;
+    -- 4. recul sur la trace de la passe 1 ; 5. en avant sur cette trace, virage dans le coin, le tour continue
+    local A0 = starts[1]
+    if P ~= nil and #pockets > 0 then
+        revLine(c1, P)
+        for _, pts in ipairs(pockets) do
+            bld.pass = bld.pass + 1
+            bld.pendingReverse = false
+            for k = 1, #pts do
+                local wp = bld:point(pts[k].x, pts[k].z, "headland", tag)
+                wp.reverse = false
+                if k == 1 then
+                    wp.lower = true
+                end
             end
+            bld:last().raise = true
+            for k = #pts - 1, 1, -1 do
+                rev(pts[k].x, pts[k].z)
+            end
+            rev(P.x, P.z)
         end
-        bld:last().raise = true
-        -- recul sur sa trace jusqu'au côté qui arrive, puis jusqu'au départ de la passe suivante
-        for k = #pts - 1, 1, -1 do
-            rev(pts[k].x, pts[k].z)
-        end
-        if j < #passes then
-            revLine(starts[j], starts[j + 1])
-        end
-    end
-    -- jaune : en avant, coupe levée, sur la trace de la passe 1, baisse avant la fin du déjà récolté
-    bld.pendingReverse = false
-    local first = passes[1]
-    if #passes > 1 then
-        local from = starts[#starts]
-        local d = geo.dist(from, starts[1])
+        bld.pendingReverse = false
+        local d = geo.dist(P, A0)
         local n = math.max(1, math.ceil(d / O.STEP))
         for k = 1, n do
-            local wp = bld:point(from.x + (starts[1].x - from.x) * k / n, from.z + (starts[1].z - from.z) * k / n, "turn", { maneuver = "coin-eventail" })
+            local wp = bld:point(P.x + (A0.x - P.x) * k / n, P.z + (A0.z - P.z) * k / n, "headland", ring)
             wp.reverse = false
+            if k == 1 then
+                wp.lower = true
+            end
         end
+    else
+        revLine(c1, A0)
     end
-    local lowerAt = math.max(2, #first - math.ceil(O.CORNER_FAN_LOWER_BACK / O.CORNER_FAN_STEP))
+    -- passe du bord : arc puis tout droit sur le côté suivant, coupe baissée, le tour continue
+    bld.pass = bld.pass + 1
+    bld.pendingReverse = false
+    local first = passes[1]
     for k = 2, #first do
         local q = first[k]
-        local wp = bld:point(q.x, q.z, k >= lowerAt and "headland" or "turn", k >= lowerAt and ring or { maneuver = "coin-eventail" })
+        local wp = bld:point(q.x, q.z, "headland", ring)
         wp.reverse = false
-        if k == lowerAt then
+        if k == 2 and (P == nil or #pockets == 0) then
             wp.lower = true
         end
     end
@@ -837,8 +891,8 @@ function O.cornerFan(bld, p, h0, h1, nextP, o)
     local st = bld.stats
     st.count = st.count + 1
     st.reverse = st.reverse + 1
-    plog("coin (%.1f, %.1f) du 1er tour : coin en éventail, %d passe(s) de %.0f m, rayon %.1f m, recul jusqu'à %.1f m du coin",
-        p.x, p.z, #passes, Lp, R, geo.dist(p, lastA))
+    plog("coin (%.1f, %.1f) du 1er tour : coin en éventail (poche), %d poche(s), passe du bord de %.0f m, rayon %.1f m, recul jusqu'à %.1f m du coin",
+        p.x, p.z, #pockets, Lp, R, geo.dist(p, lastA))
     return true
 end
 

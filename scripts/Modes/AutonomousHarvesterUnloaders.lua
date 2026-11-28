@@ -920,6 +920,17 @@ function AutonomousMode.goToNextField(vehicle)
     local harvester = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule ~= nil and ADHeaderFlow.isCombine(vehicle)
     local sm = harvester and vehicle.ad.stateModule or nil
     local oldMarker = sm ~= nil and sm:getFirstMarker() or nil
+    -- (28/11, Lexion champ 77 : 2568 l dans la trémie, benne renvoyée au garage, partie pleine vers le champ 7)
+    -- champ suivant avec du grain : d'abord vidée sur place (même attente qu'en fin de champ), le départ ensuite
+    if harvester and ADHeaderFlow.startTankWait ~= nil and sm:getMode() == AutoDrive.MODE_AUTONOMOUS and not sm:isActive()
+        and sm.getFpNextField ~= nil and sm:getFpNextField() ~= nil and ADHeaderFlow.tankLevel(vehicle) >= ADHeaderFlow.tankEmptyMin() then
+        local header = ADHeaderFlow.attachedHeader(vehicle)
+        if header ~= nil and ADHeaderFlow.startTankWait(vehicle, header) then
+            vehicle.ad.fpHeaderTankWait.nextField = true
+            log("%s : champ suivant « %s » après la vidange de la trémie", nameOf(vehicle), tostring(sm:getFpNextField().name))
+            return true
+        end
+    end
     if harvester then
         vehicle.ad.fpHeaderPrevField = sm:getFirstMarkerId()
         FarmPilotCall(ADHarvesterUnloaders.rememberTeam, vehicle, oldMarker) -- (15/11) ses bennes encore là sont notées

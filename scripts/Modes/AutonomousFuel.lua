@@ -17,6 +17,8 @@
 --   workThreshold) ; au retour (« back »), la presse repart sur une nouvelle recherche (ADWindrowMode.afterFuel).
 -- - Départ d'une moissonneuse au bouton Marche avec moins de FUEL_START de carburant : plein d'abord (sortie du
 --   champ si besoin), puis le départ normal (barre, champ).
+-- - (28/11) Sauf moissonneuse relancée DANS un champ avec sa coupe attelée : niveau de gazole / AdBlue ignoré au
+--   départ, le travail reprend (SKIP_IN_FIELD_WITH_HEADER = false : comme avant).
 --
 -- Branché par une ligne dans : ExternalInterface.lua (onCpFuelEmpty), AutonomousMode.lua (reset ;
 -- handleFinishedTask ; goToNextField), TaskModule.lua (hasToRefuel), Specialization.lua (stopAutoDrive : afterStop).
@@ -158,6 +160,7 @@ function ADFuelRun.startPump(mode)
         baseSetUp(t)
     end
     task.finished = function(t)
+        if t.noteStopPoint ~= nil then t:noteStopPoint() end -- route suivante depuis la route de la pompe, voir RefuelTask.lua
         t.refuelTrigger = nil
         t.wasRefuelling = false
         vehicle.ad.onRouteToRefuel = false
@@ -322,7 +325,23 @@ function ADFuelRun.nextFrame(fn)
     end
 end
 
--- départ au bouton Marche (fpPlayerStart, InputManager.lua) : moissonneuse sous FUEL_START = plein d'abord ; true si
+-- (28/11) moissonneuse dans un champ du jeu, coupe attelée : true
+ADFuelRun.SKIP_IN_FIELD_WITH_HEADER = true
+
+function ADFuelRun.inFieldWithHeader(vehicle)
+    if ADHeaderFlow == nil or ADHeaderFlow.attachedHeader == nil or ADHeaderFlow.attachedHeader(vehicle) == nil then
+        return false
+    end
+    if g_fieldManager == nil or g_fieldManager.getFieldAtWorldPosition == nil or vehicle.components == nil
+        or vehicle.components[1] == nil then
+        return false
+    end
+    local x, _, z = getWorldTranslation(vehicle.components[1].node)
+    local ok, field = FarmPilotCall(g_fieldManager.getFieldAtWorldPosition, g_fieldManager, x, z)
+    return ok and field ~= nil
+end
+
+-- départ au bouton Marche (fpFuelButton, InputManager.lua) : moissonneuse sous FUEL_START = plein d'abord ; true si
 -- le plein part
 function ADFuelRun.beforeStart(mode)
     local vehicle = mode.vehicle
@@ -337,6 +356,12 @@ function ADFuelRun.beforeStart(mode)
     if level == nil or level >= ADFuelRun.FUEL_START then
         return false
     end
+    -- (28/11) relancée dans un champ avec sa coupe : pas de plein au départ (gazole, AdBlue), le travail reprend ;
+    -- le plein pendant le travail (réglage « Plein pendant le travail sous ») reste actif
+    if ADFuelRun.SKIP_IN_FIELD_WITH_HEADER and ADFuelRun.inFieldWithHeader(vehicle) then
+        log("%s : départ dans le champ avec la coupe, carburant à %s : pas de plein au départ", nameOf(vehicle), percent(level))
+        return false
+    end
     local ok, started = FarmPilotCall(ADFuelRun.start, vehicle, "start", string.format("départ, carburant à %s", percent(level)))
     if not ok then
         log("ERREUR plein de carburant : %s", tostring(started))
@@ -348,8 +373,8 @@ end
 local baseModeStart = AutonomousMode.start
 function AutonomousMode:start(user)
     local vehicle = self.vehicle
-    if vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.fpPlayerStart then
-        vehicle.ad.fpPlayerStart = nil
+    if vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.fpFuelButton then
+        vehicle.ad.fpFuelButton = nil
         local ok, started = FarmPilotCall(ADFuelRun.beforeStart, self)
         if not ok then
             log("ERREUR plein au départ : %s", tostring(started))

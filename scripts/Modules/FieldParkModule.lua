@@ -108,7 +108,7 @@ function ADFieldPark.hasGrowingCrop(x, z)
     if fruitTypeIndex == nil or fruitTypeIndex == 0 or growthState == nil then
         return false
     end
-    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS then
+    if fruitTypeIndex == FruitType.MEADOW or fruitTypeIndex == FruitType.GRASS or AutoDrive.isCoverCrop(fruitTypeIndex) then
         return false
     end
     local fruit = g_fruitTypeManager:getFruitTypeByIndex(fruitTypeIndex)

@@ -24,6 +24,10 @@
 --   grand champ, ou d'un seul côté, l'écart d'aire reste sous SAME_AREA) ;
 -- - rien de lisible (pas de carte du sol, champ sans sol de champ, zone trop grande) : contour du champ du jeu,
 --   simplifié de la même façon (comme avant) ;
+-- - (28/11) d'abord le détecteur de champ du jeu (celui de l'ouvrier : FieldCourseField.generateAtPosition,
+--   étalé sur plusieurs images), comme le mod de référence ; il suit le vrai bord du sol, une bande d'herbe entre
+--   deux champs le coupe. Refusé (trace) s'il prend un champ d'un autre propriétaire, une prairie touchant un champ
+--   cultivé, ou moins de MEMBER_SHARE de notre champ du jeu ; échec ou refus : lecture du sol ci-dessous (secours) ;
 -- - traces privées « [FP-Plan] » (ADTraces).
 --
 -- Branché par : register.lua (liste FieldPlan, après FieldPlanGeometry) ; AutonomousManagerFields.lua (markerField :
@@ -41,6 +45,11 @@ local FG = FPFieldGround
 FG.STEP = 4.0            -- m : grille de lecture du sol (remplissage)
 FG.REFINE = 5            -- (19/11) lectures par point du bord (dichotomie : 4 m -> 0,125 m ; à 0,5 m, le
                          -- débord de 0,2 m du 1er tour pouvait tomber à rien d'un côté)
+FG.LINK_STEP = 0.5       -- (28/11) m : lecture du sol entre deux points de grille voisins (bande d'herbe étroite)
+FG.GAME_DETECT = true    -- (28/11) détecteur de champ du jeu d'abord, lecture du sol en secours
+FG.GAME_BUDGET = 0.00025 -- part de temps donnée au détecteur du jeu à chaque mise à jour (valeur du mod de référence)
+FG.GAME_MAX_UPDATES = 600 -- mises à jour du détecteur au plus (étalé : une par image, 10 s environ) ; au-delà : lecture du sol
+FG.GAME_SYNC_UPDATES = 400 -- mises à jour d'un coup quand le contour est demandé tout de suite
 FG.MAX_NODES = 40000     -- points de grille au plus (64 ha à 4 m) ; au-delà : contour du champ du jeu
 FG.MEMBER_SHARE = 0.5    -- part d'un champ du jeu dans la zone pour qu'il en fasse partie
 FG.STEP_BUDGET = 300     -- lectures du sol par image pour un calcul étalé
@@ -105,6 +114,18 @@ function FG.isGrass(x, z)
     local ok, _, grass = call(PathFinderModule.readCropSample, x, z)
     if not ok then
         return nil
+    end
+    -- (28/11, champ 27 : radis fourrager sur le champ 26 cultivé avec le 27, contour coupé à la culture) couvert
+    -- végétal = roulable comme l'herbe pour les trajets, mais c'est du champ cultivé, pas une prairie
+    if grass == true and AutoDrive ~= nil and AutoDrive.isCoverCrop ~= nil and FSDensityMapUtil ~= nil
+        and FSDensityMapUtil.getFruitTypeIndexAtWorldPos ~= nil then
+        local okF, fruit = call(FSDensityMapUtil.getFruitTypeIndexAtWorldPos, x, z)
+        if okF and fruit ~= nil and fruit ~= 0 then
+            local okC, cover = call(AutoDrive.isCoverCrop, fruit)
+            if okC and cover == true then
+                return false
+            end
+        end
     end
     return grass == true
 end
@@ -259,11 +280,19 @@ function Job:ok(x, z)
         return false
     end
     if self.stopGrass and FG.isGrass(x, z) == true then
+        if not self.grassLogged then -- (28/11) raison de l'arrêt écrite une fois
+            self.grassLogged = true
+            trace("champ %s : sol de champ arrêté à la prairie en (%.0f, %.0f)", tostring(numberOf(self.field)), x, z)
+        end
         return false -- champ cultivé : on s'arrête à la prairie qui le touche
     end
     if self.owner ~= nil then
         local o = FG.ownerAt(x, z)
         if o ~= nil and o ~= self.owner then
+            if not self.ownerLogged then -- (28/11) raison de l'arrêt écrite une fois
+                self.ownerLogged = true
+                trace("champ %s : sol de champ arrêté à une parcelle d'un autre propriétaire en (%.0f, %.0f)", tostring(numberOf(self.field)), x, z)
+            end
             return false
         end
     end
@@ -278,6 +307,28 @@ function Job:node(ix, iz)
         self.cache[k] = v
     end
     return v
+end
+
+-- (28/11, champs 76/77 : bande d'herbe de 2 m entre les deux, sautée par la grille de 4 m)
+-- passage entre deux points de grille voisins : sol permis tous les FG.LINK_STEP mètres entre eux.
+-- Une bande d'herbe ou de chemin, même étroite, coupe le passage. Pas relu dans le champ du jeu.
+function Job:link(ix, iz, nx, nz)
+    local s = FG.STEP
+    if inside(self.poly, ix * s, iz * s) and inside(self.poly, nx * s, nz * s) then
+        return true
+    end
+    local n = math.max(2, math.ceil(s / FG.LINK_STEP))
+    for i = 1, n - 1 do
+        local t = i / n
+        if not self:ok((ix + (nx - ix) * t) * s, (iz + (nz - iz) * t) * s) then
+            if not self.cutLogged then
+                self.cutLogged = true
+                trace("champ %s : sol de champ coupé par une bande étroite en (%.0f, %.0f)", tostring(numberOf(self.field)), (ix + (nx - ix) * t) * s, (iz + (nz - iz) * t) * s)
+            end
+            return false
+        end
+    end
+    return true
 end
 
 -- départ : points de grille dans le champ du jeu, sur du sol de champ ; propriétaire = celui du plus grand nombre
@@ -321,9 +372,231 @@ function Job:seed()
         end
     end
     self.phase = #seeds > 0 and "fill" or "fail"
+    if #seeds > 0 and FG.GAME_DETECT and self:startGame(seeds) then
+        self.phase = "game"
+    end
     if #seeds == 0 then
         self.why = "pas de sol de champ dans le champ du jeu"
     end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (28/11) Détecteur de champ du jeu (celui de l'ouvrier), comme le mod de référence
+-- ------------------------------------------------------------------------------------------------------------
+-- véhicules à essayer pour les réglages du détecteur (celui conduit d'abord)
+local function detectVehicles()
+    local list = {}
+    if g_localPlayer ~= nil and g_localPlayer.getCurrentVehicle ~= nil then
+        local ok, v = call(g_localPlayer.getCurrentVehicle, g_localPlayer)
+        if ok and v ~= nil then
+            list[#list + 1] = v
+        end
+    end
+    local mission = g_currentMission
+    local all = mission ~= nil and mission.vehicleSystem ~= nil and mission.vehicleSystem.vehicles or nil
+    if type(all) == "table" then
+        for _, v in pairs(all) do
+            if #list >= 6 then
+                break
+            end
+            if v ~= list[1] and type(v) == "table" and v.getAIMarkers ~= nil then
+                list[#list + 1] = v
+            end
+        end
+    end
+    return list
+end
+
+function Job:startGame(seeds)
+    if FieldCourseField == nil or FieldCourseField.generateAtPosition == nil or FieldCourseSettings == nil
+        or FieldCourseSettings.generate == nil then
+        return false
+    end
+    -- départ : point de grille du champ du jeu le plus près du milieu de ses points
+    local s = FG.STEP
+    local mx, mz = 0, 0
+    for _, sd in ipairs(seeds) do
+        mx, mz = mx + sd[1] * s, mz + sd[2] * s
+    end
+    mx, mz = mx / #seeds, mz / #seeds
+    local sx, sz, best = nil, nil, huge
+    for _, sd in ipairs(seeds) do
+        local d = (sd[1] * s - mx) ^ 2 + (sd[2] * s - mz) ^ 2
+        if d < best then
+            sx, sz, best = sd[1] * s, sd[2] * s, d
+        end
+    end
+    local settings = nil
+    for _, v in ipairs(detectVehicles()) do
+        local ok, st = call(FieldCourseSettings.generate, v)
+        if ok and st ~= nil then
+            settings = st
+            break
+        end
+    end
+    if settings == nil then
+        trace("champ %s : détecteur de champ du jeu : réglages impossibles (aucun véhicule), lecture du sol", tostring(numberOf(self.field)))
+        return false
+    end
+    local job = self
+    local ok, cf = call(FieldCourseField.generateAtPosition, sx, sz, settings, function(courseField, success)
+        job.gameDone = true
+        job.gameOk = success == true
+        job.gameField = courseField
+    end)
+    if not ok or cf == nil then
+        trace("champ %s : détecteur de champ du jeu pas lancé (%s), lecture du sol", tostring(numberOf(self.field)), tostring(cf))
+        return false
+    end
+    self.course = cf
+    self.gameUpdates = 0
+    self.gameStart = { x = sx, z = sz }
+    return true
+end
+
+-- polygone {x,z} d'une ligne de bord du jeu ({{x, z}, ...}, premier point répété à la fin)
+local function lineToPoly(line)
+    local out = {}
+    if type(line) ~= "table" then
+        return out
+    end
+    local n = #line
+    for i = 1, n do
+        local p = line[i]
+        if type(p) == "table" then
+            local x, z = p[1] or p.x, p[2] or p.z
+            if x ~= nil and z ~= nil then
+                out[#out + 1] = { x = x, z = z }
+            end
+        end
+    end
+    if #out > 1 and math.abs(out[1].x - out[#out].x) < 0.01 and math.abs(out[1].z - out[#out].z) < 0.01 then
+        out[#out] = nil
+    end
+    return out
+end
+
+-- une mise à jour (ou `count`) du détecteur ; true quand il a fini (réussi, raté ou abandonné)
+function Job:gameStep(dt, count)
+    for _ = 1, count or 1 do
+        if self.gameDone then
+            break
+        end
+        self.gameUpdates = self.gameUpdates + 1
+        local ok, running = call(self.course.update, self.course, dt or 16, FG.GAME_BUDGET)
+        if not ok then
+            trace("champ %s : détecteur de champ du jeu en erreur (%s), lecture du sol", tostring(numberOf(self.field)), tostring(running))
+            self.gameDone, self.gameOk = true, false
+        elseif running == false and not self.gameDone then
+            self.gameDone, self.gameOk = true, false -- arrêté sans réponse
+        elseif self.gameUpdates >= FG.GAME_MAX_UPDATES then
+            trace("champ %s : détecteur de champ du jeu sans réponse après %d mises à jour, lecture du sol", tostring(numberOf(self.field)), self.gameUpdates)
+            self.gameDone, self.gameOk = true, false
+        end
+    end
+    if not self.gameDone then
+        return false
+    end
+    self.course = nil
+    local poly, islands = nil, {}
+    if self.gameOk and self.gameField ~= nil then
+        local root = self.gameField.fieldRootBoundary
+        poly = lineToPoly(root ~= nil and root.boundaryLine or nil)
+        for _, isl in ipairs(self.gameField.islands or {}) do
+            local ip = lineToPoly(isl.rootBoundary ~= nil and isl.rootBoundary.boundaryLine or nil)
+            if #ip >= 3 then
+                islands[#islands + 1] = ip
+            end
+        end
+    end
+    self.gameField = nil
+    local why = nil
+    if not self.gameOk then
+        why = "champ pas trouvé par le jeu"
+    elseif poly == nil or #poly < 3 then
+        why = "pas de contour"
+    elseif not inside(poly, self.gameStart.x, self.gameStart.z) then
+        why = "contour sans le point de départ"
+    end
+    if why == nil then
+        why = self:gameMembers(poly)
+    end
+    if why ~= nil then
+        trace("champ %s : détecteur de champ du jeu refusé (%s) après %d mises à jour, lecture du sol", tostring(numberOf(self.field)), why, self.gameUpdates)
+        self.phase = "fill"
+        return true
+    end
+    self.raw = poly
+    self.rawCount = #poly
+    self.gameIslands = islands
+    self.area = abs(signedArea(poly))
+    self.boundary = FG.shape(poly)
+    self.byGame = true
+    self.phase = "done"
+    trace("champ %s : contour du détecteur de champ du jeu (%d points, %d îlot(s), %.1f ha) après %d mises à jour",
+        tostring(numberOf(self.field)), #poly, #islands, self.area / 10000, self.gameUpdates)
+    return true
+end
+
+-- champs du jeu dans le contour du détecteur (comme members) ; refus (texte) : autre propriétaire, prairie touchant
+-- un champ cultivé, notre champ pas dedans
+function Job:gameMembers(poly)
+    local s = FG.STEP
+    local zone = bbox(poly)
+    local members, list = {}, {}
+    for _, f in ipairs(FG.fields()) do
+        local fp = f == self.field and self.poly or FG.gamePolygon(f)
+        if fp ~= nil then
+            local b = bbox(fp)
+            if b.maxX >= zone.minX and b.minX <= zone.maxX and b.maxZ >= zone.minZ and b.minZ <= zone.maxZ then
+                local n, hit, samples = 0, 0, {}
+                for ix = math.ceil(b.minX / s), floor(b.maxX / s) do
+                    for iz = math.ceil(b.minZ / s), floor(b.maxZ / s) do
+                        if inside(fp, ix * s, iz * s) then
+                            n = n + 1
+                            if inside(poly, ix * s, iz * s) then
+                                hit = hit + 1
+                                if #samples < 9 and hit % 7 == 1 then
+                                    samples[#samples + 1] = { ix * s, iz * s }
+                                end
+                            end
+                        end
+                    end
+                end
+                local share = n > 0 and hit / n or 0
+                if f == self.field then
+                    if share < FG.MEMBER_SHARE then
+                        return string.format("notre champ dedans à %.0f %%", share * 100)
+                    end
+                    members[f] = true
+                    list[#list + 1] = numberOf(f)
+                elseif share >= FG.MEMBER_SHARE then
+                    local grass = 0
+                    for _, p in ipairs(samples) do
+                        self.reads = self.reads + 1
+                        if self.owner ~= nil then
+                            local o = FG.ownerAt(p[1], p[2])
+                            if o ~= nil and o ~= self.owner then
+                                return string.format("champ %s d'un autre propriétaire", tostring(numberOf(f)))
+                            end
+                        end
+                        if FG.isGrass(p[1], p[2]) == true then
+                            grass = grass + 1
+                        end
+                    end
+                    if self.stopGrass and #samples > 0 and grass * 2 >= #samples then
+                        return string.format("prairie du champ %s", tostring(numberOf(f)))
+                    end
+                    members[f] = true
+                    list[#list + 1] = numberOf(f)
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
+    self.members = members
+    self.memberNums = list
+    return nil
 end
 
 local DIRS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
@@ -354,11 +627,13 @@ function Job:fill(budget)
             local nx, nz = ix + d[1], iz + d[2]
             local k = key(nx, nz)
             if not self.visited[k] then
-                self.visited[k] = true
-                if self:node(nx, nz) then
+                if not self:node(nx, nz) then
+                    self.visited[k] = true
+                elseif self:link(ix, iz, nx, nz) then
+                    self.visited[k] = true
                     q[#q + 1] = nx
                     q[#q + 1] = nz
-                end
+                end -- passage coupé : le point reste joignable par un autre voisin
             end
         end
     end
@@ -370,6 +645,18 @@ end
 function Job:edgePoint(ax, az, bx, bz)
     local s = FG.STEP
     local ix0, iz0, ix1, iz1 = ax * s, az * s, bx * s, bz * s
+    if self.cache[key(bx, bz)] == true then
+        -- (28/11) point dehors sur du sol permis : passage coupé par une bande étroite, chercher la bande
+        local n = math.max(2, math.ceil(s / FG.LINK_STEP))
+        for i = 1, n - 1 do
+            local mx, mz = ix0 + (bx * s - ax * s) / n, iz0 + (bz * s - az * s) / n
+            if not self:ok(mx, mz) then
+                ix1, iz1 = mx, mz
+                break
+            end
+            ix0, iz0 = mx, mz
+        end
+    end
     for _ = 1, FG.REFINE do
         local mx, mz = (ix0 + ix1) / 2, (iz0 + iz1) / 2
         if self:ok(mx, mz) then
@@ -609,6 +896,23 @@ function Job:step(budget)
     if self.phase == "seed" then
         self:seed()
     end
+    if self.phase == "game" then
+        -- (28/11) détecteur du jeu : une mise à jour par image (étalé), plusieurs d'un coup si demandé tout de suite
+        if not self:gameStep(self.dt, budget == nil and FG.GAME_SYNC_UPDATES or 1) then
+            if budget ~= nil then
+                return false
+            end
+            -- (28/11, 1.3.9.1, champ 58 « sol continu illisible (nil) ») demandé tout de suite : le détecteur du jeu
+            -- avance image par image et n'a pas fini ; pas d'attente, lecture du sol tout de suite
+            trace("champ %s : détecteur de champ du jeu pas fini en %d mises à jour d'un coup, lecture du sol", tostring(numberOf(self.field)), self.gameUpdates)
+            self.course, self.gameDone = nil, true
+            self.phase = "fill"
+        end
+        if self.phase == "game" then
+            self.phase = "fill"
+        end
+        limit = budget ~= nil and (self.reads + budget) or huge
+    end
     if self.phase == "fill" and not self:fill(limit) then
         return false
     end
@@ -645,7 +949,7 @@ local function store(job)
             local t = {}
             for i, n in ipairs(job.memberNums) do t[i] = tostring(n) end
             return t
-        end)(), " + "), job.area / 10000, job.fromGame and "du jeu" or "du sol", #job.boundary, job.rawCount or 0, job.reads)
+        end)(), " + "), job.area / 10000, job.byGame and "du détecteur du jeu" or (job.fromGame and "du jeu" or "du sol"), #job.boundary, job.rawCount or 0, job.reads)
     return z
 end
 
@@ -697,6 +1001,7 @@ end
 function FG.reset()
     FG.zones = setmetatable({}, { __mode = "k" })
     FG.pending = {}
+    FG.prepared, FG.sinceStart = nil, 0
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -786,23 +1091,79 @@ function FG.lookAhead()
     end
 end
 
+-- (28/11, 1.3.9.1) champs du joueur : contour du détecteur du jeu préparé d'avance, un champ après l'autre, au
+-- calme (le détecteur avance image par image ; demandé tout de suite il n'a pas fini et la lecture du sol le remplace)
+FG.PREPARE_AFTER_MS = 2000 -- ms après le début de la partie (1.3.9.2 : 2 s, détecteurs en parallèle)
+FG.PARALLEL_STARTS = 1     -- départs de calcul (lecture du champ du jeu) par image
+function FG.prepareOwned()
+    local mission = g_currentMission
+    local farmId = mission ~= nil and mission.getFarmId ~= nil and select(2, call(mission.getFarmId, mission)) or nil
+    local fm = g_farmlandManager
+    if farmId == nil or fm == nil or fm.getFarmlandOwner == nil then
+        return 0
+    end
+    local n = 0
+    for _, f in ipairs(FG.fields()) do
+        local land = f.farmland
+        local id = type(land) == "table" and land.id or nil
+        if id ~= nil then
+            local ok, owner = call(fm.getFarmlandOwner, fm, id)
+            if ok and owner == farmId and FG.zones[f] == nil then
+                FG.request(f)
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
 function FG:update(dt)
     if not FG.available() then
         return
+    end
+    if not FG.prepared then
+        FG.sinceStart = (FG.sinceStart or 0) + (dt or 0)
+        if FG.sinceStart >= FG.PREPARE_AFTER_MS then
+            FG.prepared = true
+            local ok, n = call(FG.prepareOwned)
+            trace("contour des champs du joueur préparé d'avance : %s champ(s) en file", tostring(ok and n or "?"))
+        end
     end
     FG.sinceLook = FG.sinceLook + (dt or 0)
     if FG.sinceLook >= FG.PREFETCH_MS then
         FG.sinceLook = 0
         call(FG.lookAhead)
     end
-    local p = FG.pending[1]
-    if p ~= nil then
-        local ok, done = call(p.job.step, p.job, FG.STEP_BUDGET)
-        if not ok or done then
-            table.remove(FG.pending, 1)
-            if ok then
-                store(p.job)
+    -- (28/11, 1.3.9.2) détecteurs du jeu en parallèle (une mise à jour chacun par image, presque rien) : tous les
+    -- champs prêts en une ou deux secondes ; un seul calcul lourd (départ, lecture du sol) à la fois
+    local heavy, started, i = false, 0, 1
+    while i <= #FG.pending do
+        local p = FG.pending[i]
+        local ph = p.job.phase
+        local run = false
+        if ph == "game" then
+            run = true
+        elseif not heavy and (ph ~= "seed" or started < FG.PARALLEL_STARTS) then
+            run, heavy = true, true
+            if ph == "seed" then
+                started = started + 1
             end
+        end
+        local remove = false
+        if run then
+            p.job.dt = dt
+            local ok, done = call(p.job.step, p.job, FG.STEP_BUDGET)
+            if not ok or done then
+                remove = true
+                if ok then
+                    store(p.job)
+                end
+            end
+        end
+        if remove then
+            table.remove(FG.pending, i)
+        else
+            i = i + 1
         end
     end
 end

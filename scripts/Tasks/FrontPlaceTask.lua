@@ -45,6 +45,8 @@ ADFrontPlaceTask.STOP_AT = 0.15        -- m : attelage avant à ça du point vis
 ADFrontPlaceTask.APPROACH_TIMEOUT = 60000 -- ms
 ADFrontPlaceTask.STOP_TIMEOUT = 8000   -- ms
 ADFrontPlaceTask.CURVE_STUCK_TIME = 10000 -- ms arrêté sur la courbe d'entrée (AutonomousNoseIn.lua) : recherche de chemin
+ADFrontPlaceTask.BLOCKED_TIME = 15000     -- ms (27/11) arrêté par un obstacle sur le chemin calculé : nouveau calcul d'ici
+ADFrontPlaceTask.BLOCKED_REPLANS = 2      -- nouveaux calculs au plus, puis « pas de chemin »
 ADFrontPlaceTask.ROOM_DISTANCE = 8     -- m tout droit quand il n'y a pas de chemin
 ADFrontPlaceTask.ROOM_MOVES = 2
 ADFrontPlaceTask.ROOM_SPEED = 5        -- km/h
@@ -258,8 +260,29 @@ function ADFrontPlaceTask:update(dt)
             self:setState(ADFrontPlaceTask.STATE_STOPPING)
         else
             dpm:update(dt)
-            -- la courbe ne regarde pas les obstacles : arrêté dessus trop longtemps (quelque chose sur le passage),
-            -- recherche de chemin d'où il est
+            -- (27/11, essai 21:06, masse vers « Ma$se 2 ») arrêté par un obstacle (coupe à maïs garée) sur le chemin
+            -- calculé : il attendait sans fin. Nouveau calcul d'ici, BLOCKED_REPLANS fois, puis « pas de chemin »
+            if not self.onCurve then
+                local am = self.vehicle.ad.approachModule
+                if math.abs(self.vehicle.lastSpeedReal or 0) < 0.0003 and am ~= nil and am.shouldStop ~= nil and am:shouldStop() then
+                    self.blockedTime = (self.blockedTime or 0) + dt
+                else
+                    self.blockedTime = 0
+                end
+                if self.blockedTime >= ADFrontPlaceTask.BLOCKED_TIME then
+                    self.blockedTime = 0
+                    self.blockedReplans = (self.blockedReplans or 0) + 1
+                    if self.blockedReplans > ADFrontPlaceTask.BLOCKED_REPLANS then
+                        ADAutonomousManager.log("%s : toujours arrêté par un obstacle vers « %s » : pas de chemin", name, tostring(self.placeName))
+                        self:finish("noPath")
+                        return
+                    end
+                    ADAutonomousManager.log("%s : arrêté %d s par un obstacle vers « %s » : nouveau calcul d'ici (%d/%d)", name,
+                        ADFrontPlaceTask.BLOCKED_TIME / 1000, tostring(self.placeName), self.blockedReplans, ADFrontPlaceTask.BLOCKED_REPLANS)
+                    self:setState(ADFrontPlaceTask.STATE_PLAN)
+                    return
+                end
+            end
             if self.onCurve then
                 if math.abs(self.vehicle.lastSpeedReal or 0) < 0.0003 then
                     self.curveStuck = (self.curveStuck or 0) + dt
@@ -443,6 +466,8 @@ ADFrontBackOffTask.SPEED = 4           -- km/h
 ADFrontBackOffTask.TIMEOUT = 15000     -- ms
 ADFrontBackOffTask.EXIT_STUCK_TIME = 10000 -- ms arrêté sur la courbe de sortie (passage occupé) : on s'arrête là
 ADFrontBackOffTask.EXIT_TIMEOUT = 90000    -- ms
+ADFrontBackOffTask.STUCK_BACK = 6          -- m (28/11) de recul quand la courbe de sortie est bloquée
+ADFrontBackOffTask.EXIT_REPLANS = 2        -- (28/11) courbe prévue plus possible après le recul : nouvelle sortie cherchée d'ici, au plus ça
 
 -- exit : true = après le recul, rejoindre une route en marche avant par une courbe calculée (recul allongé s'il le
 -- faut), voir Modes/AutonomousNoseIn.lua ; tool : l'outil attelé à l'avant (sa largeur), ou nil
@@ -515,9 +540,30 @@ function ADFrontBackOffTask:update(dt)
             self.stuck = 0
         end
         if self.stuck >= ADFrontBackOffTask.EXIT_STUCK_TIME or self.driveStuck or self.timer >= ADFrontBackOffTask.EXIT_TIMEOUT then
-            ADAutonomousManager.log("%s : arrêté sur la courbe de sortie (passage occupé), la suite d'ici", name)
             sdm:stopVehicle()
             sdm:update(dt)
+            -- (28/11, 1.3.7.6) ARION 570 à « Ma$se » : la courbe finissait nez contre un objet garé (Farma 400 + Obi
+            -- 1000) ; la route repartait tout droit dedans et il attendait sans fin. Un peu de recul, puis nouvelle
+            -- sortie cherchée d'ici (EXIT_REPLANS fois au plus)
+            self.exitReplans = (self.exitReplans or 0) + 1
+            if self.exitReplans <= ADFrontBackOffTask.EXIT_REPLANS and v.ad.collisionDetectionModule:checkReverseCollision() ~= true then
+                ADAutonomousManager.log("%s : arrêté sur la courbe de sortie (passage occupé) : recul de %d m puis nouvelle sortie (%d/%d)", name,
+                    ADFrontBackOffTask.STUCK_BACK, self.exitReplans, ADFrontBackOffTask.EXIT_REPLANS)
+                local x, _, z = getWorldTranslation(v.components[1].node)
+                self.driving = false
+                self.driveStuck = nil
+                self.stuckBack = true
+                self.exitPlan = nil
+                self.distance = ADFrontBackOffTask.STUCK_BACK
+                self.start = { x = x, z = z }
+                self.timer = 0
+                self.timeout = math.max(ADFrontBackOffTask.TIMEOUT, (self.distance / (ADFrontBackOffTask.SPEED / 3.6) + 10) * 1000)
+                local tx, ty, tz = AutoDrive.localToWorld(v, 0, 0, -100)
+                self.target = { x = tx, y = ty, z = tz }
+                sdm:releaseVehicle()
+                return
+            end
+            ADAutonomousManager.log("%s : arrêté sur la courbe de sortie (passage occupé), la suite d'ici", name)
             self:finish()
         end
         return
@@ -532,6 +578,24 @@ function ADFrontBackOffTask:update(dt)
         if math.abs(v.lastSpeedReal) < 0.0015 or self.timer >= self.timeout then
             local plan = self.exitPlan
             self.exitPlan = nil
+            if plan == nil and self.stuckBack then
+                -- recul après une courbe bloquée : nouvelle sortie d'ici
+                self.stuckBack = nil
+                local ok3, again = FarmPilotCall(ADNoseIn.exitPlan, v, 0, self.tool)
+                if ok3 and again ~= nil then
+                    ADAutonomousManager.log("%s : nouvelle sortie après le recul : recul de %.0f m de plus puis courbe (%.0f° puis %.0f°, %.1f m) vers le point %s", name,
+                        again.back, math.deg(again.curve.arc1), math.deg(again.curve.arc2), again.curve.length, tostring(again.wp.id))
+                    self.exitPlan = again
+                    self.distance = again.back
+                    self.start = { x = x, z = z }
+                    self.timer = 0
+                    self.timeout = math.max(ADFrontBackOffTask.TIMEOUT, (self.distance / (ADFrontBackOffTask.SPEED / 3.6) + 10) * 1000)
+                    local tx, ty, tz = AutoDrive.localToWorld(v, 0, 0, -100)
+                    self.target = { x = tx, y = ty, z = tz }
+                    return
+                end
+                ADAutonomousManager.log("%s : pas d'autre sortie après le recul, la suite d'ici", name)
+            end
             if plan ~= nil then
                 local ok, path, c = FarmPilotCall(ADNoseIn.exitPath, v, plan, self.tool)
                 if ok and path ~= nil and #path > 0 then
@@ -543,6 +607,26 @@ function ADFrontBackOffTask:update(dt)
                     self.timer = 0
                     self.stuck = 0
                     return
+                end
+                -- (28/11) 728 à « Ma$se 2 » : recul de 17,7 m sur 18, la courbe prévue ne passait plus d'où il s'était
+                -- vraiment arrêté ; il repartait de là, nez vers le fond de la cour, par une route impossible. Nouvelle
+                -- sortie cherchée d'ici (autre point de route, ou un peu plus de recul), avant d'abandonner la courbe
+                self.exitReplans = (self.exitReplans or 0) + 1
+                if ok and self.exitReplans <= ADFrontBackOffTask.EXIT_REPLANS then
+                    local ok2, again = FarmPilotCall(ADNoseIn.exitPlan, v, 0, self.tool)
+                    if ok2 and again ~= nil then
+                        ADAutonomousManager.log("%s : recul de %.1f m fait, la courbe prévue ne passe plus d'ici : nouvelle sortie, recul de %.0f m de plus puis courbe (%.0f° puis %.0f°, %.1f m) vers le point %s (%d/%d)",
+                            name, done, again.back, math.deg(again.curve.arc1), math.deg(again.curve.arc2), again.curve.length, tostring(again.wp.id),
+                            self.exitReplans, ADFrontBackOffTask.EXIT_REPLANS)
+                        self.exitPlan = again
+                        self.distance = again.back
+                        self.start = { x = x, z = z }
+                        self.timer = 0
+                        self.timeout = math.max(ADFrontBackOffTask.TIMEOUT, (self.distance / (ADFrontBackOffTask.SPEED / 3.6) + 10) * 1000)
+                        local tx, ty, tz = AutoDrive.localToWorld(v, 0, 0, -100)
+                        self.target = { x = tx, y = ty, z = tz }
+                        return
+                    end
                 end
                 ADAutonomousManager.log("%s : recul de %.1f m fait, plus de courbe vers la route d'ici (%s), la suite d'ici", name, done, ok and "trop serrée ou passage occupé" or tostring(path))
             end

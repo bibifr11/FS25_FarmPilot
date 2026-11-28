@@ -42,6 +42,7 @@ FPToolProfile.RADIUS_EXTRA = 0.5          -- m ajoutés après la marge (arrondi
 FPToolProfile.MAX_RADIUS = 60             -- m, au-delà : attelage jugé impossible, rayon plafonné et signalé
 FPToolProfile.TRAILER_MAX_ANGLE = math.rad(60)     -- angle d'attelage permis, outil traîné (timon)
 FPToolProfile.SEMIMOUNTED_MAX_ANGLE = math.rad(45) -- angle permis, outil semi-porté (3 points + roues)
+FPToolProfile.INTERNAL_PIVOT_MIN = math.rad(10)    -- (27/11) articulation dans l'outil : pivotant à partir de cet angle
 FPToolProfile.DEFAULT_LOWER_TIME = 1.0    -- s, quand rien n'est lu
 FPToolProfile.NARROW_RATIO = 0.6          -- (17/11) machine plus étroite que 60 % de sa largeur de travail : encombrement à part
 FPToolProfile.NARROW_DEFAULT = 3.0        -- m, encombrement d'un épandeur quand le jeu ne donne pas size.width
@@ -85,6 +86,7 @@ local function round(v, step)
 end
 
 -- position (x, z) d'un nœud dans le repère d'un autre (x + = gauche, z + = avant)
+local attachSwing -- (28/11) défini plus bas, avant pivotAngle
 local function localXZ(node, ref)
     if node == nil or ref == nil or localToLocal == nil then
         return nil, nil
@@ -483,6 +485,37 @@ local function axleZ(o)
     return sum / n
 end
 
+-- (28/11) fourrières d'abord : réglage du type de travail ; travail du sol (cultivateur, déchaumeur, herse...)
+-- aussi, sauf la charrue (labour : lignes d'abord)
+function FPToolProfile.headlandFirstFor(kind, isPlough)
+    if kind == "sol" then
+        return isPlough ~= true
+    end
+    local d = KIND_DEFAULTS[kind]
+    return d ~= nil and d.headlandFirst == true
+end
+
+-- (28/11) rotation Y permise à l'attelage de l'outil (rad, la plus grande des limites baissé / levé), ou nil
+attachSwing = function(o)
+    if o == nil or o.getAttacherVehicle == nil then
+        return nil
+    end
+    local ok, parent = call(o.getAttacherVehicle, o)
+    local spec = ok and parent ~= nil and parent.spec_attacherJoints or nil
+    if spec == nil or type(spec.attachedImplements) ~= "table" then
+        return nil
+    end
+    for _, impl in ipairs(spec.attachedImplements) do
+        if impl.object == o then
+            local lo = type(impl.lowerRotLimit) == "table" and tonumber(impl.lowerRotLimit[2]) or nil
+            local up = type(impl.upperRotLimit) == "table" and tonumber(impl.upperRotLimit[2]) or nil
+            local a = math.max(math.abs(lo or 0), math.abs(up or 0))
+            return a > 0 and a or nil
+        end
+    end
+    return nil
+end
+
 -- angle d'attelage permis si l'outil pivote derrière ce qui le tire (traîné ou semi-porté), sinon nil (porté)
 local function pivotAngle(o, joint)
     local name = joint ~= nil and jointTypeName(joint.jointType) or nil
@@ -495,7 +528,35 @@ local function pivotAngle(o, joint)
             return FPToolProfile.SEMIMOUNTED_MAX_ANGLE, "semiporte"
         end
     end
+    -- (28/11) accroché en 3 points mais libre de pivoter sur les bras (limite de rotation Y de l'attelage, outil
+    -- baissé) : semi-porté, pivot au point d'attelage
+    local swing = attachSwing(o)
+    if swing ~= nil and swing >= FPToolProfile.INTERNAL_PIVOT_MIN then
+        return math.min(swing, FPToolProfile.SEMIMOUNTED_MAX_ANGLE), "semiporte"
+    end
     return nil, nil
+end
+
+-- (27/11) outil accroché en 3 points dont le corps pivote sur son propre timon (articulation entre deux parties de
+-- l'outil, ex. planteuse semi-portée) : nœud de l'articulation et angle permis, sinon nil
+local function internalPivot(o)
+    local joints = o ~= nil and o.componentJoints or nil
+    if type(joints) ~= "table" then
+        return nil, nil
+    end
+    -- (28/11) n'importe quelle articulation de l'outil (Prios 440 : timon <-> attelage, parties 2 et 3) ; la plus libre
+    local best, bestAngle = nil, nil
+    for _, j in ipairs(joints) do
+        local rl = j.rotLimit
+        if type(rl) == "table" and type(rl[2]) == "number" and rl[2] >= FPToolProfile.INTERNAL_PIVOT_MIN and j.jointNode ~= nil
+            and (bestAngle == nil or rl[2] > bestAngle) then
+            best, bestAngle = j.jointNode, rl[2]
+        end
+    end
+    if best == nil then
+        return nil, nil
+    end
+    return best, math.min(bestAngle, FPToolProfile.SEMIMOUNTED_MAX_ANGLE)
 end
 
 -- (20/11) attelage droit : chaque outil pivotant (traîné, semi-porté) entre o et le tracteur est remis dans l'axe de
@@ -559,6 +620,16 @@ local function buildChains(vehicle, dirNode, notes)
                 if maxAngle ~= nil and hz ~= nil and hz > parentAxle and depth == 0 then
                     maxAngle = nil
                 end
+                -- (27/11) accroché en 3 points mais le corps pivote sur l'outil (articulation) : semi-porté, pivot à
+                -- l'articulation
+                if maxAngle == nil and az ~= nil and root ~= nil then
+                    local pnode, pAngle = internalPivot(o)
+                    local _, pz = localXZ(pnode, parentRef)
+                    local _, pzr = localXZ(pnode, root)
+                    if pnode ~= nil and pz ~= nil and pzr ~= nil and pz <= parentAxle then
+                        maxAngle, how, hz, jz = pAngle, "semiporte", pz, pzr
+                    end
+                end
                 if maxAngle ~= nil and az ~= nil and hz ~= nil and jz ~= nil then
                     local unit = { h = parentAxle - hz, L = jz - az, maxAngle = maxAngle, name = fullName(o), how = how, object = o }
                     if unit.L > 0.3 then
@@ -612,14 +683,29 @@ function FPToolProfile.readRadius(vehicle, objects, notes)
         detail = detail .. string.format(" ; %s -> %.1f", table.concat(parts, " / "), r)
         radius = math.max(radius, r)
     end
+    -- (28/11) rayon des coins arrondis des fourrières : un outil semi-porté arrivé en butée d'articulation suit le
+    -- tracteur (comme porté), il ne limite pas l'arrondi ; seuls les outils traînés (timon) comptent
+    local corner = r0
+    for _, chain in ipairs(chains) do
+        local towed = {}
+        for _, u in ipairs(chain) do
+            if u.how ~= "semiporte" then
+                towed[#towed + 1] = u
+            end
+        end
+        local r = #towed > 0 and FPToolProfile.chainRadius(r0, towed) or r0
+        corner = math.max(corner, r or FPToolProfile.MAX_RADIUS)
+    end
     for _, o in ipairs(objects) do
         local x = xmlRadius(o)
         if x > radius then
             radius = x
             detail = detail .. string.format(" ; fichier %s %.1f", fullName(o), x)
         end
+        corner = math.max(corner, x)
     end
-    return round(radius * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1), detail, chains
+    local cornerRadius = round(math.min(corner, radius) * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1)
+    return round(radius * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1), detail, chains, cornerRadius
 end
 
 -- attelage de l'outil principal : { kind = "porte" | "traine" | "semiporte", h, L }
@@ -823,7 +909,7 @@ function FPToolProfile.read(vehicle)
         notes[#notes + 1] = "plusieurs outils (" .. table.concat(list, ", ") .. ") : largeur max retenue"
     end
 
-    local turnRadius, radiusDetail, chains = FPToolProfile.readRadius(vehicle, objects, notes)
+    local turnRadius, radiusDetail, chains, cornerRadius = FPToolProfile.readRadius(vehicle, objects, notes)
     local hitch = FPToolProfile.hitchOf(vehicle, hitchObject, chains)
     local bodyWidth = FPToolProfile.bodyWidthOf(best.object, kind, best.width)
     if bodyWidth ~= nil then
@@ -855,9 +941,10 @@ function FPToolProfile.read(vehicle)
         width = round(best.width, FPToolProfile.WIDTH_STEP),
         offsetX = round(best.offsetX, FPToolProfile.WIDTH_STEP),
         turnRadius = turnRadius,
+        cornerRadius = cornerRadius, -- (28/11) arrondi des coins de fourrière (semi-porté en butée : suit le tracteur)
         canReverse = true,
         kind = kind,
-        headlandFirst = defaults.headlandFirst == true,
+        headlandFirst = FPToolProfile.headlandFirstFor(kind, isPlough),
         finishAtEntry = defaults.finishAtEntry == true,
         entrySquare = entrySquare == true,
         isPlough = isPlough == true,
@@ -940,7 +1027,7 @@ function FPToolProfile.readWithFront(vehicle, front, base)
         p.kind = kind
         p.isPlough = isPlough == true
         p.entrySquare = entrySquare == true
-        p.headlandFirst = defaults.headlandFirst == true
+        p.headlandFirst = FPToolProfile.headlandFirstFor(kind, isPlough)
         p.finishAtEntry = defaults.finishAtEntry == true
     end
     local ids, names = {}, {}
@@ -956,8 +1043,9 @@ function FPToolProfile.readWithFront(vehicle, front, base)
         p.toolId = table.concat(ids, "+")
     end
     p.label = table.concat(names, " + ")
-    local radius, _, chains = FPToolProfile.readRadius(vehicle, own, notes)
+    local radius, _, chains, cornerR = FPToolProfile.readRadius(vehicle, own, notes)
     p.turnRadius = math.max(radius, bp ~= nil and tonumber(bp.turnRadius) or 0)
+    p.cornerRadius = math.max(cornerR or radius, bp ~= nil and tonumber(bp.cornerRadius or bp.turnRadius) or 0)
     if bp ~= nil then
         p.hitch = bp.hitch -- l'outil arrière décide des manœuvres
     else

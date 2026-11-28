@@ -141,15 +141,16 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
             backMarker = p.backMarker, canReverse = p.canReverse ~= false }
         toolIds[i] = s.id
     end
-    local radius = 0
+    local radius, cornerRadius = 0, 0
     for _, s in ipairs(slots) do
         radius = math.max(radius, tonumber(s.profile.turnRadius) or 0)
+        cornerRadius = math.max(cornerRadius, tonumber(s.profile.cornerRadius or s.profile.turnRadius) or 0) -- (28/11)
     end
     local byKind = FPPlanPreview.HEADLANDS_BY_KIND or {}
     local s = {
         fieldId = tostring(fieldNum), toolIds = toolIds, toolLabel = first.label, kind = kind, angle = nil, angleAuto = true,
-        headlandCount = byKind[kind] or 2, headlandFirst = first.headlandFirst == true, finishAtEntry = first.finishAtEntry == true,
-        entrySquare = first.entrySquare == true, turnRadius = radius, cornerStyle = "auto", borderFree = "bande6", overlap = 0.1, -- (17/11) bordure limitée : plans rangés recalculés
+        headlandCount = FPPlanPreview.headlandsFor ~= nil and FPPlanPreview.headlandsFor(kind, first.width, radius) or byKind[kind] or 2, headlandFirst = first.headlandFirst == true, finishAtEntry = first.finishAtEntry == true,
+        entrySquare = first.entrySquare == true, turnRadius = radius, cornerRadius = cornerRadius < radius - 0.05 and cornerRadius or nil, cornerStyle = "auto", borderFree = (FPPlanBorder ~= nil and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(slots)) and "strict" or "bande6", overlap = 0.1, -- (17/11) bordure limitée ; (28/11) Strict : aucune bordure
         vehicles = vehicles, entry = entry
     }
     -- (27/11) hauteur de l'attelage (machine et outils) : arbres du bord sondés jusque-là (FieldPlanTreeShift.lua)
@@ -164,6 +165,9 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
         tostring(s.finishAtEntry), tostring(s.entrySquare), fmtNum(s.turnRadius), s.cornerStyle, fmtNum(s.overlap),
         "bordure=" .. tostring(s.borderFree)
     }
+    if s.cornerRadius ~= nil then
+        parts[#parts + 1] = "arrondi=" .. fmtNum(s.cornerRadius) -- (28/11) rayon des coins de fourrière
+    end
     for _, v in ipairs(vehicles) do
         local h = type(v.hitch) == "table" and (tostring(v.hitch.kind) .. ":" .. fmtNum(v.hitch.h) .. ":" .. fmtNum(v.hitch.L)) or "-"
         parts[#parts + 1] = fmtNum(v.width) .. "/" .. fmtNum(v.offsetX) .. "/" .. h .. "/" .. fmtNum(v.frontMarker) .. "/"
@@ -178,7 +182,7 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside)
     return {
         outside = outside, boundary = boundary, islands = {}, entry = settings.entry, headlandCount = settings.headlandCount,
         headlandFirst = settings.headlandFirst, finishAtEntry = settings.finishAtEntry, entrySquare = settings.entrySquare,
-        angle = settings.angle, turnRadius = settings.turnRadius, cornerStyle = settings.cornerStyle, overlap = settings.overlap,
+        angle = settings.angle, turnRadius = settings.turnRadius, cornerRadius = settings.cornerRadius, cornerStyle = settings.cornerStyle, overlap = settings.overlap,
         outerOverlap = settings.outerOverlap, -- (19/11) débord du 1er tour (réglage de la fenêtre du plan ; nil : 0,2)
         obstacleAt = FPPlanBorder ~= nil and FPPlanBorder.obstacleAt or nil, -- (19/11) 1er tour écarté des arbres (FieldPlanTreeShift.lua)
         obstacleHigh = settings.fpHeight, -- (27/11) hauteur de l'attelage (nil : FPPlanTreeShift.HIGH)
@@ -348,10 +352,17 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         -- (étape 8) morceau repris entre-temps par un autre tracteur, ou fini : pas imposé, part cherchée de nouveau
         local holder = ADFieldWorkMode.ownerOf ~= nil and ADFieldWorkMode.ownerOf(w, opts.vid) or nil
         local taken = (holder ~= nil and holder ~= uid) or (w ~= nil and w.done ~= nil and w.done[opts.vid] == true)
+        -- (28/11) réglage Strict, plan rangé fait avec la bordure de 6 m : pas repris tel quel, recalculé dans le champ seul
+        local strictOld = plan ~= nil and settings ~= nil and settings.borderFree ~= "strict" and FPPlanBorder ~= nil
+            and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(vehicle)
         if taken then
             trace("%s : part %s du plan « %s » reprise par un autre tracteur ou finie : la part est recherchée de nouveau",
                 nameOf(vehicle), tostring(opts.vid), tostring(opts.key))
             opts.index = nil
+        elseif strictOld then
+            trace("%s : réglage Strict, plan « %s » fait avec la bordure hors champ : recalculé dans le champ seul", nameOf(vehicle), tostring(opts.key))
+            opts.index = nil
+            taken = true
         elseif plan ~= nil and plan.perVehicle ~= nil and plan.perVehicle[part] ~= nil and ADFieldWorkMode.jobs[opts.key] == nil then
             ctx.key, ctx.vid, ctx.ready = opts.key, opts.vid, true
             ctx.teamSize = #(settings ~= nil and settings.vehicles or { 1 })
@@ -379,6 +390,12 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         end
     end
     -- 3) part déjà attribuée dans un plan rangé
+    if assigned ~= nil and FPPlanBorder ~= nil and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(vehicle) then
+        local _, st = FPPlanStore.get(assigned.key)
+        if st ~= nil and st.borderFree ~= "strict" then
+            assigned = nil -- (28/11) réglage Strict, plan rangé fait avec la bordure hors champ : recalculé plus bas
+        end
+    end
     if assigned ~= nil then
         ctx.key, ctx.vid, ctx.ready, ctx.slot, ctx.teamSize = assigned.key, assigned.vid, true, assigned.slot, assigned.teamSize
         return true
@@ -429,6 +446,11 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
     local reuse = plan ~= nil and stored ~= nil and type(stored.vehicles) == "table" and #stored.vehicles == #slots
         and not (FPPlanShown ~= nil and FPPlanShown.staleBorder(key, stored)) -- (17/11) plan fait avec l'ancienne bordure : recalculé
         and not (FPPlanStale ~= nil and not FPPlanStale.reusable(key, plan, stored, ctx.fieldId, boundary)) -- (18/11) autre contour : recalculé
+    -- (28/11) réglage Strict et plan rangé fait avec la bordure de 6 m (demi-tours hors champ possibles) : recalculé
+    if reuse and stored.borderFree ~= "strict" and FPPlanBorder ~= nil and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(slots) then
+        trace("%s : champ %s : réglage Strict, plan « %s » fait avec la bordure hors champ : recalculé dans le champ seul", nameOf(vehicle), ctx.fieldId, key)
+        reuse = false
+    end
     for i, s in ipairs(slots) do
         local v = reuse and stored.vehicles[i] or nil
         if v == nil or v.id ~= s.id or not same(v.width, s.profile.width) or not same(v.offsetX, s.profile.offsetX or 0)
@@ -443,10 +465,11 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
     local entry, entryName = FPPlanPreview.findEntry(vehicle, ctx.fieldNum, boundary)
     local settings, input
     if FPPlanShown ~= nil then
-        settings, input = FPPlanShown.newInput(ctx.fieldNum, slots, entry, boundary, field, stored) -- (17/11) réglages de la fenêtre gardés
+        local kept = FPPlanStale ~= nil and FPPlanStale.storedFor ~= nil and FPPlanStale.storedFor(key, stored) or stored -- (28/11) plan périmé jeté : ses réglages
+        settings, input = FPPlanShown.newInput(ctx.fieldNum, slots, entry, boundary, field, kept) -- (17/11) réglages de la fenêtre gardés
     else
         settings = ADFieldWorkMode.makeSettings(ctx.fieldNum, slots, entry)
-        input = ADFieldWorkMode.makeInput(boundary, settings, FPPlanPreview.makeOutside(field))
+        input = ADFieldWorkMode.makeInput(boundary, settings, FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict"))
     end
     if reuse and FPPlanStale ~= nil and not FPPlanStale.sameInput(key, plan, stored, input) then
         reuse = false -- (18/11) plan pas commencé, entrée du calcul changée (arrivée, sens des tours) : refait, voir FieldPlanStale.lua

@@ -95,6 +95,7 @@ function RefuelTask:finished()
     self.vehicle.ad.onRouteToRefuel = #AutoDrive.getRequiredRefuels(self.vehicle, self.vehicle.ad.onRouteToRefuel) > 0
     self.refuelTrigger = nil
     self.wasRefuelling = false
+    self:noteStopPoint() -- FarmPilot (27/11)
     self.vehicle:stopAutoDrive()
     self.vehicle.ad.stateModule:getCurrentMode():start()
     self.vehicle.ad.taskModule:setCurrentTaskFinished(ADTaskModule.DONT_PROPAGATE)
@@ -207,5 +208,23 @@ function RefuelTask:getI18nInfo()
         return self:getPlanningI18n()
     else
         return "$l10n_AD_task_drive_to_refuel_point;"
+    end
+end
+
+-- FarmPilot (27/11) : plein fini avant le bout de la route (arrêté dans la zone de la pompe) : le point de la route
+-- où il en était sert de départ à la route suivante (même ligne), voir GraphManagerStart.lua (noteArrival)
+function RefuelTask:noteStopPoint()
+    local v = self.vehicle
+    local dpm = v.ad.drivePathModule
+    if ADGraphManager.noteArrival ~= nil and dpm ~= nil and not dpm:isTargetReached() then
+        local id = dpm:getCurrentWayPointId()
+        if id == nil or id < 1 then
+            id = dpm.getLastWayPointId ~= nil and dpm:getLastWayPointId() or nil
+        end
+        if id ~= nil and id > 0 then
+            FarmPilotCall(ADGraphManager.noteArrival, v, id)
+            print(string.format("[FarmPilot Routes] %s : plein fait, la route suivante repart du point %s de la route de la pompe",
+                tostring(v.ad.stateModule:getName()), tostring(id)))
+        end
     end
 end

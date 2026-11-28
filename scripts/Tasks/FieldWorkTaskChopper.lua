@@ -44,7 +44,7 @@ local FC = FieldWorkTaskChopper
 -- ------------------------------------------------------------------------------------------------------------
 FC.CHECK = 200             -- ms entre deux lectures de la benne et du réservoir
 FC.SLOW_AFTER = 1500       -- ms sans benne en coupant avant de ralentir
-FC.STOP_AFTER = 4000       -- ms sans benne en coupant avant l'arrêt au point
+FC.STOP_AFTER = 0          -- ms sans benne en coupant avant l'arrêt au point (21/11 : sans benne sous la goulotte elle s'arrête, point)
 FC.SLOW_KMH = 3            -- km/h en attendant la benne
 FC.BUFFER_FULL = 0.95      -- part du petit réservoir de l'ensileuse : plein = arrêt tout de suite
 FC.RESUME_STEADY = 1000    -- ms de benne en place avant de repartir
@@ -58,7 +58,8 @@ FC.HOLD_MAX = 1000         -- ms d'arrêt au plus par demande d'une benne
 FC.RELOWER_TIMEOUT = 8000  -- ms au plus pour rebaisser le bec à la reprise
 FC.WAIT_LOG_GAP = 60000    -- ms entre deux lignes « attend une benne »
 FC.RELAY_NEAR = 40         -- m : (18/11) relève, benne promue à moins de ça : l'ensileuse continue
-FC.RELAY_GRACE = 20000     -- ms : (18/11) relève, l'ensileuse continue sans benne sous la goulotte au plus ce temps
+FC.RELAY_GRACE = 0         -- ms : (18/11) relève, l'ensileuse continue sans benne sous la goulotte au plus ce temps (21/11 : plus de relève sans arrêt)
+FC.START_WITH_ROUTE = false -- (21/11) benne seulement en route : pas de départ, l'ensileuse attend la benne sous la goulotte
 
 local function log(fmt, ...)
     if FieldWorkTask ~= nil and FieldWorkTask.log ~= nil then
@@ -158,6 +159,9 @@ function FC.startRelay(task, now, who)
     local c = task ~= nil and task.chopper or nil
     if c == nil then
         return
+    end
+    if FC.RELAY_GRACE <= 0 then
+        return -- (21/11) pas de relève sans arrêt : la règle ordinaire s'applique (arrêt sans benne sous la goulotte)
     end
     c.relayUntil = (now or 0) + FC.RELAY_GRACE
     c.relayStart = now or 0
@@ -304,7 +308,7 @@ function FC.startGate(task, c, now, dt)
     -- (21/11, « c'est une ensileuse, tu dois couper depuis l'entrée ») benne attribuée, en route ou qui la suit : la
     -- coupe démarre tout de suite (relève : pas d'arrêt tant que la benne arrive), comme sous Courseplay
     local assignedRoute = false
-    if not c.ready and io.unloaderDistance ~= nil then
+    if FC.START_WITH_ROUTE and not c.ready and io.unloaderDistance ~= nil then
         local d = io:unloaderDistance()
         if d ~= nil then
             c.ready, c.why = true, string.format("benne attribuée en route à %.0f m", d)

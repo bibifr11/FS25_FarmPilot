@@ -322,7 +322,7 @@ function FPPlanWindow.defaultChoices(ctx, toolIndex)
     local _, s = FPPlanWindow.baseSettings(ctx, toolIndex)
     local reverse = true
     return {
-        tool = toolIndex, headlandFirst = s.headlandFirst == true, headlandCount = math.floor(tonumber(s.headlandCount) or 2),
+        tool = toolIndex, orderV = 2, headlandFirst = s.headlandFirst == true, headlandCount = math.floor(tonumber(s.headlandCount) or 2),
         angle = s.angle, start = ctx.entry ~= nil and "entry" or "corner", reverse = reverse,
         corners = s.cornerStyle or "auto", overlap = tonumber(s.overlap) or 0.1, direction = "auto",
         outer = FPPlanWindow.OUTER_DEFAULT, -- (19/11) débord du 1er tour
@@ -387,7 +387,11 @@ end
 
 -- réglages de la fenêtre posés sur les réglages du mode Autonome (même table modifiée et renvoyée)
 function FPPlanWindow.applyChoices(settings, c)
+    local headDefault = settings.headlandFirst == true
     settings.headlandFirst = c.headlandFirst == true
+    if c.orderV ~= 2 and headDefault then
+        settings.headlandFirst = true -- (28/11) réglage rangé avant la règle : défaut de l'outil (fourrières d'abord)
+    end
     settings.headlandCount = math.max(0, math.floor(tonumber(c.headlandCount) or 0))
     settings.angle = c.angle
     settings.angleAuto = c.angle == nil
@@ -401,7 +405,7 @@ function FPPlanWindow.applyChoices(settings, c)
     for _, v in ipairs(settings.vehicles or {}) do
         v.canReverse = c.reverse ~= false
     end
-    settings.fpWindow = { tool = c.tool, headlandFirst = settings.headlandFirst, headlandCount = settings.headlandCount, angle = c.angle,
+    settings.fpWindow = { tool = c.tool, orderV = 2, headlandFirst = settings.headlandFirst, headlandCount = settings.headlandCount, angle = c.angle,
         start = c.start, point = FPPlanWindow.clickedPoint(c), reverse = c.reverse ~= false, corners = settings.cornerStyle,
         overlap = settings.overlap, direction = settings.direction, outer = settings.outerOverlap }
     settings.signature = tostring(settings.signature or "") .. ";fenetre=" .. FPPlanWindow.choicesText(c)
@@ -412,7 +416,7 @@ end
 function FPPlanWindow.request(ctx, c)
     local key, settings, slots = FPPlanWindow.baseSettings(ctx, c.tool)
     FPPlanWindow.applyChoices(settings, c)
-    local outside = FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field) or nil
+    local outside = FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field, nil, settings.borderFree == "strict") or nil
     local input = ADFieldWorkMode.makeInput(ctx.boundary, settings, outside)
     input.finish = FPPlanWindow.finishPoint(c)
     input.start = FPPlanWindow.startPoint(c)
@@ -551,7 +555,11 @@ function FPPlanWindow.open(vehicle, opts)
     if type(stored) == "table" and type(stored.fpWindow) == "table" then
         local w = stored.fpWindow
         local c = state.choices
-        c.headlandFirst = w.headlandFirst == true
+        -- (28/11) ordre rangé avant la règle « travail du sol : fourrières d'abord » (orderV absent) : le défaut de
+        -- l'outil l'emporte s'il est « fourrières d'abord »
+        if w.orderV == 2 or not c.headlandFirst then
+            c.headlandFirst = w.headlandFirst == true
+        end
         c.headlandCount = tonumber(w.headlandCount) or c.headlandCount
         c.angle = tonumber(w.angle)
         c.reverse = true
@@ -566,7 +574,7 @@ function FPPlanWindow.open(vehicle, opts)
     trace("fenêtre du plan : champ %s (%.1f ha), %d outil(s), entrée %s", ctx.fieldId, (ctx.area or 0) / 10000, #ctx.tools,
         ctx.entry ~= nil and string.format("%s (%.0f, %.0f)", tostring(ctx.entryName), ctx.entry.x, ctx.entry.z) or "inconnue")
     if opts.noCalc ~= true then
-        FPPlanWindow.recalc(state)
+        FPPlanWindow.recalc(state, false, true)
     end
     return state
 end
@@ -669,7 +677,9 @@ end
 
 -- calcul du plan pour les choix en cours : plan rangé repris (même signature), sinon calcul étalé ou demande au serveur
 -- force (19/11, bouton Recalculer) : plan rangé ignoré, calcul complet avec le générateur actuel
-function FPPlanWindow.recalc(state, force)
+-- opening (28/11) : ouverture de la fenêtre, rien n'a été demandé : un plan rangé pour ce champ et ces outils est
+-- montré tel quel, même fait par le travail (sans les réglages de la fenêtre dans sa signature) ; aucun calcul
+function FPPlanWindow.recalc(state, force, opening)
     if state.ctx == nil then
         return
     end
@@ -692,7 +702,9 @@ function FPPlanWindow.recalc(state, force)
     end
     state.key, state.settings, state.input = key, settings, input
     local plan, stored = FPPlanStore.get(key)
-    if not force and plan ~= nil and type(stored) == "table" and stored.signature == settings.signature then
+    local same = plan ~= nil and type(stored) == "table" and stored.signature == settings.signature
+    local asIs = not same and opening == true and plan ~= nil and type(stored) == "table"
+    if not force and (same or asIs) then
         state.plan = plan
         state.stored = true
         state.phase = "ready"
@@ -701,6 +713,11 @@ function FPPlanWindow.recalc(state, force)
             -- (départ ou reprise du travail, FieldPlanStale.lua) ou au clic sur « Recalculer le plan »
             state.message = "gui_fpPlan_outdated"
             trace("fenêtre du plan : plan rangé « %s » d'une ancienne version du générateur : sera refait à l'usage", key)
+            return
+        end
+        if asIs then
+            trace("fenêtre du plan : plan rangé « %s » montré tel quel à l'ouverture (%s), calcul seulement sur demande", key,
+                type(stored.fpWindow) == "table" and "autres réglages" or "fait par le travail")
             return
         end
         trace("fenêtre du plan : plan enregistré « %s » repris", key)

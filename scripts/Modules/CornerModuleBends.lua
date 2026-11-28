@@ -316,7 +316,7 @@ function ADCornerModule:bestPath(starts, wayPoints, exits, drawnAfter, drawn, be
                 cropAt = swing.cropAt(points)
             end
             if cropAt ~= nil then
-                lastReason = string.format("crop at %.0f,%.0f", cropAt.x, cropAt.z)
+                lastReason = string.format("crop or other field at %.0f,%.0f", cropAt.x, cropAt.z)
             elseif deviation <= maxDeviation then
                 tested = tested + 1
                 testedByRank[c.rank] = (testedByRank[c.rank] or 0) + 1
@@ -434,7 +434,24 @@ function ADCornerModule:handleBend(wayPoints, out, first, last, angle, drawnRadi
         tostring(wayPoints[first].id), tostring(wayPoints[last].id), math.deg(math.abs(angle)), drawnRadius, wayPoints[first].x, wayPoints[first].z)
     local exits = self:exitIndices(wayPoints, last)
     if #exits == 0 then
-        local swung, nextIndex = self:swingBend(wayPoints, out, first, last, angle, minOut, where, "no room after it")
+        -- (28/11, champ 13) entrée au bout de la route : on prend large seulement si l'attelage ne passe pas le
+        -- virage dessiné jusqu'au bout de la route (sinon il partait 28 m avant, sur l'herbe et le champ voisin)
+        local endPoint = wayPoints[#wayPoints]
+        local endRef = {onField = self:isOnField(prev.x, prev.z) or self:isOnField(endPoint.x, endPoint.z),
+                        onRoad = self:isOnRoadMesh(prev.x, prev.z) and self:isOnRoadMesh(endPoint.x, endPoint.z)}
+        local beforeEnd = out[#out - 1]
+        local e0 = beforeEnd ~= nil and ADCornerModule.segHeading(beforeEnd, prev) or ADCornerModule.segHeading(prev, wayPoints[first])
+        local asDrawn = {prev}
+        for k = first, #wayPoints do
+            asDrawn[#asDrawn + 1] = wayPoints[k]
+        end
+        endRef.tractorFollowsLine = ADCornerModule.FOLLOW_LINE and drawnRadius >= (self.steerRadius or self.radius)
+        local endClear, endReason = self:simulate(asDrawn, self:straightPose(prev.x, prev.z, e0), endRef)
+        if endClear then
+            self:log("%s: kept as it is (end of the route, the train passes as drawn)", where)
+            return false, first
+        end
+        local swung, nextIndex = self:swingBend(wayPoints, out, first, last, angle, minOut, where, "no room after it, " .. tostring(endReason))
         if swung then
             return "path", nextIndex
         end
@@ -558,11 +575,19 @@ end
 -- (15/11) Prendre large : déborder à l'extérieur du virage, entrer droit, attelage entier dans le champ
 -- ------------------------------------------------------------------------------------------------------------
 -- growing crop at a point outside the field of the destination (that field is worked by the vehicle anyway)
-local function cropOutside(point, ownArea)
-    if ADFieldPark == nil or ADFieldPark.hasGrowingCrop == nil or not ADFieldPark.hasGrowingCrop(point.x, point.z) then
+-- (28/11, champ 13) ni un autre champ que celui de la destination, même sans culture : jamais le champ voisin
+local function inOwnArea(point, ownArea)
+    return ownArea ~= nil and PathFinderModule ~= nil and PathFinderModule.isInFieldArea ~= nil and PathFinderModule.isInFieldArea(ownArea, point.x, point.z)
+end
+
+local function cropOutside(point, ownArea, module)
+    if inOwnArea(point, ownArea) then
         return false
     end
-    if ownArea ~= nil and PathFinderModule ~= nil and PathFinderModule.isInFieldArea ~= nil and PathFinderModule.isInFieldArea(ownArea, point.x, point.z) then
+    if ownArea ~= nil and module ~= nil and module:isOnField(point.x, point.z) then
+        return true
+    end
+    if ADFieldPark == nil or ADFieldPark.hasGrowingCrop == nil or not ADFieldPark.hasGrowingCrop(point.x, point.z) then
         return false
     end
     return true
@@ -681,7 +706,7 @@ function ADCornerModule:swingBend(wayPoints, out, first, last, angle, minOut, wh
     end
     local swing = {preferOutward = true, cropAt = function(points)
         for _, q in ipairs(points) do
-            if cropOutside(q, ownArea) then
+            if cropOutside(q, ownArea, self) then
                 return q
             end
         end
@@ -802,7 +827,7 @@ function ADCornerModule:swingOut(wayPoints, out, first, last, angle, minOut, whe
     end
     local swing = {preferOutward = false, cropAt = function(points)
         for _, q in ipairs(points) do
-            if cropOutside(q, ownArea) then
+            if cropOutside(q, ownArea, self) then
                 return q
             end
         end

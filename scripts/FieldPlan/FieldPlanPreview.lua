@@ -40,6 +40,20 @@ FPPlanPreview.MAX_VEHICLES = 5
 FPPlanPreview.HEADLANDS_BY_KIND = {sol = 2, semis = 2, recolte = 2, traitement = 2, fumier = 2, rouleau = 2, broyeur = 2, herbe = 2} -- 2 tours par défaut pour tous les outils (réglable dans la fenêtre)
 
 FPPlanPreview.OUTSIDE_CELL = 2        -- m : cache de la bordure praticable par case
+FPPlanPreview.TURN_BORDER = 6         -- (28/11) m de bordure permise comptés pour le demi-tour (« bande6 »)
+FPPlanPreview.HEADLANDS_MAX = 6       -- (28/11) plafond du nombre de tours ajouté pour la place du demi-tour
+
+-- (28/11) tours de fourrière par défaut : au moins assez pour tourner (bande + bordure >= rayon), hors récolte ;
+-- outil étroit à grand rayon (semoir à pommes de terre 3 m, 22 m) : 2 tours = 6 m, aucun demi-tour ne passait
+function FPPlanPreview.headlandsFor(kind, width, radius)
+    local n = FPPlanPreview.HEADLANDS_BY_KIND[kind] or 2
+    width, radius = tonumber(width) or 0, tonumber(radius) or 0
+    if kind ~= "recolte" and width > 0.5 and radius > 0 then
+        local need = math.ceil((radius - FPPlanPreview.TURN_BORDER) / width - 0.05)
+        n = math.max(n, math.min(FPPlanPreview.HEADLANDS_MAX, need))
+    end
+    return n
+end
 -- une couleur par véhicule quand ils sont plusieurs (lignes du parcours, FPRouteDraw)
 FPPlanPreview.VEHICLE_COLORS = {
     {0.1, 0.4, 1}, {0.1, 0.9, 0.2}, {0.9, 0.1, 0.9}, {0.1, 0.9, 0.9}, {1, 0.9, 0.1}
@@ -210,7 +224,7 @@ end
 -- Entrée du générateur et réglages
 -- ------------------------------------------------------------------------------------------------------------
 -- réglages (sauvés avec le plan) et leur signature (même signature = plan mémorisé réutilisable)
-local function makeSettings(fieldNum, profile, entry, opts)
+local function makeSettings(fieldNum, profile, entry, opts, vehicle)
     local vehicles, toolIds = {}, {}
     local widths = type(opts.widths) == "table" and opts.widths or {} -- (étape 8) fpPlan largeurs : une largeur par véhicule
     local n = math.max(1, math.min(FPPlanPreview.MAX_VEHICLES, math.max(opts.vehicles or 1, #widths)))
@@ -239,7 +253,7 @@ local function makeSettings(fieldNum, profile, entry, opts)
         standingCrop = profile.standingCrop, -- (17/11) false : rouleau, broyeur, faneuse, andaineur
         turnRadius = profile.turnRadius,
         cornerStyle = opts.corners or "auto",
-        borderFree = "bande6", -- (17/11) bordure limitée (FieldPlanBorder.lua) : les plans rangés avec l'ancienne bordure sont recalculés
+        borderFree = (FPPlanBorder ~= nil and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(vehicle)) and "strict" or "bande6", -- (17/11) bordure limitée (FieldPlanBorder.lua) ; (28/11) Strict : aucune
         overlap = opts.overlap or 0.1,
         vehicles = vehicles,
         entry = entry
@@ -338,7 +352,7 @@ function FPPlanPreview.start(force)
         return "fpPlan : " .. tostring(fieldNum)
     end
     local entry, entryName = FPPlanPreview.findEntry(vehicle, fieldNum, boundary)
-    local settings = makeSettings(fieldNum, profile, entry, FPPlanPreview.options)
+    local settings = makeSettings(fieldNum, profile, entry, FPPlanPreview.options, vehicle)
     local key = FPPlanStore.key(settings.fieldId, settings.toolIds)
     local state = {key = key, settings = settings, boundary = boundary, phase = "gen", frames = 0, vehicle = vehicle}
     FPPlanPreview.state = state
@@ -353,7 +367,7 @@ function FPPlanPreview.start(force)
         return string.format("fpPlan : champ %s, plan mémorisé repris, %s", settings.fieldId, FPPlanPreview.maneuverText(storedPlan))
     end
 
-    local okJ, job = call(FPPlan.newJob, makeInput(boundary, settings, FPPlanPreview.makeOutside(field)))
+    local okJ, job = call(FPPlan.newJob, makeInput(boundary, settings, FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict")))
     if not okJ or job == nil then
         FPPlanPreview.state = nil
         return "fpPlan : calcul impossible (" .. tostring(job) .. ")"

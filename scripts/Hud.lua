@@ -375,6 +375,14 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 		nextFrontList.fpNext = true
 		nextFrontList.order = 5
 		table.insert(self.hudElements, nextFrontList)
+		-- (1.3.8.3) roue dentée des lignes « Outil avant » et « Outil avant suivant » : outil avant à remplir
+		local frontGear = ADHudButton:new(self.posX + self.gapWidth, self.rowFpFront, self.iconWidth, self.iconHeight, "input_fpSeederSettings", nil, nil, nil, nil, nil, nil, nil, "gui_ad_seeder_tooltip", 1, false)
+		frontGear.fpFront = true
+		table.insert(self.hudElements, frontGear)
+		local nextFrontGear = ADHudButton:new(self.posX + self.gapWidth, self.rowFpNextFront, self.iconWidth, self.iconHeight, "input_fpSeederSettings", nil, nil, nil, nil, nil, nil, nil, "gui_ad_seeder_tooltipNext", 1, false)
+		nextFrontGear.fpFront = true
+		nextFrontGear.fpNext = true
+		table.insert(self.hudElements, nextFrontGear)
 		-- roue dentée du semoir pour le champ suivant
 		local nextGear = ADHudButton:new(self.posX + self.gapWidth, rowNextTool, self.iconWidth, self.iconHeight, "input_fpSeederSettings", nil, nil, nil, nil, nil, nil, nil, "gui_ad_seeder_tooltipNext", 1, false)
 		nextGear.fpNext = true

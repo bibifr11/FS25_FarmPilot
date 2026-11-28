@@ -133,3 +133,104 @@ function ADDrivePathModule:handlePushing(x, z)
     end
     print(string.format("[AD-Pousse] %s: %s : rien de possible ici, la securite coince (8 s) prend la suite", tostring(name), info))
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Arrêté sur sa route sans raison écrite (28/11)
+-- ------------------------------------------------------------------------------------------------------------
+-- 28/11 (1.3.6.8, ferme, Ma$se 2) : le 728 repart de la zone des masses en marche arrière sur sa route et s'arrête
+-- au bout de 6 m : 10 min à 0 km/h, limite 29 km/h, aucune ligne au journal. En marche arrière, AutoDrive ne passe
+-- que par handleReverseDriving : ni la sécurité « coincé » (8 s) ni « pousse sans avancer » ne comptent. Le 942 fait
+-- la file derrière lui jusqu'à ce que le joueur arrête le 728.
+-- Règle :
+-- - arrêté (moins de STILL_MOVE m) depuis STILL_TRACE_MS sur sa route, en avant comme en arrière : une ligne
+--   [AD-Arret] dit ce qui le retient (modules de conduite, capteurs, attente de zone, limite, moteur), puis toutes
+--   les STILL_TRACE_MS ;
+-- - en marche arrière, arrêté depuis REVERSE_STUCK_MS sans module ni attente qui l'explique : la sécurité « coincé »
+--   prend la main (le mode se rattrape, sinon recul et contournement, sinon remise à zéro d'AutoDrive qui recalcule
+--   la route depuis là où il est).
+ADDrivePathModule.STILL_MOVE = 0.5          -- m
+ADDrivePathModule.STILL_TRACE_MS = 10000    -- ms
+ADDrivePathModule.REVERSE_STUCK_MS = 20000  -- ms
+
+-- ce qui peut retenir le véhicule (texte du journal), et si c'est une attente voulue
+function ADDrivePathModule:getStillReasons()
+    local ad = self.vehicle.ad
+    local reasons, wanted = {}, false
+    local function add(text, isWanted)
+        reasons[#reasons + 1] = text
+        if isWanted then
+            wanted = true
+        end
+    end
+    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule:isControlling() then
+        add("croisement", true)
+    end
+    if ad.intersection ~= nil then
+        add("intersection" .. (ad.intersection.retreat ~= nil and " (recul)" or ""), true)
+    end
+    if ad.avoidModule ~= nil and ad.avoidModule:isControlling() then
+        add("ecart", true)
+    end
+    if ad.cornerModule ~= nil and ad.cornerModule:isControlling() then
+        add("virage serre", true)
+    end
+    if ad.obstacleDetourModule ~= nil and ad.obstacleDetourModule:isControlling() then
+        add("contournement", true)
+    end
+    if ad.approachModule ~= nil and ad.approachModule.hit ~= nil then
+        local hit = ad.approachModule.hit
+        add(string.format("devant : %s a %.1f m", tostring(hit.name or "?"), ad.approachModule:getEstimatedDistance() or -1), true)
+    end
+    if ad.fpYardWait ~= nil then
+        add("attend la zone des outils", true)
+    end
+    if ad.trailerModule ~= nil and ad.trailerModule.isActiveAtTrigger ~= nil and ad.trailerModule:isActiveAtTrigger() then
+        add("au point de chargement", true)
+    end
+    if ad.specialDrivingModule ~= nil and ad.specialDrivingModule:isStoppingVehicle() then
+        add("arret demande", true)
+    end
+    if (self.speedLimit or 0) < ADDrivePathModule.PUSH_MIN_LIMIT then
+        add(string.format("limite %.0f km/h", self.speedLimit or 0), true)
+    end
+    if self.vehicle.getIsMotorStarted ~= nil and not self.vehicle:getIsMotorStarted() then
+        add("moteur coupe", true)
+    end
+    if #reasons == 0 then
+        add("rien d'ecrit", false)
+    end
+    return table.concat(reasons, ", "), wanted
+end
+
+-- (ADDrivePathModule:update) à chaque image tant qu'il a une route
+function ADDrivePathModule:watchStill(dt)
+    if not self.vehicle.isServer or self.vehicle.components == nil then
+        return
+    end
+    local x, _, z = getWorldTranslation(self.vehicle.components[1].node)
+    if self.stillX == nil or MathUtil.vector2Length(x - self.stillX, z - self.stillZ) > ADDrivePathModule.STILL_MOVE then
+        self.stillX, self.stillZ = x, z
+        self.stillTime = 0
+        self.stillNextTrace = ADDrivePathModule.STILL_TRACE_MS
+        return
+    end
+    self.stillTime = (self.stillTime or 0) + dt
+    if self.stillTime < (self.stillNextTrace or ADDrivePathModule.STILL_TRACE_MS) then
+        return
+    end
+    self.stillNextTrace = self.stillTime + ADDrivePathModule.STILL_TRACE_MS
+    local reasons, wanted = self:getStillReasons()
+    local ad = self.vehicle.ad
+    local name = ad.stateModule ~= nil and ad.stateModule:getName() or tostring(self.vehicle.id)
+    local wp = self:getCurrentWayPoint()
+    local distance = wp ~= nil and MathUtil.vector2Length(x - wp.x, z - wp.z) or -1
+    print(string.format("[AD-Arret] %s: arrete depuis %.0f s sur sa route (%s, point %d/%d a %.1f m, limite %.0f km/h) : %s",
+        tostring(name), self.stillTime / 1000, self.isReversing and "marche arriere" or "marche avant", self.currentWayPoint or 0,
+        self.wayPoints ~= nil and #self.wayPoints or 0, distance, self.speedLimit or 0, reasons))
+    if self.isReversing and not wanted and self.stillTime >= ADDrivePathModule.REVERSE_STUCK_MS then
+        print(string.format("[AD-Arret] %s: arrete en marche arriere depuis %.0f s sans raison : la securite coince prend la main",
+            tostring(name), self.stillTime / 1000))
+        self.stillX = nil
+        self:handleBeingStuck()
+    end
+end

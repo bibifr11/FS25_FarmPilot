@@ -41,6 +41,11 @@ T.DIRECT_FACTOR = 3           -- chemin direct gardé s'il fait moins de DIRECT_
 T.DIRECT_EXTRA = 40
 T.DIRECT_STEP = 1             -- m entre deux points du chemin direct
 T.ZONE_CLEAR = 2              -- m de plus autour des obstacles connus
+-- (28/11, champ 56, planteuse traînée : début de la ligne d'approche posé au ras de la bordure, le tracteur a fini
+-- son demi-tour dans le chemin d'herbe, arrêt « Obstacle au demi-tour » en boucle) outil traîné, tracteur sur le
+-- champ : derrière l'outil au début de la ligne d'approche, la place du virage d'arrivée (rayon + ARRIVE_EXTRA m)
+-- doit aussi être sur le champ ou sa bordure ; sinon début de la ligne décalé plus loin (bout laissé fait à la fin)
+T.ARRIVE_EXTRA = 1
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Ligne d'approche
@@ -88,7 +93,18 @@ function T:fitApproach(j, imposed)
     local g = self.geo
     local need = imposed or self:approachLength()
     local pose = self:joinPose(j)
-    local room = self:approachRoom(pose, need)
+    local reserve = self:arriveReserve()
+    local baseRoom = self.approachRoom
+    local function roomOf(p, n)
+        if reserve <= 0 then
+            return baseRoom(self, p, n)
+        end
+        return math.max(0, baseRoom(self, p, n + reserve) - reserve)
+    end
+    local room = roomOf(pose, need)
+    if reserve > 0 and room < need - 0.5 then
+        log("%s : outil traîné : place du virage d'arrivée gardée derrière la ligne d'approche (%.0f m sur le champ ou sa bordure)", self:name(), reserve)
+    end
         local minTrailed = self:shortApproach()
     if g.trailed and room < min(need, minTrailed) - 0.5 then
         -- décalage : morceaux suivants de la même ligne (outil baissé, même sens), jusqu'à ce que la place suffise
@@ -103,7 +119,7 @@ function T:fitApproach(j, imposed)
             if shift > T.SHIFT_MAX then
                 break
             end
-            local r = self:approachRoom(p, need)
+            local r = roomOf(p, need)
             if r >= min(need, minTrailed) - 0.5 then
                 log("%s : outil traîné : pas la place de s'aligner avant le point %d (%.0f m pour %.0f) : début de la ligne décalé de %.0f m (point %d), %.0f m de ligne laissés",
                     self:name(), j - 1, room, minTrailed, shift, k - 1, shift)
@@ -119,6 +135,27 @@ function T:fitApproach(j, imposed)
         log("%s : ligne d'approche raccourcie à %.0f m (%.0f voulus) : sinon elle commencerait hors du champ et de sa bordure", self:name(), room, need)
     end
     return j, pose, room
+end
+
+-- place du virage d'arrivée derrière la ligne d'approche : outil traîné, tracteur sur le champ ou sa bordure ; 0 sinon
+-- (entrée depuis la route : couloir d'entrée, inchangé)
+function T:arriveReserve()
+    local g = self.geo
+    if not g.trailed or self.io == nil or self.io.tractorPose == nil then
+        return 0
+    end
+    local x, z = self.io:tractorPose()
+    local on = true
+    if self.onFieldPlain ~= nil then
+        on = self:onFieldPlain(x, z)
+    elseif self.io.onField ~= nil then
+        on = self.io:onField(x, z) == true
+    end
+    if not on then
+        return 0
+    end
+    local r = (g.profile ~= nil and tonumber(g.profile.turnRadius)) or 6
+    return r + T.ARRIVE_EXTRA
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -275,18 +312,50 @@ end
 -- est mis dans la file
 function T:entryBackAfterJoin()
     local from, k = self.entryBackFrom, self.joinIdx
-    if from == nil or k == nil or k <= from or self.wps[k - 1] == nil or self.wps[k - 1].kind ~= "entry" then
+    local kind = (k ~= nil and self.wps[k - 1] ~= nil) and self.wps[k - 1].kind or nil
+    if from == nil or k == nil or k <= from or (kind ~= "entry" and kind ~= "row") then
         return false
     end
     self.entryBackFrom = nil
     local x, z = self.io:tractorPose()
+    if kind == "row" and self.io.onField ~= nil then
+        -- le recul s'arrête au dernier point où la machine reste sur le champ (contrôle strict compris) : jamais dehors
+        local stop = k
+        while stop > from do
+            local p = self:entryBackPoints(stop, stop - 1, x, z)
+            local q = p[#p]
+            if #p < 2 or not self.io:onField(q.x, q.z) then
+                break
+            end
+            stop = stop - 1
+        end
+        if stop > from then
+            log("%s : rang rejoint au point %d : recul limité au point %d (bord du champ), points %d à %d laissés", self:name(), k - 1,
+                stop - 1, from - 1, stop - 1)
+            if self.opts ~= nil and self.opts.onShiftSkip ~= nil then
+                pcall(self.opts.onShiftSkip, self.vehicle, from - 1, stop - 1) -- bout laissé fait à la fin de la part
+            end
+        end
+        if stop >= k then
+            self.fallbackFrom = nil
+            return false
+        end
+        from = stop
+    end
     local pts = self:entryBackPoints(k, from, x, z)
     if #pts < 2 then
         return false
     end
-    log("%s : passe d'entrée rejointe au point %d : recul sur la ligne jusqu'au bord, puis coupe en avant depuis le point %d", self:name(), k - 1, from - 1)
-    local rev = self:virtualLeg(pts, true, "tractor", "recul d'entrée", F.REVERSE_SPEED, true)
-    rev.entryBack = true
+    local rev
+    if kind == "row" then
+        -- (28/11) début de rang rejoint plus loin : recul sur le rang (garde-fous habituels), rien de laissé
+        log("%s : rang rejoint au point %d : recul sur le rang jusqu'à son début, puis coupe en avant depuis le point %d", self:name(), k - 1, from - 1)
+        rev = self:virtualLeg(pts, true, "tractor", "recul début de rang", F.REVERSE_SPEED, true)
+    else
+        log("%s : passe d'entrée rejointe au point %d : recul sur la ligne jusqu'au bord, puis coupe en avant depuis le point %d", self:name(), k - 1, from - 1)
+        rev = self:virtualLeg(pts, true, "tractor", "recul d'entrée", F.REVERSE_SPEED, true)
+        rev.entryBack = true
+    end
     self:queueLeg(rev)
     self.joinIdx = from
     self.forceLower = self.an.down[from - 1] and (from - 1) or nil
@@ -484,7 +553,9 @@ function T:pathGuard(leg, px, pz, ox, oz)
     local inT = self.io:onField(px, pz)
     -- outil devant (coupe, behind < 0) : levé au-dessus du sol pendant le chemin, et le chercheur ne contrôle que le
     -- véhicule et les côtés du train : seul le tracteur est surveillé
-    local inO = not self:toolWatched() or self.io:onField(ox, oz)
+    -- (28/11, champ 56) entrée tout droit vers le champ (repli) : l'outil traîné suit le tracteur qui rentre, il
+    -- n'arrête plus le repli (sinon « Obstacle au demi-tour » sans fin à côté du champ) ; le tracteur reste surveillé
+    local inO = not self:toolWatched() or leg.entryBack == true or self.io:onField(ox, oz)
     local wasT, wasO = leg.pgT, leg.pgO
     leg.pgT, leg.pgO = inT, inO
     local why = nil

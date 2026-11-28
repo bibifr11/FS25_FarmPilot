@@ -133,9 +133,21 @@ end
 -- Poids des tronçons trop étroits (calcul de route)
 -- ------------------------------------------------------------------------------------------------------------
 -- half width checked for this train, rounded to 10 cm so vehicles of about the same width share the measures
+-- (28/11, 942 jumelé + Lizard 4,5 m sur un pont : rambarde entre 2,3 et 2,4 m de la ligne, route acceptée puis capteur
+-- de route bloqué à 0 m) : la largeur mesurée est celle du balayage de la route (ApproachModuleWidth.lua : largeur
+-- déclarée du véhicule de tête comprise, OBJECT_SIDE_MARGIN de chaque côté) ; un passage que le balayage arrêtera
+-- est refusé au calcul de la route
 function ADPathCalculator.getHalfWidth(vehicle)
     local width = ADPathCalculator.getPassageWidth(vehicle)
-    return math.ceil((width / 2 + ADPathCalculator.WIDTH_MARGIN) * 10) / 10
+    local margin = ADPathCalculator.WIDTH_MARGIN
+    if ADApproachModule ~= nil and ADApproachModule.getObjectScanWidth ~= nil then
+        local ok, scanWidth = FarmPilotCall(ADApproachModule.getObjectScanWidth, vehicle)
+        if ok and type(scanWidth) == "number" then
+            width = math.max(width, scanWidth)
+        end
+        margin = math.max(margin, ADApproachModule.OBJECT_SIDE_MARGIN or 0)
+    end
+    return math.ceil((width / 2 + margin) * 10) / 10
 end
 
 -- (15/11) tronçons déjà relevés trop étroits pour la largeur de ce train, et largeur demandée (journal du choix d'une

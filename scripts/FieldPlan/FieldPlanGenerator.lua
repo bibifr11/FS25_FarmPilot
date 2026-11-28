@@ -68,8 +68,10 @@ FPPlan = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FPPlan.VERSION = 1
-FPPlan.GEN_VERSION = 32          -- (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
+FPPlan.GEN_VERSION = 42          -- (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
 FPPlan.DEFAULT_BUDGET = 3000     -- opérations par appel de step sans budget
+FPPlan.MAX_OPS_STEP = 4000       -- (28/11) opérations au plus par image même avec horloge : en jeu l'horloge ne bouge
+                                 -- pas pendant une image, tout le plan se calculait d'un bloc (jeu figé, « prêt en 1 images »)
 FPPlan.ECHO = false              -- hors jeu : copie du journal sur la sortie (tests)
 FPPlan.MIN_ISLAND_AREA = 5       -- m² : îlot plus petit ignoré
 FPPlan.BOUNDARY_TOL = 0.5        -- m : simplification du contour (17/11 : 0,5 m, le contour relevé du jeu est bruité)
@@ -171,6 +173,7 @@ function FPPlan.hashInput(input)
     end
     add("a" .. (input.angle ~= nil and num(input.angle) or "auto"))
     add("r" .. num(input.turnRadius))
+    if input.cornerRadius ~= nil then add("k" .. num(input.cornerRadius)) end -- (28/11) rayon des coins de fourrière
     add("c" .. (FPPlanDirection ~= nil and FPPlanDirection.hashText(input) or tostring(input.clockwise ~= false))) -- (18/11) sens des tours, voir FieldPlanDirection.lua
     if FPPlanHarvest ~= nil and FPPlanHarvest.side(input) ~= nil then add("p" .. FPPlanHarvest.side(input)) end -- (récolte) côté de la goulotte, voir FieldPlanHarvest.lua
     if FPPlanGrass ~= nil and FPPlanGrass.side(input.windrowSide) ~= nil then
@@ -308,6 +311,8 @@ local function prepare(input)
         vehicles = vehicles,
         meanWidth = sumW / #vehicles,
         radius = radius,
+        -- (28/11) arrondi des coins de fourrière : rayon du tracteur et des outils traînés (semi-porté en butée suit)
+        cornerRadius = math.max(1, math.min(radius, tonumber(input.cornerRadius) or radius)),
         headlandCount = math.max(0, math.floor(input.headlandCount or 0)),
         headlandFirst = input.headlandFirst == true,
         finishAtEntry = input.finishAtEntry == true,
@@ -345,6 +350,9 @@ local function run(job, tick)
     FPPlan.log("début : %d points de contour, %d îlot(s), %d véhicule(s), %d fourrière(s), rayon %.1f m, coins %s, chevauchement %.1f m",
         #d.boundary, #d.islands, nV, d.headlandCount, d.radius, d.cornerStyle, d.vehicles[1].overlap)
     tick(#d.boundary)
+    if d.cornerRadius < d.radius - 0.05 then
+        FPPlan.log("coins de fourrière arrondis au rayon %.1f m (outil semi-porté : en butée il suit le tracteur), demi-tours au rayon %.1f m", d.cornerRadius, d.radius)
+    end
 
     -- 1. fourrières (à tour de rôle entre véhicules)
     local widths = {}
@@ -355,7 +363,7 @@ local function run(job, tick)
         local v = d.vehicles[(k - 1) % nV + 1]
         widths[k] = { width = v.width, vehicle = v.index, overlap = v.headlandOverlap, outer = outerOverlap }
     end
-    local rings, inner = FPPlanHeadlands.buildField(d.boundary, widths, d.radius, d.clockwise, tick, warnings, d.cornerStyle,
+    local rings, inner = FPPlanHeadlands.buildField(d.boundary, widths, d.cornerRadius, d.clockwise, tick, warnings, d.cornerStyle,
         d.harvest, d.chopper or d.dirMode ~= nil, -- (18/11) coins vifs gardés dans les deux sens
         d.harvest == true and not d.chopper) -- (21/11, 1.2.0.1) moissonneuse : coins du 1er tour vifs, faits en éventail
     -- limite du centre : les rangs (modèle à largeur utile largeur − chevauchement) recouvrent la fourrière de
@@ -722,11 +730,12 @@ function FPPlan.newJob(input)
     job.t0 = 0
     local function tick(n)
         job.used = job.used + (n or 1)
+        job.ops = (job.ops or 0) + (n or 1)
         if job.co ~= nil and coroutine.isyieldable() then
             if job.clock ~= nil then
                 if job.used >= 200 then
                     job.used = 0
-                    if (job.clock() - job.t0) * 1000 >= job.budget then
+                    if (job.clock() - job.t0) * 1000 >= job.budget or job.ops >= FPPlan.MAX_OPS_STEP then
                         coroutine.yield()
                     end
                 end
@@ -737,8 +746,86 @@ function FPPlan.newJob(input)
     end
     job.fn = function()
         run(job, tick)
+        FPPlan.retryIfMissed(job, tick)
     end
     return job
+end
+
+-- (28/11) règle : un plan qui laisse plus de 5 % du champ non fait n'est pas accepté tel quel ; autre essai avec
+-- les coins de fourrière droits (l'outil va jusqu'au coin) ; le meilleur des deux est gardé
+FPPlan.MISSED_MAX_SHARE = 0.05
+-- (28/11) tolérance : après les autres essais, un plan jusqu'à 7,5 % non fait est accepté ; au-delà, jamais tel quel :
+-- dernier essai coins droits ET un tour de moins ensemble, puis ATTENTION au journal
+FPPlan.MISSED_TOLERANCE = 0.075
+
+local function missedShare(plan)
+    local cov = plan ~= nil and plan.coverage or nil
+    local field = cov ~= nil and tonumber(cov.field) or 0
+    if field <= 0 then
+        return 0
+    end
+    return (tonumber(cov.missed) or 0) / field
+end
+
+function FPPlan.retryIfMissed(job, tick)
+    local best = job.plan
+    local share = missedShare(best)
+    if best == nil or share <= FPPlan.MISSED_MAX_SHARE then
+        return
+    end
+    local input = job.input
+    -- autres essais, dans l'ordre : coins droits (réglage « auto » seulement), un tour de fourrière de moins (petit
+    -- champ où les tours ajoutés pour le demi-tour mangent le centre)
+    local tries = {}
+    if input.cornerStyle == nil or input.cornerStyle == "auto" then
+        tries[#tries + 1] = { what = "coins de fourrière droits", set = function(t) t.cornerStyle = "droit" end }
+    end
+    local hc = math.floor(tonumber(input.headlandCount) or 0)
+    if hc > 2 then
+        tries[#tries + 1] = { what = string.format("%d tours de fourrière au lieu de %d", hc - 1, hc), set = function(t) t.headlandCount = hc - 1 end }
+        if #tries == 2 then
+            tries[#tries + 1] = { what = string.format("coins droits et %d tours de fourrière", hc - 1), last = true,
+                set = function(t) t.cornerStyle = "droit"; t.headlandCount = hc - 1 end }
+        end
+    end
+    if #tries == 0 or not FPPlan.yieldInPcall() then
+        FPPlan.log("ATTENTION plan : %.1f %% du champ non fait (plus de %d %%) : pas d'autre essai possible",
+            share * 100, FPPlan.MISSED_MAX_SHARE * 100)
+        return
+    end
+    for _, try in ipairs(tries) do
+        if try.last and share <= FPPlan.MISSED_TOLERANCE then
+            break -- dans la tolérance : pas de dernier essai
+        end
+        FPPlan.log("plan : %.1f %% du champ non fait (plus de %d %%) : nouvel essai, %s", share * 100, FPPlan.MISSED_MAX_SHARE * 100, try.what)
+        local again = {}
+        for k, v in pairs(input) do
+            again[k] = v
+        end
+        try.set(again)
+        job.input = again
+        job.plan = nil
+        local ok = pcall(run, job, tick) -- calcul étalé : pauses possibles dans l'essai protégé
+        job.input = input
+        local other = ok and job.plan or nil
+        local share2 = missedShare(other)
+        if other ~= nil and share2 < share then
+            FPPlan.log("plan : %s gardé : %.1f %% non fait (au lieu de %.1f %%)", try.what, share2 * 100, share * 100)
+            best, share = other, share2
+        else
+            FPPlan.log("plan : %s pas mieux (%s)", try.what, other ~= nil and string.format("%.1f %%", share2 * 100) or "échec")
+        end
+        if share <= FPPlan.MISSED_MAX_SHARE then
+            break
+        end
+    end
+    job.plan = best
+    if share > FPPlan.MISSED_TOLERANCE then
+        FPPlan.log("ATTENTION plan : %.1f %% du champ non fait malgré les autres essais (au-delà de la tolérance de %.1f %%)", share * 100,
+            FPPlan.MISSED_TOLERANCE * 100)
+    elseif share > FPPlan.MISSED_MAX_SHARE then
+        FPPlan.log("plan : %.1f %% du champ non fait, dans la tolérance de %.1f %%", share * 100, FPPlan.MISSED_TOLERANCE * 100)
+    end
 end
 
 -- avance d'un pas ; renvoie true quand le calcul est fini (réussi ou non)
@@ -749,6 +836,7 @@ function Job:step(budget, clock)
     self.budget = budget or FPPlan.DEFAULT_BUDGET
     self.clock = clock
     self.used = 0
+    self.ops = 0
     if clock ~= nil then
         self.t0 = clock()
     end
@@ -786,6 +874,23 @@ function Job:result()
         return nil, self.reason or "aucun plan"
     end
     return self.plan
+end
+
+-- (28/11) pause possible dans un pcall (catalogue des manœuvres, appelé protégé) : vérifié une fois ; sinon le
+-- catalogue ne fait jamais de pause (une pause refusée y casserait la manœuvre)
+function FPPlan.yieldInPcall()
+    if FPPlan.yieldPcallOk == nil then
+        local ok = false
+        if coroutine ~= nil and coroutine.create ~= nil then
+            local co = coroutine.create(function()
+                pcall(coroutine.yield)
+            end)
+            local okR = pcall(coroutine.resume, co)
+            ok = okR and coroutine.status(co) == "suspended"
+        end
+        FPPlan.yieldPcallOk = ok
+    end
+    return FPPlan.yieldPcallOk
 end
 
 -- raccourci : tout le calcul d'un coup (tests, petits champs)

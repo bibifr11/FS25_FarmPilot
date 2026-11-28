@@ -186,7 +186,14 @@ function AutoDrive.onOpenAutonomousCourses()
 end
 
 -- (08/11) roue dentée du semoir (ligne « Outil » ou « Outil suivant » du mode Autonome)
-function AutoDrive.onOpenSeederSettings(vehicle, isNext)
+function AutoDrive.onOpenSeederSettings(vehicle, isNext, front)
+	if front then -- (1.3.8.3) roue dentée de la ligne « Outil avant » : cuve frontale, même fenêtre sans culture
+		if AutoDrive.gui.ADSeederSettingsGui ~= nil and not AutoDrive.gui.ADSeederSettingsGui.isOpen then
+			ADSeederSettingsGui.context = { vehicle = vehicle, isNext = isNext == true, front = true }
+			g_gui:showDialog("ADSeederSettingsGui")
+		end
+		return
+	end
 	if ADBaleLoaderSettingsGui ~= nil and ADBaleLoaderSettingsGui.open(vehicle, isNext) then return end -- remorque à balles sur la ligne : sa fenêtre, voir BaleLoaderSettingsGUI.lua
 	if ADBalerSettingsGui ~= nil and ADBalerSettingsGui.open(vehicle, isNext) then return end -- (15/11) presse sur la ligne : sa fenêtre, voir BalerSettingsGUI.lua
 	if ADSprayerSettingsGui ~= nil and ADSprayerSettingsGui.open(vehicle, isNext) then return end -- épandeur / pulvé sur la ligne : sa fenêtre, voir SprayerSettingsGUI.lua

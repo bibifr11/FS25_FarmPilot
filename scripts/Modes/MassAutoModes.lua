@@ -164,6 +164,7 @@ function ADMassAutoModes.beforeStart(mode, user)
         return false
     end
     local wantedMode = sm:getMode()
+    log("%s : « %s », masse conseillée %s kg (%s)", name, tostring(d.toolLabel), tostring(d.advised ~= nil and math.floor(d.advised + 0.5) or "?"), tostring(d.info)) -- (28/11) le calcul au journal
     log("%s : « %s », masse conseillée %s kg, attelée %s kg : %s (%s), puis départ du mode %s", name, tostring(d.toolLabel),
         tostring(d.advised ~= nil and math.floor(d.advised + 0.5) or "?"), tostring(d.currentKg ~= nil and math.floor(d.currentKg + 0.5) or "?"),
         d.action == "drop" and "masse posée" or "change de masse", tostring(d.why), tostring(wantedMode))

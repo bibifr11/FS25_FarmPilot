@@ -203,6 +203,12 @@ function ADObstacleDetourModule:handle(dt, obstacleDetected)
             return false
         end
         if self:findTarget() == nil then
+            -- 28/11 (ARION 570 à « Ma$se », objet fixe à 0 m sur un chemin calculé) : aucun point du réseau à rejoindre,
+            -- avance au pas comme après un contournement raté (ObstacleDetourEscape.lua) au lieu d'attendre sans fin
+            if not vehicleInFront and ADObstacleDetourEscape ~= nil and ADObstacleDetourEscape.startCreep(self) then
+                self:log("no network point to rejoin: creep past the static obstacle")
+                return false
+            end
             self:log("no network point to rejoin (or obstacle at the destination), keep waiting")
             return false
         end

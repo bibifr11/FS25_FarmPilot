@@ -374,6 +374,89 @@ function ADSeederManager.status(vehicle, isNext)
     return "todo"
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- (1.3.8.3) Outil avant à remplir (cuve frontale d'engrais...) : sa roue dentée sur la ligne « Outil avant »
+-- ------------------------------------------------------------------------------------------------------------
+-- outil de la ligne « Outil avant » (choisi, sinon celui attelé à l'avant) s'il a une vraie cuve (pas une masse)
+function ADSeederManager.frontTank(vehicle, isNext)
+    local sm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule or nil
+    if sm == nil then
+        return nil
+    end
+    local tool = nil
+    if isNext and sm.getFpNextFrontTool ~= nil then
+        tool = sm:getFpNextFrontTool()
+    end
+    if tool == nil and sm.getFpFrontTool ~= nil then
+        tool = sm:getFpFrontTool()
+    end
+    if (tool == nil or type(tool) ~= "table") and ADAutonomousManager.frontObject ~= nil then
+        tool = ADAutonomousManager.frontObject(vehicle)
+    end
+    if type(tool) ~= "table" or tool.isDeleted or tool.getFillUnits == nil or ADAutonomousManager.isMass(tool) then
+        return nil
+    end
+    if #ADSeederManager.frontLoadChoices(tool) == 0 then
+        return nil
+    end
+    return tool
+end
+
+-- produits que les cuves de l'outil avant acceptent (toutes ses cuves de 10 l et plus)
+function ADSeederManager.frontLoadChoices(tool)
+    local out, seen = {}, {}
+    if tool == nil or tool.getFillUnits == nil or tool.getFillUnitSupportedFillTypes == nil then
+        return out
+    end
+    for unit, _ in pairs(tool:getFillUnits() or {}) do
+        if (tool:getFillUnitCapacity(unit) or 0) >= 10 then
+            for fillTypeIndex, ok in pairs(tool:getFillUnitSupportedFillTypes(unit) or {}) do
+                if ok and not seen[fillTypeIndex] then
+                    local name = g_fillTypeManager:getFillTypeNameByIndex(fillTypeIndex)
+                    if name ~= nil and not isExcluded(name) then
+                        local ft = g_fillTypeManager:getFillTypeByIndex(fillTypeIndex)
+                        out[#out + 1] = { index = fillTypeIndex, name = name, title = (ft ~= nil and ft.title) or name }
+                        seen[fillTypeIndex] = true
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return tostring(a.title) < tostring(b.title) end)
+    return out
+end
+
+-- { tool, toolKey, field, marker, front = true } si la ligne « Outil avant » a une cuve à remplir et un champ
+function ADSeederManager.frontContext(vehicle, isNext)
+    if vehicle == nil or vehicle.ad == nil or vehicle.ad.stateModule == nil then
+        return nil
+    end
+    if vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_AUTONOMOUS then
+        return nil
+    end
+    local tool = ADSeederManager.frontTank(vehicle, isNext)
+    if tool == nil then
+        return nil
+    end
+    local marker = ADSeederManager.rowField(vehicle, isNext)
+    if marker == nil or marker.name == nil then
+        return nil
+    end
+    return { tool = tool, toolKey = ADSeederManager.toolKey(tool), field = marker.name, marker = marker, front = true, vehicle = vehicle }
+end
+
+-- roue dentée de la ligne « Outil avant » : « none », « ok », « todo » (facultatif : ne bloque jamais le départ)
+function ADSeederManager.frontStatus(vehicle, isNext)
+    local ctx = ADSeederManager.frontContext(vehicle, isNext)
+    if ctx == nil then
+        return "none"
+    end
+    if ADSeederManager.isValid(ADSeederManager:get(ctx.field, ctx.toolKey), nil) then
+        return "ok"
+    end
+    return "todo"
+end
+
 -- départ refusé ? { label, field, isNext } si un semoir des lignes Outil / Outil suivant n'est pas réglé pour son champ
 function ADSeederManager.startBlock(vehicle)
     for _, isNext in ipairs({ false, true }) do
@@ -536,14 +619,27 @@ local function savegameFile()
     return path .. "/" .. ADSeederManager.FILE_NAME
 end
 
+-- (28/11) le vrai dossier de la partie (savegameN), jamais la sauvegarde temporaire
+local function realSavegameFile()
+    local info = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+    if info ~= nil and info.savegameIndex ~= nil and getUserProfileAppPath ~= nil then
+        return getUserProfileAppPath() .. "savegame" .. tostring(info.savegameIndex) .. "/" .. ADSeederManager.FILE_NAME
+    end
+    return savegameFile()
+end
+
 function ADSeederManager:loadFromXml()
     if self.loaded then
         return
     end
+    local file = realSavegameFile()
+    if file == nil then
+        -- (28/11) partie pas encore connue : relu plus tard (jamais une liste vide marquée comme lue)
+        return
+    end
     self.loaded = true
     self.settings = {}
-    local file = savegameFile()
-    if file == nil or not fileExists(file) then
+    if not fileExists(file) then
         return
     end
     local xml = loadXMLFile("fpSemoirs", file)
@@ -588,6 +684,10 @@ function ADSeederManager:loadFromXml()
 end
 
 function ADSeederManager:saveToXml()
+    -- (28/11) réglages jamais lus pendant la partie : lus ici, sinon la sauvegarde perdait le fichier
+    if not self.loaded then
+        self:loadFromXml()
+    end
     if not self.loaded then
         return
     end

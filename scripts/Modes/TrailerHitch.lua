@@ -239,8 +239,12 @@ function ADTrailerHitch.trailerToFetch(vehicle)
         end
         return nil, "busy", trailer
     end
-    if #attachedTrailers(vehicle) > 0 then
-        return nil, "other", trailer
+    -- (28/11) une masse attelée (même une masse qui porte un équipement, ex. masse GPS) n'empêche pas d'aller chercher
+    -- la remorque : le choix automatique des bennes la compte comme libre (AutonomousUnloaderAutoPick.lua, hitchedOf)
+    for _, o in ipairs(attachedTrailers(vehicle)) do
+        if not (ADAutonomousManager.isMass ~= nil and ADAutonomousManager.isMass(o)) then
+            return nil, "other", trailer
+        end
     end
     if ADAutonomousManager.matchJoints(vehicle, trailer, true) == nil then
         return nil, "noJoint", trailer

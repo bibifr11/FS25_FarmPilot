@@ -455,7 +455,7 @@ function ADFieldWorkMode.startWork(mode)
         -- champ quand « Point le plus proche » fait partir plus loin (Lexion champ 56, point 722, après un recalcul)
         startClear = (ctx.startIndex or 1) <= 1 and index <= from,
         islands = type(plan.islands) == "table" and plan.islands or {},
-        outside = ctx.field ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field) or nil
+        outside = ctx.field ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field, nil, vehicle) or nil -- (28/11) Strict : aucune bordure
     }
     local ok, task = FarmPilotCall(FieldWorkTask.new, FieldWorkTask, vehicle, taskPlan, ctx.vid, index, opts)
     if not ok or task == nil then

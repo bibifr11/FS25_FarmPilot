@@ -10,8 +10,9 @@
 --   fourrières pas encore faites qu'il saute sont notées (fpWork.headSkip) et faites à la fin de la part
 --   (AutonomousFieldWorkHeadFirst.lua) ; réglage NEAREST_HEAD_FIRST (false, réponse du joueur) : true = tant que les
 --   fourrières ne sont pas faites, le point de fourrière pas fait le plus proche ;
--- - « Auto » (défaut) : reprise là où c'était si arrêté par le joueur, premier point à la première arrivée
---   (comportement d'avant), garde-fou « fourrières d'abord » appliqué ;
+-- - « Auto » (défaut) : (28/11) départ du joueur (clic gauche) sur un champ commencé = point le plus proche, comme
+--   « Point le plus proche », pour tous les outils ; premier point à la première arrivée (champ pas commencé),
+--   garde-fou « fourrières d'abord » appliqué ;
 -- - le clic droit « Reprendre au début » reste prioritaire ; reprises internes (plein, rechargement de la partie,
 --   aide, reste) : toujours « Auto » ; le plan en mémoire est toujours rejoué (ce choix ne recalcule jamais rien) ;
 -- - choix gardé sur le véhicule (vehicle.ad.fpStartPoint) et avec le plan rangé (settings.fpStartPoint) ;
@@ -290,18 +291,22 @@ function ADFieldWorkMode.startPointIndex(mode, ctx, pv, index, from, to)
     -- (21/11, 1.2.0.0, Big X champ 27, plan neuf : envoyée au point 655 au milieu du champ, à 151 m dans le maïs
     -- debout, fourrières sautées, aucun chemin) champ pas commencé (aucun avancement noté) : pas de reprise forcée au
     -- plus proche, le choix reste (Auto = point 1 avec nettoyage de départ et fourrières d'abord)
-    if choice ~= "nearest" and harvester then
+    -- (28/11, 1.3.6.5, 942 + Momentum 18 champ 27 : « Auto » renvoyait au point retenu 392, à 30 m) clic gauche,
+    -- tous les outils : « Auto » = point du plan le plus proche ; « Premier point » choisi dans la fenêtre : gardé
+    local leftClick = harvester or choice == "auto"
+    if choice ~= "nearest" and leftClick then
         local w0 = workOf(ctx.key)
         local prog = ADFieldWorkMode.getProgress ~= nil and ADFieldWorkMode.getProgress(ctx) or nil
         local hAt = w0 ~= nil and w0.headAt ~= nil and tonumber(w0.headAt[ctx.vid]) or nil
         local hDone = w0 ~= nil and w0.headDone ~= nil and w0.headDone[ctx.vid] == true
         if (prog == nil or prog <= from) and (hAt == nil or hAt <= from) and not hDone then
-            trace("%s : machine de récolte, champ pas commencé (aucun avancement) : pas de reprise au plus proche, « %s » gardé", name, tostring(choice))
+            trace("%s : clic gauche, champ pas commencé (aucun avancement) : pas de reprise au plus proche, « %s » gardé", name, tostring(choice))
             harvester = false
+            leftClick = false
         end
     end
-    if choice ~= "nearest" and harvester then
-        trace("%s : machine de récolte, clic gauche : reprise au point le plus proche de la course (au lieu de « %s »)", name, tostring(choice))
+    if choice ~= "nearest" and leftClick then
+        trace("%s : clic gauche : reprise au point le plus proche%s (au lieu de « %s »)", name, harvester and " de la course" or "", tostring(choice))
         choice = "nearest"
     end
     if choice == "nearest" then

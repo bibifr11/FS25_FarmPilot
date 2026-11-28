@@ -507,6 +507,10 @@
                 <title text="$l10n_fp_help_c11_7_title"/>
                 <text text="$l10n_fp_help_c11_7_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c11_8_title"/>
+                <text text="$l10n_fp_help_c11_8_text"/>
+            </paragraph>
         </page>
         <page title="$l10n_fp_help_c12_title" iconSliceId="ad_gui.input_continue_1">
             <paragraph>
@@ -629,6 +633,10 @@
             <paragraph>
                 <title text="$l10n_fp_help_d6_3_title"/>
                 <text text="$l10n_fp_help_d6_3_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_d6_4_title"/>
+                <text text="$l10n_fp_help_d6_4_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_d7_title" iconSliceId="ad_gui.input_parkVehicle_1">

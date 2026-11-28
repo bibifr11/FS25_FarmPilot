@@ -492,7 +492,7 @@ function ADFieldWorkMode.restInput(ctx, plan, settings, sid)
     local cur = work.progress ~= nil and tonumber(work.progress[sid]) or from
     local outside = nil
     if ctx.field ~= nil and FPPlanPreview ~= nil and FPPlanPreview.makeOutside ~= nil then
-        outside = FPPlanPreview.makeOutside(ctx.field)
+        outside = FPPlanPreview.makeOutside(ctx.field, nil, settings.borderFree == "strict")
     end
     return {
         plan = plan, settings = settings, mateWps = pv.waypoints, cur = math.max(from, cur or from), to = to, mateWidth = settings.vehicles[slot].width,

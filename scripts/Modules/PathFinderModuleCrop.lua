@@ -206,8 +206,54 @@ function PathFinderModule.isOnlyIsolatedCropIn(c1X, c1Z, c2X, c2Z, c3X, c3Z)
     return seen
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- Couvert végétal (27/11) : roulable comme l'herbe, jamais compté comme une culture à éviter, même en strict.
+-- Reconnu par la catégorie CATCHCROP du jeu, un drapeau de culture intermédiaire, ou le nom (…CATCHCROP, radis).
+-- ------------------------------------------------------------------------------------------------------------
+AutoDrive.COVER_CROP_NAMES = { "CATCHCROP", "OILSEEDRADISH" }
+function AutoDrive.isCoverCrop(fruitTypeIndex)
+    if fruitTypeIndex == nil or fruitTypeIndex == 0 or g_fruitTypeManager == nil then
+        return false
+    end
+    local cache = AutoDrive.coverCropCache
+    if cache == nil then
+        cache = {}
+        AutoDrive.coverCropCache = cache
+        if g_fruitTypeManager.getFruitTypesByCategoryNames ~= nil then
+            local ok, list = pcall(g_fruitTypeManager.getFruitTypesByCategoryNames, g_fruitTypeManager, "CATCHCROP", nil)
+            if ok and type(list) == "table" then
+                for _, ft in pairs(list) do
+                    local index = type(ft) == "table" and ft.index or ft
+                    if index ~= nil then
+                        cache[index] = true
+                    end
+                end
+            end
+        end
+        for _, ft in pairs(g_fruitTypeManager:getFruitTypes()) do
+            local name = tostring(ft.name or "")
+            local cover = ft.isCatchCrop == true or ft.isCoverCrop == true
+            for _, part in ipairs(AutoDrive.COVER_CROP_NAMES) do
+                if string.find(name, part, 1, true) ~= nil then
+                    cover = true
+                end
+            end
+            if cover then
+                cache[ft.index] = true
+            end
+        end
+        local names = {}
+        for index in pairs(cache) do
+            local ft = g_fruitTypeManager:getFruitTypeByIndex(index)
+            names[#names + 1] = tostring(ft ~= nil and ft.name or index)
+        end
+        print("[AD-Strict] couvert végétal roulable (jamais une culture à éviter) : " .. (#names > 0 and table.concat(names, ", ") or "aucun"))
+    end
+    return cache[fruitTypeIndex] == true
+end
+
 function PathFinderModule.getFruitRatio(fruitTypeIndex, c1X, c1Z, c2X, c2Z, c3X, c3Z)
-    if fruitTypeIndex == FruitType.GRASS or fruitTypeIndex == FruitType.MEADOW then
+    if fruitTypeIndex == FruitType.GRASS or fruitTypeIndex == FruitType.MEADOW or AutoDrive.isCoverCrop(fruitTypeIndex) then
         return 0
     end
     local fruitValue, _, totalPixels, growthState = FSDensityMapUtil.getFruitArea(fruitTypeIndex, c1X, c1Z, c2X, c2Z, c3X, c3Z, true, true)

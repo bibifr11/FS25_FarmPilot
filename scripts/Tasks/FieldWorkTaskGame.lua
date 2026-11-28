@@ -182,6 +182,30 @@ local function rootNode(o)
     return o.rootNode or (o.components ~= nil and o.components[1] ~= nil and o.components[1].node) or nil
 end
 
+-- (1.3.7.8) trace de l'attelage outil levé (chemin, approche, manœuvre) : position, hauteur au-dessus du sol et
+-- vitesse de chaque morceau ; une valeur impossible (nan, sous le sol) dit lequel part en premier quand le jeu
+-- remet l'attelage au magasin (« Invalid vehicle translation »)
+function GM:trainTrace()
+    local parts = {}
+    local list = { self.vehicle }
+    for _, t in ipairs(self.tools or {}) do
+        if t ~= self.vehicle then
+            list[#list + 1] = t
+        end
+    end
+    for _, o in ipairs(list) do
+        local n = rootNode(o)
+        if n ~= nil and entityExists(n) then
+            local x, y, z = getWorldTranslation(n)
+            local ground = (x == x and z == z) and getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z) or 0
+            local name = (o.getName ~= nil and o:getName()) or "?"
+            parts[#parts + 1] = string.format("%s (%.1f, %.1f) %.2f m au-dessus du sol, %.1f km/h", tostring(name), x, z, y - ground,
+                (o.lastSpeedReal or 0) * 3600)
+        end
+    end
+    return table.concat(parts, " ; ")
+end
+
 -- milieu des repères de travail de l'outil suivi (devant : gauche / droite ; derrière : repère arrière)
 function GM:toolPose()
     local t = self.mainTool

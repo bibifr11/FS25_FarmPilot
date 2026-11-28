@@ -52,6 +52,8 @@ H.AUTO_OPEN_DEG = 120        -- auto : coin plus ouvert que ça (angle intérieu
 H.AUTO_MISS = 2.0            -- auto : manque laissé par l'arrondi au-delà duquel le coin reste droit (m²)
 H.SHARP_RADIUS = 0.06        -- rayon symbolique d'un coin laissé vif volontairement
 H.AUTO_ACUTE_DEG = 60        -- auto hors récolte : coin plus fermé que ça (angle intérieur) = règle du manque
+H.AUTO_GAP_WIDTHS = 2.0      -- (28/11) auto hors récolte : arrondi pas viable (coin droit) s'il passe à plus de
+                             -- 2 largeurs d'outil du sommet du coin ; contour ouvert au plus à ce rayon
 H.OPEN_SIMPLIFY = 0.05       -- m : nettoyage du tour ouvert
 H.CONCAVE_IN = 0.3           -- m : coin rentrant du tour extérieur, l'outil peut déborder d'autant au sommet du champ
 H.FLAT_DEG = 25              -- (18/11) marche du contour : deux sommets de sens contraires sur une arête trop courte
@@ -171,7 +173,21 @@ H.FULL_SIMPLIFY = 0.5    -- m : nettoyage du tracé à coins vifs
 H.FULL_LEAD = 2.5        -- x rayon : départ et retour sur le tour arrondi, avant et après le morceau complété
 H.FULL_PAIR = 2.0        -- x rayon : deux coins saillants plus proches = un seul demi-tour
 H.FULL_LONG = 3.0        -- x rayon : arête plus longue = suivie (un repère à chaque bout)
+H.TIGHT_MIN_SHARE = 0.6  -- (28/11) rayon de l'attelage seul (2e essai d'un tour complet) jamais sous 0,6 x le rayon du plan
 H.FULL_EDGE = 0.5        -- m : l'outil reste dans le champ à cette marge près
+
+-- (28/11) rayon de l'attelage seul : le rayon du plan sans la marge de FPToolProfile (rayon x MARGIN + EXTRA).
+-- Sert seulement au 2e essai d'un tour complet dont une pointe n'a pas la place au rayon avec marge (champ 56,
+-- déchaumeur 8 m : 10,5 m -> 8 m ; sinon le lobe de la pointe, 600 m², restait à personne).
+function H.tightRadius(radius)
+    local P = FPToolProfile
+    local m = P ~= nil and tonumber(P.RADIUS_MARGIN) or 1.25
+    local e = P ~= nil and tonumber(P.RADIUS_EXTRA) or 0.5
+    if m == nil or m <= 0 then
+        return radius
+    end
+    return math.max(radius * H.TIGHT_MIN_SHARE, (radius - (e or 0)) / m)
+end
 
 function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
     local geo = G()
@@ -179,7 +195,7 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
     sh = H.flatten(sh, radius)
     local n = #sh
     if n < 3 or #path < 3 or prevPath == nil or #prevPath < 3 then
-        return path, 0
+        return path, 0, 0
     end
     local ccw = geo.signedArea(sh) >= 0
     local gapMax = H.FULL_GAP_SHARE * width
@@ -259,13 +275,13 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
         all = all and inRun[i] == true
     end
     if not any or all then
-        return path, 0
+        return path, 0, 0
     end
     local start = 1
     while inRun[start] do
         start = start + 1
     end
-    local done = 0
+    local done, failed = 0, 0
     local k = 0
     while k < n do
         local i = (start + k - 1) % n + 1
@@ -393,12 +409,15 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
                     FPPlan.log("fourrière %d : tour complété vers (%.0f, %.0f) (pointe étroite ou coin aigu : il mord sur le tour précédent, %d repère(s))",
                         index, sh[i1].x, sh[i1].z, #poses - 2)
                 end
-            elseif FPPlan ~= nil and FPPlan.log ~= nil then
-                FPPlan.log("fourrière %d : tour non complété vers (%.0f, %.0f) (pas la place de tourner dans le champ)", index, sh[i1].x, sh[i1].z)
+            else
+                failed = failed + 1
+                if FPPlan ~= nil and FPPlan.log ~= nil then
+                    FPPlan.log("fourrière %d : tour non complété vers (%.0f, %.0f) au rayon %.1f m (pas la place de tourner dans le champ)", index, sh[i1].x, sh[i1].z, radius)
+                end
             end
         end
     end
-    return path, done
+    return path, done, failed
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -431,7 +450,13 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             warnings[#warnings + 1] = string.format("fourrière %d : le champ se sépare en %d morceaux, seul le plus grand est gardé", k, #loops)
         end
         local sharp = geo.simplify(loop, H.SIMPLIFY_TOL)
-        local opened, parts = H.open(sharp, radius, tick)
+        local openR = radius
+        if not harvest and (cornerStyle == nil or cornerStyle == "auto") then
+            -- (28/11) outil étroit et grand rayon (semoir à pommes de terre 3 m, 22 m) : ouvert au rayon, le tour
+            -- arrondissait tous les coins loin du bord ; ouvert au plus à 2 largeurs, chaque coin est jugé ensuite
+            openR = math.min(radius, H.AUTO_GAP_WIDTHS * wv.width)
+        end
+        local opened, parts = H.open(sharp, openR, tick)
         if opened ~= nil then
             if parts > 1 then
                 warnings[#warnings + 1] = string.format("fourrière %d : passages trop étroits pour tourner laissés de côté", k)
@@ -483,6 +508,11 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
                         local R = r + half
                         keep = R * R * (math.tan(math.min(phi, 3) / 2) - phi / 2) > H.AUTO_MISS
                     end
+                    if cornerStyle == "auto" and not harvest and not keep then
+                        -- (28/11) arrondi pas viable : il passe à plus de 2 largeurs du sommet, coin droit
+                        local R = r + half
+                        keep = R / math.cos(math.min(phi, 3) / 2) - R > H.AUTO_GAP_WIDTHS * ring.width
+                    end
                     if keep then
                         return H.SHARP_RADIUS
                     end
@@ -504,8 +534,19 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
         ring.loopPath = path
         local before = rings[ring.index - 1]
         if not harvest and before ~= nil and before.loopPath ~= nil and ring.raw ~= nil then
-            local n
-            path, n = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, radius, boundary, ring.width, ring.index)
+            local n, failed
+            path, n, failed = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, radius, boundary, ring.width, ring.index)
+            -- (28/11) pointe pas faite au rayon avec marge : 2e essai au rayon de l'attelage seul (tour plus serré
+            -- là seulement), plutôt que de la laisser à personne
+            local tight = H.tightRadius(radius)
+            if failed > 0 and tight < radius - 0.05 then
+                local n2
+                path, n2 = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, tight, boundary, ring.width, ring.index)
+                n = n + n2
+                if n2 > 0 and FPPlan ~= nil and FPPlan.log ~= nil then
+                    FPPlan.log("fourrière %d : %d pointe(s) finie(s) au rayon de l'attelage %.1f m (%.1f m avec la marge ne passe pas)", ring.index, n2, tight, radius)
+                end
+            end
             ring.loopPath = path
             if n > 0 then
                 -- un coin vif du tour arrondi peut avoir été remplacé

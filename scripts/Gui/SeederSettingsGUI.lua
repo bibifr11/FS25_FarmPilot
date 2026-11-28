@@ -52,13 +52,24 @@ function ADSeederSettingsGui:loadContext()
     if c == nil or c.vehicle == nil then
         return
     end
-    local ctx = ADSeederManager.context(c.vehicle, c.isNext == true)
+    local ctx
+    if c.front then
+        -- (1.3.8.3) roue dentée de la ligne « Outil avant » : cuve frontale, sans culture
+        ctx = ADSeederManager.frontContext(c.vehicle, c.isNext == true)
+    else
+        ctx = ADSeederManager.context(c.vehicle, c.isNext == true)
+    end
     if ctx == nil then
         return
     end
     self.ctx = ctx
-    self.fruits, self.fruitChangeable = ADSeederManager.fruitChoices(ctx.tool)
-    self.loads = ADSeederManager.loadChoices(ctx.tool)
+    if ctx.front then
+        self.fruits, self.fruitChangeable = {}, false
+        self.loads = ADSeederManager.frontLoadChoices(ctx.tool)
+    else
+        self.fruits, self.fruitChangeable = ADSeederManager.fruitChoices(ctx.tool)
+        self.loads = ADSeederManager.loadChoices(ctx.tool)
+    end
     local saved = ADSeederManager:get(ctx.field, ctx.toolKey)
     self.saved = saved
     local base = saved or ADSeederManager:lastFor(ctx.toolKey)
@@ -92,7 +103,9 @@ function ADSeederSettingsGui:loadContext()
             known = true
         end
     end
-    if not known then
+    if not known and ctx.front then
+        draft.fruit = nil
+    elseif not known then
         draft.fruit = ADSeederManager.currentFruit(ctx.tool)
         -- culture du semoir hors saison : la première de saison à la place
         for _, f in ipairs(self.fruits) do
@@ -199,7 +212,9 @@ function ADSeederSettingsGui:refreshItems()
         else
             fruitValue = fruitValue .. "  >"
         end
-        self.rows[#self.rows + 1] = { kind = "fruit", text = g_i18n:getText("gui_ad_seeder_fruit"), value = fruitValue }
+        if not self.ctx.front then
+            self.rows[#self.rows + 1] = { kind = "fruit", text = g_i18n:getText("gui_ad_seeder_fruit"), value = fruitValue }
+        end
         -- produits à charger (choix multiple)
         for _, e in ipairs(self.loads or {}) do
             local value = g_i18n:getText(hasFill(d, e.name) and "gui_ad_seeder_yes" or "gui_ad_seeder_no")
@@ -212,7 +227,7 @@ function ADSeederSettingsGui:refreshItems()
             }
         end
         -- zone de ravitaillement ; (17/11) facultative quand le jeu achète tout ce qui est à charger
-        local optional = ADSeederManager.missing({ fillTypes = d.fillTypes }, self.ctx.tool) == nil
+        local optional = ADSeederManager.missing({ fillTypes = d.fillTypes }, self.ctx.front and nil or self.ctx.tool) == nil
         self.rows[#self.rows + 1] = {
             kind = "refill", text = g_i18n:getText("gui_ad_seeder_refill"),
             value = (d.refill or g_i18n:getText(optional and "gui_ad_seeder_refillOptional" or "gui_ad_seeder_refillNone")) .. "  >"
@@ -220,7 +235,7 @@ function ADSeederSettingsGui:refreshItems()
         local status
         if self.message ~= nil then
             status = self.message
-        elseif self.saved ~= nil and ADSeederManager.isValid(self.saved, self.ctx.tool) and self:draftEqualsSaved() then
+        elseif self.saved ~= nil and ADSeederManager.isValid(self.saved, self.ctx.front and nil or self.ctx.tool) and self:draftEqualsSaved() then
             status = g_i18n:getText("gui_ad_seeder_statusOk")
         else
             status = g_i18n:getText("gui_ad_seeder_statusTodo")
@@ -338,7 +353,7 @@ function ADSeederSettingsGui:onClickValidate()
     if self.mode ~= "settings" or self.ctx == nil or self.draft == nil then
         return
     end
-    local missing = ADSeederManager.missing(self.draft, self.ctx.tool)
+    local missing = ADSeederManager.missing(self.draft, self.ctx.front and nil or self.ctx.tool)
     if missing == "fill" then
         self.message = g_i18n:getText("gui_ad_seeder_needFill")
         self:refreshItems()

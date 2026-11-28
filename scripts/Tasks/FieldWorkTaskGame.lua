@@ -236,9 +236,48 @@ function GM:toolPose()
     end
     -- sans repères : fiche de l'outil, dans l'axe du tracteur
     local x, z, hx, hz = self:tractorPose()
-    local lx, lz = F.left(hx, hz)
     local behind, gx = g ~= nil and g.behind or 2, g ~= nil and g.gx or 0
+    -- (28/11, champ 7, 728 + BiG Pack 1290 : presse sans repères lue dans l'axe du tracteur, angle d'attelage toujours
+    -- 0°, recul aveugle braquage à fond, 2 à 3 m d'écart) outil traîné : cap pris sur le nœud racine de l'outil,
+    -- point de travail sur son axe depuis l'attelage (h derrière le tracteur)
+    if g ~= nil and g.trailed and GM.TRAILED_ROOT_HEADING then
+        local o = self:trailedObject()
+        local root = o ~= nil and rootNode(o) or nil
+        if root ~= nil and entityExists(root) then
+            local ux, _, uz = localDirectionToWorld(root, 0, 0, 1)
+            ux, uz = F.norm(ux, uz)
+            local rx, _, rz = getWorldTranslation(root)
+            if (x - rx) * ux + (z - rz) * uz < 0 then
+                ux, uz = -ux, -uz
+            end
+            local h = g.h or 0
+            local jx, jz = x - hx * h, z - hz * h
+            local d = math.max(behind - h, 0)
+            local ulx, ulz = F.left(ux, uz)
+            return jx - ux * d + ulx * gx, jz - uz * d + ulz * gx, ux, uz
+        end
+    end
+    local lx, lz = F.left(hx, hz)
     return x - hx * behind + lx * gx, z - hz * behind + lz * gx, hx, hz
+end
+GM.TRAILED_ROOT_HEADING = true
+
+-- outil traîné attelé au tracteur (le premier qui n'est pas le tracteur ni un outil avant)
+function GM:trailedObject()
+    local x, z, hx, hz = self:tractorPose()
+    local list = {}
+    if self.mainTool ~= nil then list[1] = self.mainTool end
+    for _, t in ipairs(self.tools or {}) do list[#list + 1] = t end
+    for _, t in ipairs(list) do
+        local r = t ~= self.vehicle and rootNode(t) or nil
+        if r ~= nil and entityExists(r) then
+            local tx, _, tz = getWorldTranslation(r)
+            if (tx - x) * hx + (tz - z) * hz < -1 then
+                return t
+            end
+        end
+    end
+    return nil
 end
 
 -- km/h, négatif en recul

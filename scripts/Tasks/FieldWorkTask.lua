@@ -1218,7 +1218,25 @@ function FieldWorkTask:driveLeg(dt)
         local gx, gz = F.Ref.point(leg.ref, s + look)
         local gamma
         local kappa = F.curvature(leg.ref, s, look)
-        frac, gamma = F.steerReverseTrailed(ox, oz, ux, uz, hx, hz, gx, gz, max(g.L or 0, 0.5), look, W, maxSteer, kappa, g.h or 0)
+        -- (28/11, champ 7, 728 + BiG Pack 1290 : h 0.7 L 4.0, zone de travail (pick-up) à 2.9 m derrière le tracteur,
+        -- 1,8 m DEVANT l'essieu de la presse ; recul piloté sur le pick-up comme si c'était l'essieu : fin de recul à
+        -- 2,7 m de côté, puis mise en portefeuille et 3 m d'écart) recul piloté sur l'essieu de l'outil, comme en avant
+        -- (F.steerForwardTrailed) : point de travail ramené sur l'essieu, écart gx retiré
+        local c = (g.behind or ((g.h or 0) + (g.L or 0))) - (g.h or 0) - (g.L or 0)
+        local alx, alz = F.left(ux, uz)
+        local ax, az = ox + ux * c - alx * (g.gx or 0), oz + uz * c - alz * (g.gx or 0)
+        if FieldWorkTask.REVERSE_ON_AXLE then
+            gx, gz = F.Ref.point(leg.ref, s + look - c)
+        else
+            ax, az = ox, oz
+        end
+        frac, gamma = F.steerReverseTrailed(ax, az, ux, uz, hx, hz, gx, gz, max(g.L or 0, 0.5), look, W, maxSteer, kappa, g.h or 0)
+        local nowR = io.now ~= nil and io:now() or 0
+        if nowR - (leg.revLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+            leg.revLogAt = nowR
+            log("%s : recul traîné point %d : écart %.2f m, %.1f km/h, braquage %.2f, attelage %.1f°", self:name(), self.idx or 0, e or 0, kmh or 0,
+                frac or 0, math.deg(gamma or 0))
+        end
         if abs(gamma) > F.HITCH_STOP then
             log("%s : ATTENTION angle d'attelage %.0f° en recul (mise en portefeuille) : arrêt, avance pour se réaligner", self:name(),
                 math.deg(gamma))
@@ -1333,6 +1351,7 @@ FieldWorkTask.FRONT_ON_CURVE = true -- (28/11, 1.3.6.9) outil suivi devant : poi
 FieldWorkTask.FRONT_SHIFT_MAX = 3.0 -- m : décalage intérieur au plus
 FieldWorkTask.LIVE_LOOK_WB = 2.0 -- (28/11, 1.3.6.8) ensemble AV+AR (outil suivi mesuré sur place) : visée au moins 2 empattements
 FieldWorkTask.BEHIND_LIVE_GAP = 1.0 -- (28/11) m : outil porté suivi plus loin que ça de la fiche = distance mesurée sur place
+FieldWorkTask.REVERSE_ON_AXLE = true -- (28/11) recul d'un outil traîné piloté sur l'essieu de l'outil, pas sur sa zone de travail
 FieldWorkTask.FOLLOW_LOG_MS = 1000 -- trace de suivi de l'outil traîné, une par seconde
 FieldWorkTask.CURVE_LOOK_K = 0.7 -- (28/11, 1.3.6.9) outil traîné : visée au plus 0,7 x le rayon le plus serré devant (coins)
 FieldWorkTask.CURVE_LOOK_STEP = 2 -- m entre deux lectures de la courbure devant

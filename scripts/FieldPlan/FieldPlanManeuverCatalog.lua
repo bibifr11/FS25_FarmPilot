@@ -554,6 +554,15 @@ local function corners(P, list)
             main[#main + 1] = t
         end
         other = {}
+        if m.trailed then
+            -- outil traîné : le coin carré (recul de l'attelage) seulement si ni l'arrondi ni la boucle ne passent
+            for _, t in ipairs(main) do
+                if t.kind == "coin-carre" then
+                    t.styleOk = false
+                    t.note = "outil traîné : recul en dernier recours"
+                end
+            end
+        end
     end
     local anyValid = false
     if ctx.frontCorner and FPChopperCorner ~= nil then

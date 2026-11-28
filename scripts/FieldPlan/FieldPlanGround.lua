@@ -975,6 +975,15 @@ function FG.zoneOf(field)
         end
         job:step(nil)
         z = store(job)
+        -- (28/11, 1.4.1.1 champ 58) contour lu au sol faute de temps (fenêtre, reprise au chargement) : le détecteur du
+        -- jeu repart en calcul étalé et remplace ce contour quand il a fini (le plan rangé devient périmé et est refait)
+        if job.syncSoil then
+            local again = FG.newJob(field)
+            if again ~= nil then
+                FG.pending[#FG.pending + 1] = { field = field, job = again }
+                trace("champ %s : détecteur du jeu relancé en calcul étalé, il remplacera le contour lu au sol", tostring(numberOf(field)))
+            end
+        end
     end
     if z.failed then
         return nil

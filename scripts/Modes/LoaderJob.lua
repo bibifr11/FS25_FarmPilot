@@ -526,7 +526,27 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Raison du refus au départ, ou nil
 -- ------------------------------------------------------------------------------------------------------------
+-- [FP-DEBUT Chargeur-bloque 1.4.5.9]
+-- (29/11) Chargeuses que FarmPilot ne sait pas conduire en mode Chargeur (marche arrière jamais obtenue) : refusées.
+-- (30/11) L180H remise : la marche arrière venait de la boîte avec MoreRealistic, corrigée (bloc Boite-sens-rapport, UtilFuncs.lua).
+ADLoaderJob.BLOCKED_VEHICLES = {}
+
+function ADLoaderJob.isBlockedVehicle(vehicle)
+    local f = vehicle ~= nil and vehicle.configFileName or nil
+    if f == nil then
+        return false
+    end
+    local name = string.lower(tostring(f):match("([^/\\]+)$") or tostring(f))
+    return ADLoaderJob.BLOCKED_VEHICLES[name] == true
+end
+-- [FP-FIN Chargeur-bloque 1.4.5.9]
+
 function ADLoaderJob.refusal(vehicle, source)
+-- [FP-DEBUT Chargeur-bloque 1.4.5.9]
+    if ADLoaderJob.isBlockedVehicle(vehicle) then
+        return "gui_ad_loader_vehicleBlocked"
+    end
+-- [FP-FIN Chargeur-bloque 1.4.5.9]
     local cfg = ADLoaderJob.getCfg(vehicle)
     if source == nil then
         return "gui_ad_loader_noSource"

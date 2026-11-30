@@ -72,6 +72,55 @@ function FH.new(task)
         relowering = false, stats = { fulls = 0, waitMs = 0, holds = 0 } }
 end
 
+-- [FP-DEBUT Vidage-arret 1.4.3.6]
+-- (29/11, Fabien : récolteuse à épinards (Oxbo MKB-4TR) « vidée uniquement à l'arrêt, donc à 100 %, ou moins si elle
+-- est dans le bon sens et qu'elle sera pleine en bout de ligne » ; « la récolteuse à épinards c'est spécifique »)
+-- récolteuse à épinards seulement (catégorie de la boutique ou coupe qui récolte SPINACH) : jamais de vidage en
+-- roulant ; pas de reprise tant que ça coule ; arrêt anticipé en bout de rang seulement dans le bon sens (goulotte
+-- au-dessus du récolté). Moissonneuses et autres récolteuses : inchangées.
+function FH.isSpinach(m)
+    if m == nil then
+        return false
+    end
+    if g_storeManager ~= nil and g_storeManager.getItemByXMLFilename ~= nil and m.configFileName ~= nil then
+        local ok, item = FarmPilotCall(g_storeManager.getItemByXMLFilename, g_storeManager, m.configFileName)
+        if ok and item ~= nil and type(item.categoryName) == "string" and string.find(string.upper(item.categoryName), "SPINACH", 1, true) then
+            return true
+        end
+    end
+    local spec = m.spec_cutter
+    if spec ~= nil and type(spec.fruitTypes) == "table" and g_fruitTypeManager ~= nil then
+        for k, v in pairs(spec.fruitTypes) do
+            for _, idx in ipairs({ v, k }) do
+                if type(idx) == "number" then
+                    local okF, ft = FarmPilotCall(g_fruitTypeManager.getFruitTypeByIndex, g_fruitTypeManager, idx)
+                    if okF and ft ~= nil and type(ft.name) == "string" and string.upper(ft.name) == "SPINACH" then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+function FH.stopUnloadOnly(task)
+    local h = task ~= nil and task.harvest or nil
+    if h == nil then
+        return false
+    end
+    if h.stopOnly == nil then
+        local m = task.io ~= nil and task.io.harvester ~= nil and task.io:harvester() or nil
+        local ok, r = FarmPilotCall(FH.isSpinach, m)
+        h.stopOnly = ok and r == true
+        if h.stopOnly then
+            log("%s : récolteuse à épinards : vidage seulement à l'arrêt", task:name())
+        end
+    end
+    return h.stopOnly
+end
+-- [FP-FIN Vidage-arret 1.4.3.6]
+
 -- l'arrêt d'une benne (adaptateur des bennes)
 function FH.hold(task, ms)
     local h = task ~= nil and task.harvest or nil
@@ -103,6 +152,33 @@ function FH.isTurning(task)
     end
     return false
 end
+
+-- [FP-DEBUT Moteur-vidage 1.4.4.3]
+function FH.keepMotor(task, h, st)
+    local v = task.io ~= nil and task.io.vehicle or nil
+    local sdm = v ~= nil and v.ad ~= nil and v.ad.specialDrivingModule or nil
+    if sdm == nil then
+        return
+    end
+    local keep = st ~= "fin" and st ~= "fini" and (h.waiting == true or FH.isInPocket(task))
+    if keep then
+        if not h.fpKeepMotor then
+            h.fpKeepMotor = true
+            h.fpKeepMotorPrev = sdm.motorShouldNotBeStopped
+            log("%s : attente de la benne : moteur gardé en marche", task:name())
+        end
+        sdm.motorShouldNotBeStopped = true
+        if v.getIsMotorStarted ~= nil and not v:getIsMotorStarted() and v.getCanMotorRun ~= nil and v:getCanMotorRun() and v.startMotor ~= nil then
+            v:startMotor()
+            log("%s : moteur remis en marche pour vider", task:name())
+        end
+    elseif h.fpKeepMotor then
+        h.fpKeepMotor = nil
+        sdm.motorShouldNotBeStopped = h.fpKeepMotorPrev == true
+        h.fpKeepMotorPrev = nil
+    end
+end
+-- [FP-FIN Moteur-vidage 1.4.4.3]
 
 -- trémie pleine, la machine attend une benne
 function FH.isWaitingFull(task)
@@ -145,7 +221,9 @@ function FH.updatePipe(task, h)
         reason = "poche"
     elseif h.waiting and not h.noPlace then
         reason = "trémie pleine"
-    elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) then
+-- [FP-DEBUT Vidage-arret 1.4.3.6]
+    elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) and not FH.stopUnloadOnly(task) then
+-- [FP-FIN Vidage-arret 1.4.3.6]
         reason = string.format("benne à %.0f m", d)
     elseif io:isDischarging() then
         reason = "grain qui coule"
@@ -169,6 +247,12 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 function FH.update(task, h, dt)
     local st = task.state
+-- [FP-DEBUT Moteur-vidage 1.4.4.3]
+    -- (29/11, Oxbo MKB-4TR, Fabien : « le moteur était éteint alors rien ne se lançait ») machine arrêtée qui attend une
+    -- benne (pleine ou à la place du recul / dans la poche) : moteur jamais coupé par l'arrêt prolongé (le bac basculant
+    -- ne vide pas moteur éteint), remis en marche s'il l'a été ; rendu comme avant dès qu'elle repart
+    FarmPilotCall(FH.keepMotor, task, h, st)
+-- [FP-FIN Moteur-vidage 1.4.4.3]
     -- (18/11) fin du champ juste après le départ de la benne : goulotte rentrée tout de suite (plus d'image pour le
     -- délai de PIPE_CLOSE_DELAY après la fin) ; gardée sortie tant qu'une benne est dessous ou que le grain coule
     if st == "fin" and h.pipe == true then
@@ -209,12 +293,22 @@ function FH.update(task, h, dt)
             local fits = h.fill ~= nil and h.fill + (h.need or 0) <= FH.FULL
             local emptied = h.sawDischarge and not io:isDischarging()
             stay = not fits and not emptied
+-- [FP-DEBUT Vidage-arret 1.4.3.6]
+            if FH.stopUnloadOnly(task) and io:isDischarging() then
+                stay = true -- jamais de reprise pendant le vidage
+            end
+-- [FP-FIN Vidage-arret 1.4.3.6]
             if not stay then
                 log("%s : %s (trémie %d %%, rang suivant ≈ %d %%) : repart", task:name(), fits and "le rang suivant tient dans la trémie"
                     or "vidée, le rang suivant ne tient toujours pas", math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
                 h.anticipated, h.sawDischarge, h.need = nil, nil, nil
             end
         end
+-- [FP-DEBUT Vidage-arret 1.4.3.6]
+        if not stay and FH.stopUnloadOnly(task) and io:isDischarging() then
+            stay = true -- jamais de reprise pendant le vidage
+        end
+-- [FP-FIN Vidage-arret 1.4.3.6]
         if stay then
             h.stats.waitMs = h.stats.waitMs + (dt or 0)
             if now - (h.waitLogged or 0) >= FH.FULL_LOG_GAP then
@@ -317,7 +411,29 @@ function FH.update(task, h, dt)
         -- vidée pendant la manœuvre : la baisse redevient permise
         h.pending = false
         task.emptyPending = h.savedEmptyPending
-    elseif FH.rowTooLong(task, h) then
+-- [FP-DEBUT Vidage-arret 1.4.3.6]
+    elseif FH.rowTooLong(task, h) and (not FH.stopUnloadOnly(task) or FH.rollingAllowed(task)) then
+-- [FP-FIN Vidage-arret 1.4.3.6]
+        if FH.stopUnloadOnly(task) then
+            -- (29/11) épinards : fin d'une passe dans le bon sens (goulotte au-dessus du récolté), la passe du retour ne
+            -- tient pas dans la trémie : arrêt tout de suite en bout de ligne, vidage ici, avant la manœuvre (au bout du
+            -- retour la goulotte serait du mauvais côté)
+            h.anticipated = true
+            h.waiting = true
+            h.waitStart = now
+            h.waitLogged = now
+            h.savedState = task.state
+            h.savedEmptyPending = task.emptyPending
+            h.stats.anticipated = (h.stats.anticipated or 0) + 1
+            task:setState("plein")
+            h.pipeSince = now
+            h.noPlace = false
+            log("%s : épinards, bout de ligne dans le bon sens au point %d (trémie %d %%, retour ≈ %d %%) : le retour ne tient pas, arrêt et vidage ici",
+                task:name(), task.idx, math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
+            FH.updatePipe(task, h)
+            io:hold(dt)
+            return true
+        end
         h.pending = true
         h.anticipated = true
         h.savedEmptyPending = task.emptyPending

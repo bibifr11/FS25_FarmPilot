@@ -153,6 +153,7 @@ function AutoDrive.initSpecialization()
     schemaSavegame:register(XMLValueType.INT, "vehicles.vehicle(?).AutoDrive#fpParkSense", "FarmPilot: sense of the first headland of this harvester (+1 / -1), for the unloaders parking along the border")
     schemaSavegame:register(XMLValueType.FLOAT, "vehicles.vehicle(?).AutoDrive#fpParkSenseX", "FarmPilot: where that sense was read (x)")
     schemaSavegame:register(XMLValueType.FLOAT, "vehicles.vehicle(?).AutoDrive#fpParkSenseZ", "FarmPilot: where that sense was read (z)")
+    schemaSavegame:register(XMLValueType.BOOL, "vehicles.vehicle(?).AutoDrive#fpHarvestDefaults", "FarmPilot: harvester defaults (restrict to field yes, avoid crop no) applied once")
     schemaSavegame:register(XMLValueType.BOOL, "vehicles.vehicle(?).AutoDrive#fpFrontAuto", "FarmPilot Autonome: front weight chosen from the tool weight")
     schemaSavegame:register(XMLValueType.BOOL, "vehicles.vehicle(?).AutoDrive#fpFieldCleared", "FarmPilot Autonome: field line cleared once parked (StateModuleFieldClear.lua)")
     schemaSavegame:register(XMLValueType.STRING, "vehicles.vehicle(?).AutoDrive#fpTrailer", "FarmPilot: trailer to attach in the modes with a trailer (unique id)")
@@ -286,6 +287,7 @@ function AutoDrive:onPostLoad(savegame)
             self.ad.stateModule:readFromXMLFile(xmlFile, key)
             if ADFieldPark ~= nil and ADFieldPark.loadSense ~= nil then FarmPilotCall(ADFieldPark.loadSense, self, xmlFile, key) end -- sens de fourrière gardé, voir FieldParkModuleHarvester.lua
             AutoDrive.readVehicleSettingsFromXML(self, xmlFile, key)
+            self.ad.fpHarvestDefaultsDone = xmlFile:getValue(key .. "#fpHarvestDefaults") == true
 
             if xmlFile:hasProperty(key) then
                 local groupString = xmlFile:getValue(key .. "#groups")
@@ -335,6 +337,9 @@ function AutoDrive:onPostLoad(savegame)
 
     if self.ad.settings == nil then
         AutoDrive.copySettingsToVehicle(self)
+    end
+    if isValidHarvester and AutoDrive.fpHarvesterDefaults ~= nil then
+        FarmPilotCall(AutoDrive.fpHarvesterDefaults, self)
     end
 
     self.ad.foldStartTime = 0
@@ -561,6 +566,9 @@ function AutoDrive:saveToXMLFile(xmlFile, key, usedModNames)
     self.ad.stateModule:saveToXMLFile(xmlFile, adKey)
     if ADFieldPark ~= nil and ADFieldPark.saveSense ~= nil then FarmPilotCall(ADFieldPark.saveSense, self, xmlFile, adKey) end -- sens de fourrière gardé, voir FieldParkModuleHarvester.lua
     AutoDrive.saveVehicleSettingsToXMLFile(self, xmlFile, adKey)
+    if self.ad.fpHarvestDefaultsDone then
+        xmlFile:setValue(adKey .. "#fpHarvestDefaults", true)
+    end
 
     if self.ad.groups ~= nil then
         local combinedString = ""

@@ -251,6 +251,14 @@ function ADHudButton:getNewState(vehicle)
         self.isVisible = self.isVisible and ADFieldWorkMode ~= nil and ADFieldWorkMode.cpInstalled() == true
     end
 
+    if self.fpDeliverGear then
+        -- (30/11) roue unique « Charger et livrer » : rien d'autre à calculer, voir DeliverJobs.lua (hudIconState)
+        if ADDeliverJobs == nil or ADDeliverJobs.hudIconState == nil then
+            self.isVisible = false
+            return 1
+        end
+        return ADDeliverJobs.hudIconState(self, vehicle, 1)
+    end
     if self.primaryAction == "input_fpSeederSettings" and self.fpFront then
         -- (1.3.8.3) ligne « Outil avant » : visible seulement si l'outil avant a une cuve à remplir
         local okF, st = FarmPilotCall(ADSeederManager.frontStatus, vehicle, self.fpNext == true)
@@ -382,6 +390,7 @@ function ADHudButton:act(vehicle, posX, posY, isDown, isUp, button)
         end
         if self.primaryAction == "input_fpSeederSettings" then
             -- (08/11) fenêtre « Réglages du semoir » pour la ligne de cette roue dentée
+            if self.fpDeliverGear then if ADDeliverJobs ~= nil and ADDeliverJobs.gearShown(vehicle) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end return false end -- (30/11) roue unique de la ligne Charger
             if self.fpTrailer and ADDeliverJobs ~= nil and ADDeliverJobs.gearShown(vehicle) then return ADDeliverJobs.onGear(vehicle, button, isDown, isUp) end -- Chargement et livraison : fenêtre « Charger et livrer », voir DeliverJobs.lua
             if self.fpTrailer and ADTrailerSwap ~= nil then return ADTrailerSwap.onGear(vehicle, button, isDown, isUp) end -- ligne « Remorque » : fenêtre « Échange de bennes », voir TrailerSwap.lua
             if not self.fpTrailer and not self.fpNext and ADHeaderFlow ~= nil and ADHeaderFlow.gearShown(vehicle) then return ADHeaderFlow.onGear(vehicle, button, isDown, isUp) end -- moissonneuse : fenêtre « Transport de la barre », voir AutonomousHeader.lua

@@ -41,12 +41,28 @@ FPPlanPreview.HEADLANDS_BY_KIND = {sol = 2, semis = 2, recolte = 2, traitement =
 
 FPPlanPreview.OUTSIDE_CELL = 2        -- m : cache de la bordure praticable par case
 FPPlanPreview.TURN_BORDER = 6         -- (28/11) m de bordure permise comptés pour le demi-tour (« bande6 »)
+-- [FP-DEBUT Fourriere-4-tours 1.4.4.1]
+FPPlanPreview.SMALL_HARVESTER_WIDTH = 4.05   -- m : récolteuse à coupe intégrée de 4 m ou moins...
+FPPlanPreview.SMALL_HARVESTER_HEADLANDS = 4  -- ... au moins 4 tours de fourrière (Fabien 29/11)
+-- [FP-FIN Fourriere-4-tours 1.4.4.1]
 FPPlanPreview.HEADLANDS_MAX = 6       -- (28/11) plafond du nombre de tours ajouté pour la place du demi-tour
 
 -- (28/11) tours de fourrière par défaut : au moins assez pour tourner (bande + bordure >= rayon), hors récolte ;
 -- outil étroit à grand rayon (semoir à pommes de terre 3 m, 22 m) : 2 tours = 6 m, aucun demi-tour ne passait
+-- (29/11) récolte étroite (moins de 5 m de coupe) : au moins 4 tours, plus de place pour tourner
+FPPlanPreview.HARVEST_NARROW_WIDTH = 5
+FPPlanPreview.HARVEST_NARROW_HEADLANDS = 4
+function FPPlanPreview.minHeadlands(kind, width)
+    width = tonumber(width) or 0
+    if kind == "recolte" and width > 0.5 and width < FPPlanPreview.HARVEST_NARROW_WIDTH then
+        return FPPlanPreview.HARVEST_NARROW_HEADLANDS
+    end
+    return 0
+end
+
 function FPPlanPreview.headlandsFor(kind, width, radius)
     local n = FPPlanPreview.HEADLANDS_BY_KIND[kind] or 2
+    n = math.max(n, FPPlanPreview.minHeadlands(kind, width))
     width, radius = tonumber(width) or 0, tonumber(radius) or 0
     if kind ~= "recolte" and width > 0.5 and radius > 0 then
         local need = math.ceil((radius - FPPlanPreview.TURN_BORDER) / width - 0.05)
@@ -238,6 +254,19 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
         toolIds[i] = id
     end
     local count = opts.headlands or FPPlanPreview.HEADLANDS_BY_KIND[profile.kind] or 2
+-- [FP-DEBUT Fourriere-4-tours 1.4.4.1]
+    -- (29/11, Fabien : « 4 tours de fourrière minimum pour les engins comme elle avec une coupe de 4 m et moins ») récolteuse
+    -- automotrice à coupe intégrée (Oxbo MKB-4TR...) de 4 m de large ou moins : au moins 4 tours, la place du demi-tour
+    local minHeadlands = nil
+    if vehicle ~= nil and ADHarvesterBuiltIn ~= nil and ADHarvesterBuiltIn.hasBuiltInCutter ~= nil
+        and (tonumber(profile.width) or 99) <= FPPlanPreview.SMALL_HARVESTER_WIDTH then
+        local okB, builtIn = pcall(ADHarvesterBuiltIn.hasBuiltInCutter, vehicle)
+        if okB and builtIn then
+            minHeadlands = FPPlanPreview.SMALL_HARVESTER_HEADLANDS
+            count = math.max(count, minHeadlands)
+        end
+    end
+-- [FP-FIN Fourriere-4-tours 1.4.4.1]
     local s = {
         fieldId = tostring(fieldNum),
         toolIds = toolIds,
@@ -246,6 +275,7 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
         angle = opts.angle,
         angleAuto = opts.angle == nil,
         headlandCount = count,
+        minHeadlands = minHeadlands, -- [FP Fourriere-4-tours]
         headlandFirst = profile.headlandFirst == true,
         finishAtEntry = profile.finishAtEntry == true,
         entrySquare = profile.entrySquare == true,
@@ -313,7 +343,10 @@ local function makeInput(boundary, settings, outside)
         boundary = boundary,
         islands = {},
         entry = settings.entry,
-        headlandCount = settings.headlandCount,
+-- [FP-DEBUT Fourriere-4-tours 1.4.4.1]
+        headlandCount = math.max(tonumber(settings.headlandCount) or 0, tonumber(settings.minHeadlands) or 0),
+        minHeadlands = settings.minHeadlands,
+-- [FP-FIN Fourriere-4-tours 1.4.4.1]
         headlandFirst = settings.headlandFirst,
         finishAtEntry = settings.finishAtEntry,
         entrySquare = settings.entrySquare,

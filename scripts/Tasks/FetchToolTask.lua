@@ -77,6 +77,7 @@ ADFetchToolTask.RETRIES = 2               -- attelage raté : on avance dans l'a
 ADFetchToolTask.FORWARD_ROOM = 10         -- m d'avance (en plus de la longueur du tracteur) pour reprendre l'axe
 ADFetchToolTask.FORWARD_TIMEOUT = 30000   -- ms
 ADFetchToolTask.ROOM_DISTANCE = 10        -- m tout droit quand il n'y a pas de chemin, avant un nouveau calcul
+ADFetchToolTask.ROOM_MIN = 3              -- m (30/11) libres au moins d'un côté pour bouger, sinon « pas de chemin »
 ADFetchToolTask.ROOM_MOVES = 2            -- fois au plus
 ADFetchToolTask.ROOM_SPEED = 5            -- km/h
 ADFetchToolTask.ROOM_BLOCKED = 1500       -- ms bloqué par un obstacle : on s'arrête là
@@ -700,25 +701,42 @@ function ADFetchToolTask:startRoom()
     end
     local v = self.vehicle
     local frontBlocked = v.ad.sensors ~= nil and v.ad.sensors.frontSensor ~= nil and v.ad.sensors.frontSensor:pollInfo() == true
-    local dir = 1
+    local backBlocked = v.ad.collisionDetectionModule:checkReverseCollision() == true
+    -- (30/11) place vraiment libre de chaque côté (bâtiments, silos, outils posés) : il partait tout droit 10 m devant
+    -- lui, dans le fond de la cour ou contre un angle de bâtiment ; le côté le plus libre, au plus ROOM_DISTANCE
+    local ahead, behind = ADFetchToolTask.ROOM_DISTANCE, ADFetchToolTask.ROOM_DISTANCE
+    if ADNoseIn ~= nil and ADNoseIn.freeLength ~= nil then
+        local ignore = { self.tool }
+        local front = ADAutonomousManager.frontObject ~= nil and ADAutonomousManager.frontObject(v) or nil
+        local okA, a = FarmPilotCall(ADNoseIn.freeLength, v, 1, ADFetchToolTask.ROOM_DISTANCE + 1, front, ignore)
+        local okB, b = FarmPilotCall(ADNoseIn.freeLength, v, -1, ADFetchToolTask.ROOM_DISTANCE + 1, nil, ignore)
+        ahead = okA and a or ahead
+        behind = okB and b or behind
+    end
     if frontBlocked then
-        if v.ad.collisionDetectionModule:checkReverseCollision() then
-            ADAutonomousManager.log("%s : pas de chemin devant l'outil, avant et arrière bloqués", tostring(v.ad.stateModule:getName()))
-            self.roomMoves = ADFetchToolTask.ROOM_MOVES
-            return false
-        end
-        dir = -1
+        ahead = 0
+    end
+    if backBlocked then
+        behind = 0
+    end
+    local dir = ahead >= behind and 1 or -1
+    local free = math.max(ahead, behind)
+    if free < ADFetchToolTask.ROOM_MIN then
+        ADAutonomousManager.log("%s : pas de chemin devant l'outil, pas la place de bouger (libre %.0f m devant, %.0f m derrière)", tostring(v.ad.stateModule:getName()), ahead, behind)
+        self.roomMoves = ADFetchToolTask.ROOM_MOVES
+        return false
     end
     self.roomMoves = self.roomMoves + 1
     self.roomDir = dir
+    self.roomDistance = math.min(ADFetchToolTask.ROOM_DISTANCE, free - 1)
     local x, _, z = getWorldTranslation(v.components[1].node)
     self.roomStart = { x = x, z = z }
     local tx, ty, tz = AutoDrive.localToWorld(v, 0, 0, 100 * dir)
     self.roomTarget = { x = tx, y = ty, z = tz }
     self.roomBlockedTime = 0
     v.ad.specialDrivingModule:releaseVehicle()
-    ADAutonomousManager.log("%s : pas de chemin devant l'outil, on %s de %d m tout droit puis nouveau calcul (%d/%d)", tostring(v.ad.stateModule:getName()),
-        dir > 0 and "avance" or "recule", ADFetchToolTask.ROOM_DISTANCE, self.roomMoves, ADFetchToolTask.ROOM_MOVES)
+    ADAutonomousManager.log("%s : pas de chemin devant l'outil, on %s de %d m tout droit puis nouveau calcul (%d/%d ; libre %.0f m devant, %.0f m derrière)", tostring(v.ad.stateModule:getName()),
+        dir > 0 and "avance" or "recule", self.roomDistance, self.roomMoves, ADFetchToolTask.ROOM_MOVES, ahead, behind)
     self:setState(ADFetchToolTask.STATE_ROOM)
     return true
 end
@@ -735,7 +753,7 @@ function ADFetchToolTask:updateRoom(dt)
         blocked = v.ad.collisionDetectionModule:checkReverseCollision() == true
     end
     self.roomBlockedTime = blocked and self.roomBlockedTime + dt or 0
-    if done >= ADFetchToolTask.ROOM_DISTANCE or self.roomBlockedTime >= ADFetchToolTask.ROOM_BLOCKED or self.timer >= ADFetchToolTask.ROOM_TIMEOUT then
+    if done >= (self.roomDistance or ADFetchToolTask.ROOM_DISTANCE) or self.roomBlockedTime >= ADFetchToolTask.ROOM_BLOCKED or self.timer >= ADFetchToolTask.ROOM_TIMEOUT then
         ADAutonomousManager.log("%s : %.1f m faits%s, nouveau calcul", tostring(v.ad.stateModule:getName()), done, blocked and " (obstacle)" or "")
         self:holdVehicle(dt)
         self:setState(ADFetchToolTask.STATE_PLAN)
@@ -978,10 +996,31 @@ end
 
 -- (27/11) arrêté sur le chemin vers l'outil par un obstacle qui ne part pas (véhicule garé) : nouveau calcul d'ici,
 -- BLOCKED_REPLANS fois au plus, puis « pas de chemin » (il attendait sans fin « en file derrière »)
-function ADFetchToolTask:updateBlocked(dt)
+-- (30/11) arrêté pour n'importe quelle raison (angle de bâtiment, outil posé à côté, capteur avant) : compté aussi, il
+-- attendait sans fin quand ce n'était pas le module d'approche qui l'arrêtait ; seul un véhicule qui roule (il va
+-- partir : croisement, file) ne compte pas
+ADFetchToolTask.MOVING_SPEED = 0.5 / 3.6    -- m/s : un véhicule plus rapide que ça est en marche
+function ADFetchToolTask:blockerOf()
     local am = self.vehicle.ad.approachModule
+    local hit = am ~= nil and am.getHit ~= nil and am:getHit() or nil
+    local object = hit ~= nil and hit.object or nil
+    local root = object ~= nil and object.getRootVehicle ~= nil and object:getRootVehicle() or object
+    local moving = root ~= nil and type(root) == "table" and math.abs((root.lastSpeedReal or 0) * 1000) > ADFetchToolTask.MOVING_SPEED
+    local name = root ~= nil and type(root) == "table" and ADAutonomousManager.toolLabel ~= nil and ADAutonomousManager.toolLabel(root) or (hit ~= nil and tostring(hit.name)) or nil
+    if name == nil then
+        local sensor = self.vehicle.ad.sensors ~= nil and self.vehicle.ad.sensors.frontSensor or nil
+        if sensor ~= nil and sensor:pollInfo() == true then
+            name = "objet fixe devant (capteur avant)"
+        else
+            name = "raison inconnue (rien vu devant)"
+        end
+    end
+    return name, moving
+end
+
+function ADFetchToolTask:updateBlocked(dt)
     local stopped = math.abs(self.vehicle.lastSpeedReal or 0) < 0.0003
-    if not stopped or am == nil or am.shouldStop == nil or not am:shouldStop() then
+    if not stopped then
         self.blockedTime = 0
         return false
     end
@@ -989,11 +1028,14 @@ function ADFetchToolTask:updateBlocked(dt)
     if self.blockedTime < ADFetchToolTask.BLOCKED_TIME then
         return false
     end
+    local name, moving = self:blockerOf()
+    local c = self.vehicle.ad.intersection
+    -- retenu au croisement, ou il attend la zone d'un autre (AutonomousYardZone.lua) : une vraie attente, pas un blocage
+    if moving or (c ~= nil and (c.holding or c.waited)) or self.vehicle.ad.fpYardWait ~= nil then
+        self.blockedTime = ADFetchToolTask.BLOCKED_TIME / 2 -- il attend un véhicule qui roule : on regarde de nouveau un peu plus tard
+        return false
+    end
     self.blockedTime = 0
-    local hit = am.getHit ~= nil and am:getHit() or nil
-    local object = hit ~= nil and hit.object or nil
-    local root = object ~= nil and object.getRootVehicle ~= nil and object:getRootVehicle() or object
-    local name = root ~= nil and ADAutonomousManager.toolLabel ~= nil and ADAutonomousManager.toolLabel(root) or (hit ~= nil and tostring(hit.name)) or "?"
     self.blockedReplans = (self.blockedReplans or 0) + 1
     if self.blockedReplans > ADFetchToolTask.BLOCKED_REPLANS then
         ADAutonomousManager.log("%s : toujours arrêté par « %s » sur le chemin vers « %s » : pas de chemin", tostring(self.vehicle.ad.stateModule:getName()),

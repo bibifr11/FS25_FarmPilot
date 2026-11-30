@@ -227,6 +227,7 @@ function AutonomousMode:departToField()
         self:handleFinishedTask()
         return
     end
+    if ADFieldWorkMode ~= nil and ADFieldWorkMode.waitBusyField ~= nil and ADFieldWorkMode.waitBusyField(self) then return end -- (29/11) champ travaillé par un autre outil : attente sur place, voir AutonomousFieldWork.lua
     ADAutonomousManager.log("%s : départ vers « %s »", tostring(self.vehicle.ad.stateModule:getName()), tostring(self.vehicle.ad.stateModule:getFirstMarker().name))
     self.driveToDestinationTask = DriveToDestinationTask:new(self.vehicle, self.destinationID)
     if ADDriveGoal ~= nil then ADDriveGoal.set(self.driveToDestinationTask, "AD_fpGoal_work", self.vehicle.ad.stateModule:getFirstMarker().name) end -- but affiché dans l'ATH, voir DriveGoal.lua

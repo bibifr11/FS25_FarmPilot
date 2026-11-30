@@ -496,7 +496,17 @@ function ADFrontBackOffTask:setUp()
             self.exitPlan = plan
             self.distance = plan.back
         else
-            ADAutonomousManager.log("%s : pas de courbe vers une route d'ici, recul de %.0f m", name, self.distance)
+            -- (30/11) pas de courbe : il ne reculait que du minimum, puis faisait son demi-tour dans la cour (angles de
+            -- bâtiment, outils posés). Il recule tout droit jusqu'au bout de la place libre (sur le réseau, EXIT_EXTRA
+            -- de plus au plus), puis cherche de nouveau une sortie en courbe d'où il est
+            local want = self.distance
+            local okF, free = FarmPilotCall(ADNoseIn.freeLength, self.vehicle, -1, self.distance + ADNoseIn.EXIT_EXTRA, self.tool, nil, true)
+            if okF and free ~= nil and free - 1 > self.distance then
+                self.distance = math.floor(free - 1)
+            end
+            self.stuckBack = true
+            ADAutonomousManager.log("%s : pas de courbe vers une route d'ici, recul de %.0f m (place libre derrière %.0f m, au moins %.0f), puis nouvelle sortie cherchée", name,
+                self.distance, okF and free or -1, want)
         end
     end
     -- au pas : 4 km/h = 1,1 m/s, plus 10 s de marge
@@ -571,10 +581,15 @@ function ADFrontBackOffTask:update(dt)
     local x, _, z = getWorldTranslation(v.components[1].node)
     local done = MathUtil.vector2Length(x - self.start.x, z - self.start.z)
     sdm.reverseNode = sdm:getReverseNode()
-    if done >= self.distance or self.timer >= self.timeout or sdm.reverseNode == nil
-        or v.ad.collisionDetectionModule:checkReverseCollision() == true then
+    local behindHit = v.ad.collisionDetectionModule:checkReverseCollision() == true
+    if done >= self.distance or self.timer >= self.timeout or sdm.reverseNode == nil or behindHit then
         sdm:stopVehicle()
         sdm:update(dt)
+        if behindHit and done < self.distance - 1 and not self.shortSaid then
+            -- (30/11) recul arrêté avant la fin : on le dit (il « ne reculait pas assez » sans trace)
+            self.shortSaid = true
+            ADAutonomousManager.log("%s : recul arrêté à %.1f m sur %.0f : obstacle derrière", name, done, self.distance)
+        end
         if math.abs(v.lastSpeedReal) < 0.0015 or self.timer >= self.timeout then
             local plan = self.exitPlan
             self.exitPlan = nil

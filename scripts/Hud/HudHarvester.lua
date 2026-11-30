@@ -93,3 +93,19 @@ function ADHarvesterHud.collapsedText(list, vehicle)
     end
     return g_i18n:getText(list.fpNext and "AD_header_nextLineAuto" or "AD_header_lineAuto")
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (29/11) Automoteur qui coupe lui-même (récolteuse à épinards, arracheuse automotrice : la coupe fait partie du
+-- véhicule) : pas de barre à atteler, les lignes « Barre » et « Barre suivante » sont masquées (dessin et clic).
+-- ------------------------------------------------------------------------------------------------------------
+function ADHarvesterHud.noHeaderNeeded(vehicle)
+    return vehicle ~= nil and vehicle.spec_cutter ~= nil
+end
+
+local baseIsFpTool = ADPullDownList.isFpTool
+function ADPullDownList:isFpTool(vehicle)
+    if self.fpHeader and ADHarvesterHud.noHeaderNeeded(vehicle) then
+        return false
+    end
+    return baseIsFpTool(self, vehicle)
+end

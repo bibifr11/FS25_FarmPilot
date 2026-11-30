@@ -157,7 +157,7 @@ end
 -- t = { kind, start = { x, z }, segs, startTool, endTool, working, frame, raise, lower (pour le coin) , corner }
 local function evaluate(P, t)
     local ctx, m, r = P.ctx, P.m, P.r
-    if ctx.tick ~= nil and FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall() then
+    if ctx.tick ~= nil and (ctx.direct or (FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall())) then
         ctx.tick(M.EVAL_TICK) -- (28/11) le catalogue fait 99 % du calcul : pause possible entre deux essais
     end
     local pts = S.integrate(t.start.x, t.start.z, P.h0, t.segs, r, C.SAMPLE_STEP)

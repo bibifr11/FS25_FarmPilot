@@ -1310,3 +1310,41 @@ function AutoDrive.debugTransformMsg(vehicle, debugText, ...)
         AutoDrive.debugMsg(vehicle, debugText, ...)
     end
 end
+
+-- [FP-DEBUT Boite-sens-rapport 1.4.6.3]
+-- Boîte à rapports dont l'inverseur passe sans délai (changeTime 0 : Volvo L120H / L180H, Manitou MLT 841, Zetor
+-- Crystal / Forterra / Proxima...) avec MoreRealistic : quand FarmPilot conduit, MoreRealistic rend la main à la
+-- physique du jeu (WheelsUtil.updateWheelsPhysics d'origine, donc VehicleMotor:updateGear d'origine), mais son
+-- changeDirection reste en place. En boîte automatique, ce changeDirection change le sens sans appliquer le rapport
+-- (directionChangeTimer mis à 0, que l'updateGear d'origine ignore : il n'agit que si le délai est > 0). Le rapport
+-- engagé garde alors le signe de l'ancien sens : sens -1, rapport 1, ratio +55 (log 1.4.5.8 22h05) -> la machine
+-- repart dans l'ancien sens. Seul le premier sens marche (rapport 0 au départ, choisi ensuite dans le bon sens).
+-- Correctif : après le choix du rapport par le jeu, si le rapport engagé est stable (pas de changement en cours) et
+-- que son signe ne suit pas le sens de la boîte, le rapport est réappliqué (applyTargetGear du jeu, même rapport,
+-- bon signe). Sans MoreRealistic, cet état n'arrive pas : rien ne change.
+local fpUpdateGearBeforeSens = VehicleMotor.updateGear
+function VehicleMotor:updateGear(acceleratorPedal, brakePedal, dt)
+    local a, b = fpUpdateGearBeforeSens(self, acceleratorPedal, brakePedal, dt)
+    local v = self.vehicle
+    if v ~= nil and v.ad ~= nil and v.ad.stateModule ~= nil and v.ad.stateModule:isActive()
+        and (self.forwardGears ~= nil or self.backwardGears ~= nil) and self.currentGears ~= nil
+        and self.gearShiftMode ~= VehicleMotor.SHIFT_MODE_MANUAL_CLUTCH
+        and self.gear ~= nil and self.gear > 0 and self.gear == self.targetGear and self.currentGears[self.gear] ~= nil
+        and (self.gearChangeTimer or -1) < 0 and (self.directionChangeTimer or -1) <= 0 and (self.groupChangeTimer or -1) <= 0 then
+        local mult = self:getGearRatioMultiplier()
+        if mult ~= 0 and self.minGearRatio ~= 0 and math.sign(self.minGearRatio) ~= math.sign(mult) then
+            local old = self.minGearRatio
+            self:applyTargetGear()
+            -- log limité à une ligne par seconde et par véhicule (nombre de corrections compté entre deux lignes)
+            v.ad.fpBoiteFixN = (v.ad.fpBoiteFixN or 0) + 1
+            if v.ad.fpBoiteLogT == nil or g_time - v.ad.fpBoiteLogT >= 1000 then
+                print(string.format("[FP-Boite] %s : sens %s, rapport %d remis dans le bon sens (ratio %.1f -> %.1f), %d fois",
+                    tostring(v.ad.stateModule:getName()), self.currentDirection < 0 and "AR" or "AV", self.gear, old, self.minGearRatio, v.ad.fpBoiteFixN))
+                v.ad.fpBoiteLogT = g_time
+                v.ad.fpBoiteFixN = 0
+            end
+        end
+    end
+    return a, b
+end
+-- [FP-FIN Boite-sens-rapport 1.4.6.3]

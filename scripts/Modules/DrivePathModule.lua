@@ -774,6 +774,9 @@ function ADDrivePathModule:switchToNextWayPoint()
     end
 end
 
+ADDrivePathModule.ARTIC_LOOK_TIME = 0.6 -- (28/11) s : visée d'une machine articulée allongée de la route faite en ce temps
+ADDrivePathModule.ARTIC_LOOK_MAX = 12   -- m
+
 function ADDrivePathModule:getLookAheadTarget()
     --start driving to the nextWayPoint when closing in on current waypoint in order to avoid harsh steering angles and oversteering
 
@@ -789,6 +792,16 @@ function ADDrivePathModule:getLookAheadTarget()
 
     local distanceToCurrentTarget = MathUtil.vector2Length(x - wp_current.x, z - wp_current.z)
     local lookAheadDistance = self.min_lookAhead
+    -- (28/11, chargeuse articulée L180H sur route : zigzag même en ligne droite, largeur aux pneus 3,09 <-> 3,34 m
+    -- toutes les 2 s) machine articulée : visée de 3 m fixe quelle que soit la vitesse (0,3 s à 38 km/h) ; visée
+    -- allongée avec la vitesse (ARTIC_LOOK_TIME s de route), au plus ARTIC_LOOK_MAX m
+    if self.isArticulated == nil then
+        self.isArticulated = self.vehicle.spec_articulatedAxis ~= nil and self.vehicle.spec_articulatedAxis.componentJoint ~= nil
+    end
+    if self.isArticulated and ADDrivePathModule.ARTIC_LOOK_TIME > 0 then
+        local v = math.abs(self.vehicle.lastSpeedReal or 0) * 1000
+        lookAheadDistance = math.min(math.max(lookAheadDistance, lookAheadDistance + v * ADDrivePathModule.ARTIC_LOOK_TIME), ADDrivePathModule.ARTIC_LOOK_MAX)
+    end
     local lookAheadRemaining = lookAheadDistance - distanceToCurrentTarget
 
     local lookAheadID = 0

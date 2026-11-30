@@ -710,6 +710,7 @@
 		<text name="gui_ad_loader_empty" text="la source est vide" />
 		<text name="gui_ad_loader_noPoint" text="point de vidage introuvable (ligne Vider)" />
 		<text name="gui_ad_loader_noTool" text="pas de godet attelé ni choisi (ligne Outil)" />
+		<text name="gui_ad_loader_vehicleBlocked" text="machine non prise en charge par FarmPilot en mode Chargeur" />
 		<text name="gui_ad_loader_noRoute" text="aucune route près de la source" />
 		<text name="gui_ad_loader_noRoutePoint" text="aucune route près du point de vidage" />
 		<text name="gui_ad_loader_doneEmpty" text="source vide, chargement fini" />
@@ -1106,6 +1107,7 @@
 		<text name="AD_task_autonomous_windrow" text="Presse les andains" />
 		<text name="AD_task_autonomous_windrowScan" text="Cherche les andains" />
 		<text name="AD_task_fpField_plan" text="Calcul du plan…" />
+		<text name="AD_task_fpField_busyWait" text="Attend : champ occupé par un autre outil" />
 		<text name="AD_task_fpField_line" text="Plan FarmPilot : ligne" />
 		<text name="gui_fpPlan_tooltip" text="Plan du champ (réglages, aperçu, enregistrement)" />
 		<text name="gui_fpPlan_tooltipNoTool" text="Plan du champ : choisir d'abord l'outil sur la ligne Outil" />
@@ -1138,7 +1140,7 @@
 		<text name="gui_fpPlan_angle_auto" text="Auto" />
 		<text name="gui_fpPlan_angle_autoValue" text="Auto (%s°)" />
 		<text name="gui_fpPlan_angle_value" text="%s°" />
-		<text name="gui_fpPlan_start_entry" text="Près de l&#x27;entrée" />
+		<text name="gui_fpPlan_start_entry" text="Près de l'entrée" />
 		<text name="gui_fpPlan_start_corner" text="Coin nord-ouest (entrée inconnue)" />
 		<text name="gui_fpPlan_start_here" text="Commencer ici" />
 		<text name="gui_fpPlan_start_hereClick" text="Commencer ici (cliquer le plan)" />
@@ -1183,7 +1185,7 @@
 		<text name="gui_fpPlan_rebuildFailed" text="Recalcul du plan impossible" />
 		<text name="gui_fpPlan_outdated" text="Plan d'une ancienne version : sera refait" />
 		<text name="gui_fpPlan_pending" text="Réglages modifiés : « Recalculer le plan » pour les appliquer" />
-		<text name="gui_fpPlan_previewOn" text="Aperçu au sol affiché (commande fpPlan off pour l&#x27;effacer)" />
+		<text name="gui_fpPlan_previewOn" text="Aperçu au sol affiché (commande fpPlan off pour l'effacer)" />
 		<text name="gui_fpPlan_entry" text="ENTRÉE" />
 		<text name="gui_fpPlan_legendVehicle" text="Véhicule %s" />
 		<text name="gui_fpPlan_legendHeadlands" text="Fourrières" />
@@ -1274,6 +1276,14 @@
 		<text name="gui_fp_deliver_moreLevels" text="+ %d autre(s)" />
 		<text name="gui_fp_deliver_taskWord" text="tâche" />
 		<text name="gui_fp_deliver_from" text="Point de départ" />
+		<text name="fp_deliver_siloFill" text="Au silo : attend d'être pleine" />
+		<text name="gui_fp_deliver_siloMissing" text="Silo introuvable" />
+		<text name="gui_fp_deliver_siloEmpty" text="Vider le silo" />
+		<text name="gui_fp_deliver_point" text="Point de chargement" />
+		<text name="gui_fp_deliver_pointAuto" text="Auto (point le plus proche du silo)" />
+		<text name="gui_fp_deliver_pickPoint" text="Choisissez où la benne attend le chargeur : un marqueur à %d m au plus du silo, ou Auto." />
+		<text name="gui_fp_deliver_pointFar" text="trop loin" />
+		<text name="gui_fp_deliver_pointTooFar" text="« %s » est trop loin du silo (%d m au plus). Choisissez un autre point." />
 		<text name="gui_fp_deliver_pickFrom" text="Choisissez le point de départ (marqueurs qui desservent un point où l'on charge), ou Auto." />
 		<text name="gui_fp_deliver_pickTo" text="Choisissez le point d'arrivée (marqueurs qui desservent un point de livraison ou de vente), ou Auto." />
 		<text name="gui_fp_deliver_noServed" text="Aucun marqueur à moins de 20 m d'un point pour ce produit : choisissez Auto." />

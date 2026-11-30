@@ -712,6 +712,7 @@
 		<text name="gui_ad_loader_empty" text="the source is empty" />
 		<text name="gui_ad_loader_noPoint" text="unloading point not found (Unload row)" />
 		<text name="gui_ad_loader_noTool" text="no shovel attached or selected (Tool row)" />
+		<text name="gui_ad_loader_vehicleBlocked" text="this machine is not supported by FarmPilot in Loader mode" />
 		<text name="gui_ad_loader_noRoute" text="no route near the source" />
 		<text name="gui_ad_loader_noRoutePoint" text="no route near the unloading point" />
 		<text name="gui_ad_loader_doneEmpty" text="source empty, loading finished" />
@@ -1108,6 +1109,7 @@
 		<text name="AD_task_autonomous_windrow" text="Baling windrows" />
 		<text name="AD_task_autonomous_windrowScan" text="Looking for windrows" />
 		<text name="AD_task_fpField_plan" text="Computing the plan..." />
+		<text name="AD_task_fpField_busyWait" text="Waiting: field busy with another tool" />
 		<text name="AD_task_fpField_line" text="FarmPilot plan: line" />
 		<text name="gui_fpPlan_tooltip" text="Field plan (settings, preview, save)" />
 		<text name="gui_fpPlan_tooltipNoTool" text="Field plan: choose the tool on the Tool line first" />
@@ -1276,6 +1278,14 @@
 		<text name="gui_fp_deliver_moreLevels" text="+ %d more" />
 		<text name="gui_fp_deliver_taskWord" text="task" />
 		<text name="gui_fp_deliver_from" text="Loading point" />
+		<text name="fp_deliver_siloFill" text="At the silo: waiting to be full" />
+		<text name="gui_fp_deliver_siloMissing" text="Silo not found" />
+		<text name="gui_fp_deliver_siloEmpty" text="Empty the silo" />
+		<text name="gui_fp_deliver_point" text="Loading point" />
+		<text name="gui_fp_deliver_pointAuto" text="Auto (point nearest the silo)" />
+		<text name="gui_fp_deliver_pickPoint" text="Choose where the trailer waits for the loader: a marker at most %d m from the silo, or Auto." />
+		<text name="gui_fp_deliver_pointFar" text="too far" />
+		<text name="gui_fp_deliver_pointTooFar" text="“%s” is too far from the silo (%d m max). Choose another point." />
 		<text name="gui_fp_deliver_pickFrom" text="Choose the loading point (markers serving a place where you load), or Auto." />
 		<text name="gui_fp_deliver_pickTo" text="Choose the delivery point (markers serving a delivery or selling place), or Auto." />
 		<text name="gui_fp_deliver_noServed" text="No marker within 20 m of a place for this product: choose Auto." />

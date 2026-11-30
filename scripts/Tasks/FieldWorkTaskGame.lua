@@ -103,6 +103,16 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- empattement : roues directrices (rotMax) contre roues fixes, dans le repère du point de conduite
 function GM:wheelBase()
+-- [FP-DEBUT Coupe-articulee 1.4.3.4]
+    -- (29/11, Oxbo MKB-4TR, Fabien : « la coupe à l'avant ne suit pas la ligne ») récolteuse articulée sur chenilles :
+    -- aucune roue directrice lisible, l'empattement tombait à 2,8 m ; le braquage demandé était trop faible pour
+    -- tenir la ligne avec la coupe. Empattement = écart entre la partie avant et la partie arrière. Récolteuses
+    -- articulées seulement (tracteurs articulés, chargeuses : inchangés)
+    local span = self:articulatedSpan()
+    if span ~= nil then
+        return span
+    end
+-- [FP-FIN Coupe-articulee 1.4.3.4]
     local spec = self.vehicle.spec_wheels
     if spec == nil or type(spec.wheels) ~= "table" then
         return GM.WHEELBASE
@@ -131,7 +141,46 @@ function GM:wheelBase()
     return GM.WHEELBASE
 end
 
+-- [FP-DEBUT Coupe-articulee 1.4.3.4]
+-- récolteuse articulée : écart (m) entre la partie la plus en avant et la plus en arrière, sinon nil
+function GM:articulatedSpan()
+    local v = self.vehicle
+    local aa = v ~= nil and v.spec_articulatedAxis or nil
+    if v == nil or v.spec_combine == nil or aa == nil or aa.componentJoint == nil or type(v.components) ~= "table" or #v.components < 2 then
+        return nil
+    end
+    if self.fpSpan ~= nil then
+        return self.fpSpan > 0 and self.fpSpan or nil
+    end
+    local _, _, hx, hz = self:tractorPose()
+    local x0, _, z0 = getWorldTranslation(self.node)
+    local lo, hi = 0, 0
+    for _, c in ipairs(v.components) do
+        if c.node ~= nil and entityExists(c.node) then
+            local x, _, z = getWorldTranslation(c.node)
+            local d = (x - x0) * hx + (z - z0) * hz
+            lo, hi = math.min(lo, d), math.max(hi, d)
+        end
+    end
+    local span = hi - lo
+    if span < 1.5 or span > 15 then
+        self.fpSpan = -1
+        return nil
+    end
+    self.fpSpan = span
+    print(string.format("[FP-Plan] %s : récolteuse articulée, empattement pris entre ses deux parties : %.1f m", tostring(v.getName ~= nil and safe(v.getName, v) or "?"), span))
+    return span
+end
+-- [FP-FIN Coupe-articulee 1.4.3.4]
+
 function GM:maxSteer()
+-- [FP-DEBUT Coupe-articulee 1.4.3.4]
+    -- récolteuse articulée : braquage maxi = celui de l'articulation
+    local aa = self.vehicle.spec_articulatedAxis
+    if self:articulatedSpan() ~= nil and aa ~= nil and type(aa.rotMax) == "number" and aa.rotMax > 0.05 and aa.rotMax < 1.5 then
+        return aa.rotMax
+    end
+-- [FP-FIN Coupe-articulee 1.4.3.4]
     local r = self.vehicle.maxRotation
     if type(r) ~= "number" or r <= 0 then
         return math.rad(40)
@@ -177,6 +226,42 @@ function GM:tractorPose()
     dx, dz = F.norm(dx, dz)
     return x, z, dx, dz
 end
+
+-- [FP-DEBUT Recul-articule 1.4.3.1]
+-- (29/11, Oxbo MKB-4TR, Fabien : « les véhicules articulés ont beaucoup de mal en marche arrière ») machine
+-- articulée en recul : le point de conduite du jeu est sur la partie avant, qui suit ; piloter depuis elle revient à
+-- braquer depuis l'arrière (même cause que la chargeuse L180H). En recul, point de conduite = la partie arrière (celle
+-- qui mène), son cap, empattement = écart avant -> arrière. Renvoie x, z, hx, hz, empattement, recul du point (m
+-- derrière le point de conduite habituel) ; nil pour les autres machines (rien ne change)
+function GM:reversePose()
+    local v = self.vehicle
+    local aa = v ~= nil and v.spec_articulatedAxis or nil
+    if aa == nil or aa.componentJoint == nil or type(v.components) ~= "table" or #v.components < 2 then
+        return nil
+    end
+    local fx, fz, fhx, fhz = self:tractorPose()
+    local best, bestD = nil, 0.5
+    for _, c in ipairs(v.components) do
+        if c.node ~= nil and c.node ~= self.node and entityExists(c.node) then
+            local x, _, z = getWorldTranslation(c.node)
+            local d = -((x - fx) * fhx + (z - fz) * fhz)
+            if d > bestD then
+                best, bestD = c, d
+            end
+        end
+    end
+    if best == nil then
+        return nil
+    end
+    local x, _, z = getWorldTranslation(best.node)
+    local dx, _, dz = localDirectionToWorld(best.node, 0, 0, 1)
+    dx, dz = F.norm(dx, dz)
+    if dx * fhx + dz * fhz < 0 then
+        dx, dz = -dx, -dz
+    end
+    return x, z, dx, dz, math.max(self:wheelBase(), bestD), bestD
+end
+-- [FP-FIN Recul-articule 1.4.3.1]
 
 local function rootNode(o)
     return o.rootNode or (o.components ~= nil and o.components[1] ~= nil and o.components[1].node) or nil

@@ -140,7 +140,13 @@ end
 
 function UnloadBGATask:getCurrentStates()
     self.shovelFillLevel = self:getShovelFillLevel()
-    local fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = AutoDrive.getObjectNonFuelFillLevels(self.targetTrailer)
+    -- [FP-DEBUT BGA-benne-nil 1.4.2.0]
+    -- pas de benne : valeurs 0 sans appel (evite le spam « object == nil » dans log.txt)
+    local fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = 0, 0, false, 0
+    if self.targetTrailer ~= nil then
+        fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = AutoDrive.getObjectNonFuelFillLevels(self.targetTrailer)
+    end
+    -- [FP-FIN BGA-benne-nil 1.4.2.0]
     self.trailerLeftCapacity = fillFreeCapacity
     self.bunkerFillLevel = 10000 --self:getBunkerFillLevel();
 
@@ -162,7 +168,13 @@ end
 function UnloadBGATask:checkIfPossibleToRestart()
     if self.targetTrailer == nil then
         self.targetTrailer, self.targetDriver = self:findCloseTrailer()
-        local fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = AutoDrive.getObjectNonFuelFillLevels(self.targetTrailer)
+        -- [FP-DEBUT BGA-benne-nil 1.4.2.0]
+        -- pas de benne : valeurs 0 sans appel (evite le spam « object == nil » dans log.txt)
+        local fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = 0, 0, false, 0
+        if self.targetTrailer ~= nil then
+            fillLevel, fillCapacity, filledToUnload, fillFreeCapacity = AutoDrive.getObjectNonFuelFillLevels(self.targetTrailer)
+        end
+        -- [FP-FIN BGA-benne-nil 1.4.2.0]
         self.trailerLeftCapacity = fillFreeCapacity
     end
     if self.targetBunker == nil then
@@ -1059,12 +1071,24 @@ function UnloadBGATask:getDriveStrategyByAngle(angleToTarget, drivingForward, dt
     return self.lastAngleStrategy
 end
 
+-- [FP-DEBUT BGA-sign 1.4.1.9]
+-- (28/11) MathUtil.sign n'existe pas en FS25 : erreur Lua à chaque image avec une chargeuse articulée (L180H)
+local function fpSign(v)
+    if v == nil or v == 0 then
+        return 0
+    end
+    return v > 0 and 1 or -1
+end
+-- [FP-FIN BGA-sign 1.4.1.9]
+
 function UnloadBGATask:getAngleToTarget()
     local x, _, z = getWorldTranslation(self.vehicle.components[1].node)
     local rx, _, rz =  AutoDrive.localDirectionToWorld(self.vehicle, 0, 0, 1)
     if self.vehicle.spec_articulatedAxis ~= nil and self.vehicle.spec_articulatedAxis.rotSpeed ~= nil then
-        rx, _, rz =  AutoDrive.localDirectionToWorld(self.vehicle, MathUtil.sign(self.vehicle.spec_articulatedAxis.rotSpeed) * math.sin(self.vehicle.rotatedTime), 0, math.cos(self.vehicle.rotatedTime))
-        rx, _, rz =  AutoDrive.localDirectionToWorld(self.vehicle, MathUtil.sign(self.vehicle.spec_articulatedAxis.rotSpeed) * math.sin(self.vehicle.rotatedTime) / 2, 0, (1 + math.cos(self.vehicle.rotatedTime)) / 2)
+        -- [FP-DEBUT BGA-sign 1.4.1.9] MathUtil.sign -> fpSign
+        rx, _, rz =  AutoDrive.localDirectionToWorld(self.vehicle, fpSign(self.vehicle.spec_articulatedAxis.rotSpeed) * math.sin(self.vehicle.rotatedTime), 0, math.cos(self.vehicle.rotatedTime))
+        rx, _, rz =  AutoDrive.localDirectionToWorld(self.vehicle, fpSign(self.vehicle.spec_articulatedAxis.rotSpeed) * math.sin(self.vehicle.rotatedTime) / 2, 0, (1 + math.cos(self.vehicle.rotatedTime)) / 2)
+        -- [FP-FIN BGA-sign 1.4.1.9]
     end
     local vehicleVector = {x = rx, z = rz}
 

@@ -328,7 +328,18 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         tick = bld.tick,
         frontCorner = corner == true and job.chopper == true or nil, -- (18/11) ensileuse, voir FieldPlanChopperCorner.lua
     }
-    local ok, c, w = pcall(M.best, ctx)
+    -- (29/11, champ 13 : jeu figé 30 s pendant le calcul) en jeu, pas de pause possible dans un pcall : le catalogue
+    -- (99 % du calcul) tournait d'une traite. (30/11) appel protégé avec pauses (FPPlan.pcallYield) : pauses permises,
+    -- une erreur du catalogue reste limitée à cette manœuvre.
+    local direct = bld.tick ~= nil and FPPlan ~= nil and FPPlan.pcallYield ~= nil and not FPPlan.yieldInPcall()
+        and coroutine ~= nil and coroutine.isyieldable ~= nil and coroutine.isyieldable()
+    ctx.direct = direct or nil
+    local ok, c, w
+    if direct then
+        ok, c, w = FPPlan.pcallYield(M.best, ctx)
+    else
+        ok, c, w = pcall(M.best, ctx)
+    end
     if bld.tick ~= nil then
         bld.tick(O.MANEUVER_COST)
     end
@@ -657,7 +668,7 @@ O.CORNER_FAN_SHIFT_MAX = 5.0  -- (1.2.0.8) m d'écart au plus sur chaque côté 
 function O.cornerFan(bld, p, h0, h1, nextP, o)
     local geo = G()
     local job, v = bld.job, bld.vehicle
-    if not job.harvest or job.chopper or job.noFan or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil or v.canReverse == false then
+    if not job.harvest or job.chopper or job.noFan or job.noCornerFan or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil or v.canReverse == false then
         return false
     end
     local w, R = bld.width or 0, math.max(bld.radius or 0, 3)
@@ -955,7 +966,7 @@ O.CORNER_SQUARE_BACK = 2     -- m de recul en plus du glissement en S
 function O.cornerSquare(bld, p, h0, h1, nextP, o)
     local geo = G()
     local job, v = bld.job, bld.vehicle
-    if not job.harvest or job.chopper or job.noFan or job.cornerStyle ~= "droit" or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil
+    if not job.harvest or job.chopper or job.noFan or job.noCornerFan or job.cornerStyle ~= "droit" or o == nil or o.ring ~= 1 or o.island ~= nil or v == nil
         or v.canReverse == false then
         return false
     end
@@ -2106,6 +2117,7 @@ O.FAN_T_MIN = 8        -- m : glissement en S au moins
 O.FAN_FIRST_MORE = 4   -- m en plus pour la passe 1
 O.FAN_NEXT_LESS = 8    -- m en moins pour les passes suivantes
 O.FAN_BACK_MAX = 10    -- m de recul hors du champ par l'entrée, au plus
+O.FAN_OTHER = 2        -- (29/11) passes de l'autre côté de l'entrée (une largeur de coupe chacune)
 O.FAN_T_K = 1.15       -- marge sur la longueur du S tenue par le rayon de braquage
 
 function O.entryFan(bld, boundary, entry, width, radius, ringPath)
@@ -2152,8 +2164,7 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
         end
     end
     local passes = {}
-    for j = 0, n - 1 do
-        local c = sg * j * width
+    local function makePass(j, c)
         local T = c == 0 and 0 or math.max(O.FAN_T_MIN, O.FAN_T_K * math.sqrt(6 * math.abs(c) * math.max(radius or 5, 4)))
         -- passe 1 (tout droit) un peu plus longue, passes suivantes un peu plus courtes (essai en jeu du 26/11)
         local L = math.max(O.FAN_LENGTH, T + width) + (j == 0 and O.FAN_FIRST_MORE or -O.FAN_NEXT_LESS)
@@ -2172,8 +2183,30 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
             end
             pts[#pts + 1] = { x = x, z = z }
         end
-        if ok then
+        return ok and pts or nil
+    end
+    local straight = false
+    for j = 0, n - 1 do
+        local pts = makePass(j, sg * j * width)
+        if pts ~= nil then
             passes[#passes + 1] = pts
+            straight = straight or j == 0
+        end
+    end
+    -- (29/11) l'autre côté de l'entrée aussi : FAN_OTHER passes (au moins 2 largeurs), faites juste après la passe tout
+    -- droit, la plus proche d'abord : la place des tracteurs et des remorques qui entrent est dégagée des deux côtés
+    local other = {}
+    if #passes >= 2 then
+        for j = 1, O.FAN_OTHER do
+            local pts = makePass(j, -sg * j * width)
+            if pts == nil then
+                break
+            end
+            other[#other + 1] = pts
+        end
+        local first = straight and 2 or 1 -- après la passe tout droit
+        for k = #other, 1, -1 do
+            table.insert(passes, first, other[k])
         end
     end
     if #passes < 2 then
@@ -2227,7 +2260,7 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
     end
     bld.pendingReverse = false
     if FPManeuver ~= nil and FPManeuver.log ~= nil then
-        FPManeuver.log("carre d'entree en eventail : %d passes de %.1f m depuis (%.1f, %.1f), avance puis recul", #passes, width, P0.x, P0.z)
+        FPManeuver.log("carre d'entree en eventail : %d passes de %.1f m depuis (%.1f, %.1f) dont %d de l'autre cote, avance puis recul", #passes, width, P0.x, P0.z, #other)
     end
     if q0 ~= nil then
         return true, P0, math.atan2(nz, nx)

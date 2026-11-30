@@ -516,6 +516,43 @@ local function poseOf(vehicle)
     return x, z, fx / len, fz / len
 end
 
+-- (30/11) place libre tout droit devant (dir 1) ou derrière (dir -1) le tracteur, à partir de son avant (de son
+-- arrière) : m libres jusqu'au premier objet fixe (bâtiment, silo, mur) ou véhicule posé, au plus maxLen ;
+-- onNetwork : s'arrêter aussi là où la ligne quitte les routes du réseau de plus de MAX_OFF_NETWORK + OFF_NETWORK_SLACK
+ADNoseIn.FREE_STEP = 1                 -- m entre deux points regardés
+function ADNoseIn.freeLength(vehicle, dir, maxLen, tool, ignore, onNetwork)
+    local x, z, fx, fz = poseOf(vehicle)
+    if x == nil then
+        return maxLen
+    end
+    local len = (vehicle.size ~= nil and vehicle.size.length) or 6
+    local start = len / 2
+    if dir > 0 and tool ~= nil and tool.size ~= nil and tool.size.length ~= nil then
+        start = start + tool.size.length -- l'outil avant attelé dépasse devant
+    end
+    local half = ADNoseIn.clearance(vehicle, tool)
+    local obstacles = ADNoseIn.obstacles(vehicle, ignore, x, z, maxLen + start + 10)
+    local segments = onNetwork and ADNoseIn.nearSegments(x, z) or nil
+    if segments ~= nil and #segments == 0 then
+        return 0 -- pas de route autour : pas de recul en plus à l'aveugle
+    end
+    local free = 0
+    local s = ADNoseIn.FREE_STEP
+    while s <= maxLen + 0.01 do
+        local p = { x = x + fx * dir * (start + s), z = z + fz * dir * (start + s) }
+        local q = { x = x + fx * dir * (start + s - ADNoseIn.FREE_STEP), z = z + fz * dir * (start + s - ADNoseIn.FREE_STEP) }
+        if not ADNoseIn.pointsClear({ p }, obstacles, half) or not ADNoseIn.fixedClear({ q, p }, half) then
+            break
+        end
+        if segments ~= nil and not ADNoseIn.pointsOnNetwork({ p }, segments, ADNoseIn.MAX_OFF_NETWORK + ADNoseIn.OFF_NETWORK_SLACK) then
+            break
+        end
+        free = s
+        s = s + ADNoseIn.FREE_STEP
+    end
+    return free
+end
+
 -- longueur (m) de la route du tracteur jusqu'au point de départ, s'il y arrive bien par le point prévu ; nil sinon
 function ADNoseIn.routeLength(vehicle, candidate)
     if ADGraphManager.getPathTo == nil then

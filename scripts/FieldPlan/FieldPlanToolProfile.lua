@@ -661,6 +661,38 @@ local function buildChains(vehicle, dirNode, notes)
     return chains
 end
 
+-- [FP-DEBUT Virage-articule 1.4.3.5]
+-- récolteuse articulée (spec_combine + articulation) : rayon de braquage (m) au milieu de la machine, ou nil.
+-- Longueur = écart entre les parties la plus en avant et la plus en arrière ; angle = butée de l'articulation
+-- (35° si illisible). Deux moitiés égales : R = (L/2) (1 + cos g) / sin g
+function FPToolProfile.articulatedRadius(vehicle)
+    local aa = vehicle ~= nil and vehicle.spec_articulatedAxis or nil
+    if vehicle == nil or vehicle.spec_combine == nil or aa == nil or aa.componentJoint == nil or type(vehicle.components) ~= "table" or #vehicle.components < 2 then
+        return nil
+    end
+    local n0 = vehicle.components[1].node
+    if n0 == nil or not entityExists(n0) then
+        return nil
+    end
+    local hx, _, hz = localDirectionToWorld(n0, 0, 0, 1)
+    local x0, _, z0 = getWorldTranslation(n0)
+    local lo, hi = 0, 0
+    for _, c in ipairs(vehicle.components) do
+        if c.node ~= nil and entityExists(c.node) then
+            local x, _, z = getWorldTranslation(c.node)
+            local d = (x - x0) * hx + (z - z0) * hz
+            lo, hi = math.min(lo, d), math.max(hi, d)
+        end
+    end
+    local L = hi - lo
+    if L < 1.5 or L > 15 then
+        return nil
+    end
+    local g = (type(aa.rotMax) == "number" and aa.rotMax > 0.05 and aa.rotMax < 1.5) and aa.rotMax or math.rad(35)
+    return (L / 2) * (1 + math.cos(g)) / math.sin(g)
+end
+-- [FP-FIN Virage-articule 1.4.3.5]
+
 -- rayon (m) de l'attelage complet avec marge, le détail pour le journal et les chaînes d'outils pivotants
 function FPToolProfile.readRadius(vehicle, objects, notes)
     local r0 = vehicle.maxTurningRadius
@@ -668,6 +700,9 @@ function FPToolProfile.readRadius(vehicle, objects, notes)
         r0 = FPToolProfile.DEFAULT_TRACTOR_RADIUS
         notes[#notes + 1] = "rayon du tracteur inconnu : " .. r0 .. " m"
     end
+-- [FP-DEBUT Rayon-retour 1.4.3.9]
+    -- (29/11, Fabien : « remets les rayons de virage comme ils étaient ») rayon articulé retiré du plan : rayon du jeu
+-- [FP-FIN Rayon-retour 1.4.3.9]
     local radius, detail = r0, string.format("tracteur %.1f", r0)
     local chains = buildChains(vehicle, directionNode(vehicle), notes)
     for _, chain in ipairs(chains) do

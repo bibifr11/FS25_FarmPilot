@@ -99,6 +99,38 @@ function PathFinderModule:isMoreStepsUseful(increaseStepsAllowed, keepRestrictio
 end
 
 -- ------------------------------------------------------------------------------------------------------------
+-- Destination trop loin : portée de recherche agrandie
+-- ------------------------------------------------------------------------------------------------------------
+-- Demande joueur (20/11) : une remorque qui ne trouve pas d'itinéraire parce que la destination est trop loin doit
+-- chercher plus loin. La portée (nombre de pas de l'A*) était fixée au maximum du réglage dès le départ : « plus de
+-- pas » ne s'ouvrait jamais, et la recherche passait à des cases plus fines (même surface, plus lent).
+-- Règle : tous les pas utilisés sans que la recherche soit bloquée (des cases restent à explorer) = la cible est
+-- hors de portée : la portée double, jusqu'à RANGE_MAX_FACTOR fois la portée normale, avant de changer de cases.
+-- Jamais pour un véhicule qui en suit un autre (cible qui bouge). Les pas par image ne changent pas (pas de saccade).
+PathFinderModule.RANGE_MAX_FACTOR = 4
+
+-- accroche de PathFinderModule:update (pas de trajet) : true quand la recherche repart avec plus de pas
+function PathFinderModule:extendRangeIfTooFar()
+    if self.chasingVehicle or self.isSecondChasingVehicle or self.completelyBlocked or self.targetBlocked then
+        return false
+    end
+    local steps, limit = self.steps or 0, self.max_pathfinder_steps or 0
+    if limit <= 0 or steps <= limit then
+        return false -- pas épuisés : non, autre cause
+    end
+    self.rangeBaseSteps = self.rangeBaseSteps or limit
+    local maxSteps = self.rangeBaseSteps * PathFinderModule.RANGE_MAX_FACTOR
+    if limit >= maxSteps then
+        return false
+    end
+    self.max_pathfinder_steps = math.min(limit * 2, maxSteps)
+    print(string.format("[AD-Fin] %s: destination hors de portee (%d pas utilises, recherche pas bloquee) : portee agrandie a %d pas (au plus %d)",
+        self:getLogName(), steps, self.max_pathfinder_steps, maxSteps))
+    self:autoRestart()
+    return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
 -- Liste ouverte de l'A* en tas binaire
 -- ------------------------------------------------------------------------------------------------------------
 -- the open set is mirrored in a binary heap (self.openHeap) ordered by f score,

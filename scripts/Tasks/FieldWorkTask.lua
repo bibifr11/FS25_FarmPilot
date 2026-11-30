@@ -175,6 +175,10 @@ function FieldWorkTask:setUp()
         self:finishPlan()
         return
     end
+    if self.boomUnfoldLater ~= nil and self:boomUnfoldLater() then -- (28/11) bras repliés tant qu'ils toucheraient le bord, voir FieldWorkTaskUnfold.lua
+        self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
+        return
+    end
     self.io:prepareTool()
     if self.startUnfold ~= nil and self:startUnfold() then return end -- (18/11) outil replié au départ : dépli, puis géométrie relue, voir FieldWorkTaskUnfold.lua
     self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
@@ -385,7 +389,19 @@ function FieldWorkTask:startJoin(j, zones, why, back)
         for k = math.max(2, j - FieldWorkTask.RESUME_BACK), math.min(#self.wps, j + FieldWorkTask.RESUME_AHEAD) do
             local a, b = self.wps[k - 1], self.wps[k]
             local sl = sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
-            if sl > 0.01 and not b.reverse and (k == j or self.an.down[k - 1] == self.an.down[j - 1]) then
+-- [FP-DEBUT Demi-tour-repli 1.4.4.0]
+            -- (29/11, Oxbo MKB-4TR champ 13 : demi-tour du bout du rang 16 impossible, la reprise trouvait la coupe encore
+            -- sur la fin du rang 16, repartait dessus sans demi-tour puis visait le rang 17 de travers : braquage à fond,
+            -- elle tournait en rond) jamais de reprise sur un morceau situé avant un demi-tour de bout de ligne
+            local crossTurn = false
+            for m = k, j - 1 do
+                if self.wps[m] ~= nil and self.wps[m].liveTurn then
+                    crossTurn = true
+                    break
+                end
+            end
+-- [FP-FIN Demi-tour-repli 1.4.4.0]
+            if sl > 0.01 and not b.reverse and not crossTurn and (k == j or self.an.down[k - 1] == self.an.down[j - 1]) then
                 local dx, dz = (b.x - a.x) / sl, (b.z - a.z) / sl
                 local tAlong = (ox - a.x) * dx + (oz - a.z) * dz
                 local plx, plz = F.left(dx, dz)
@@ -1248,8 +1264,42 @@ function FieldWorkTask:driveLeg(dt)
             speed = min(speed, 1.5)
         end
     elseif leg.reverse then
+-- [FP-DEBUT Recul-articule 1.4.3.1]
+        -- machine articulée : pilotée depuis sa partie arrière, qui mène en recul (FieldWorkTaskGame : reversePose)
+        local rx, rz, rhx, rhz, rW, rOff = nil, nil, nil, nil, nil, nil
+        if io.reversePose ~= nil then
+            rx, rz, rhx, rhz, rW, rOff = io:reversePose()
+        end
+        if rx ~= nil then
+-- [FP-DEBUT Recul-articule2 1.4.3.2]
+            -- visée à au moins RECUL_ARTIC_LOOK empattements : une longue articulée qui vise 3,5 m zigzague
+            local tx, tz = F.Ref.point(leg.ref, s + rOff + max(F.LOOK_REVERSE, FieldWorkTask.RECUL_ARTIC_LOOK * rW))
+            frac = F.steerReverse(rx, rz, rhx, rhz, tx, tz, rW, maxSteer)
+-- [FP-DEBUT Recul-articule3 1.4.3.3]
+            -- l'articulation suit en retard : braquage borné et recul lent, sinon elle se casse
+            frac = F.clamp(frac, -FieldWorkTask.RECUL_ARTIC_STEER, FieldWorkTask.RECUL_ARTIC_STEER)
+            speed = min(speed, FieldWorkTask.RECUL_ARTIC_KMH)
+            local nowJ = io.now ~= nil and io:now() or 0
+            if ADAutonomousManager ~= nil and ADAutonomousManager.log ~= nil and nowJ - (leg.articJournalAt or -1e9) >= 2000 then
+                leg.articJournalAt = nowJ
+                ADAutonomousManager.log("%s : recul articulé point %d : écart %.2f m, %.1f km/h, braquage %.2f, arrière à %.1f m, empattement %.1f m",
+                    self:name(), self.idx or 0, e or 0, kmh or 0, frac or 0, rOff or 0, rW or 0)
+            end
+-- [FP-FIN Recul-articule3 1.4.3.3]
+            local nowA = io.now ~= nil and io:now() or 0
+            if nowA - (leg.articLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
+                leg.articLogAt = nowA
+                log("%s : recul articulé point %d : écart %.2f m, %.1f km/h, braquage %.2f, arrière à %.1f m, empattement %.1f m", self:name(),
+                    self.idx or 0, e or 0, kmh or 0, frac or 0, rOff or 0, rW or 0)
+            end
+-- [FP-FIN Recul-articule2 1.4.3.2]
+        else
+-- [FP-FIN Recul-articule 1.4.3.1]
         local tx, tz = F.Ref.point(leg.ref, s + F.LOOK_REVERSE)
         frac = F.steerReverse(px, pz, hx, hz, tx, tz, W, maxSteer)
+-- [FP-DEBUT Recul-articule 1.4.3.1]
+        end
+-- [FP-FIN Recul-articule 1.4.3.1]
     elseif leg.mode == "tool" and g.trailed then
         frac = self:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, hx, hz) -- (17/11) sans oscillation, voir FieldWorkTaskFollow.lua
     elseif leg.mode == "tool" and leg.tref ~= nil then
@@ -1352,6 +1402,14 @@ FieldWorkTask.FRONT_SHIFT_MAX = 3.0 -- m : décalage intérieur au plus
 FieldWorkTask.LIVE_LOOK_WB = 2.0 -- (28/11, 1.3.6.8) ensemble AV+AR (outil suivi mesuré sur place) : visée au moins 2 empattements
 FieldWorkTask.BEHIND_LIVE_GAP = 1.0 -- (28/11) m : outil porté suivi plus loin que ça de la fiche = distance mesurée sur place
 FieldWorkTask.REVERSE_ON_AXLE = true -- (28/11) recul d'un outil traîné piloté sur l'essieu de l'outil, pas sur sa zone de travail
+-- [FP-DEBUT Recul-articule2 1.4.3.2]
+FieldWorkTask.RECUL_ARTIC_LOOK = 1.5 -- empattements : visée mini en recul d'une machine articulée
+-- [FP-DEBUT Recul-articule3 1.4.3.3]
+FieldWorkTask.RECUL_ARTIC_LOOK = 2.0 -- (Fabien 14h06 « ça casse moins mais ça casse encore ») visée plus loin
+FieldWorkTask.RECUL_ARTIC_STEER = 0.6 -- part du braquage maxi au plus, recul articulé
+FieldWorkTask.RECUL_ARTIC_KMH = 3 -- km/h au plus, recul articulé
+-- [FP-FIN Recul-articule3 1.4.3.3]
+-- [FP-FIN Recul-articule2 1.4.3.2]
 FieldWorkTask.FOLLOW_LOG_MS = 1000 -- trace de suivi de l'outil traîné, une par seconde
 FieldWorkTask.CURVE_LOOK_K = 0.7 -- (28/11, 1.3.6.9) outil traîné : visée au plus 0,7 x le rayon le plus serré devant (coins)
 FieldWorkTask.CURVE_LOOK_STEP = 2 -- m entre deux lectures de la courbure devant
@@ -1877,7 +1935,8 @@ function FieldWorkTask:update(dt)
         self:updatePlanning(dt)
         return
     end
-    if st == "depli" and self.updateUnfold ~= nil then self:updateUnfold(dt) return end -- (18/11) dépli de l'outil au départ, voir FieldWorkTaskUnfold.lua
+    if st == "depli" and self.updateUnfold ~= nil then self:updateUnfold(dt) return end
+    if self.unfoldLater and self.checkBoomUnfold ~= nil and self:checkBoomUnfold(dt) then return end -- (28/11) bras dépliés dès qu'ils ont la place -- (18/11) dépli de l'outil au départ, voir FieldWorkTaskUnfold.lua
     if st == "obstacle" or st == "obstacle_demi_tour" or st == "bloque" then
         self:updateObstacle(dt)
         return

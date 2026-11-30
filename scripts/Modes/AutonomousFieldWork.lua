@@ -304,6 +304,102 @@ function ADFieldWorkMode.waitContour(mode, opts)
     return true
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- (29/11) champ de destination déjà travaillé par un AUTRE outil FarmPilot (broyeur au travail, décompacteur envoyé) :
+-- il ne part pas ; il attend là où il est (jamais à l'entrée du champ), revoit toutes les BUSY_RECHECK_MS, et part
+-- dès que l'autre a fini ou s'est arrêté. Même genre d'outil : rien ne change (équipe, voir AutonomousFieldWorkShare.lua).
+-- ------------------------------------------------------------------------------------------------------------
+ADFieldWorkMode.BUSY_RECHECK_MS = 15000
+
+-- nom du véhicule qui travaille le champ de destination avec un autre genre d'outil, sinon nil
+function ADFieldWorkMode.busyBefore(vehicle)
+    if ADFieldWorkMode.sourceSetting() == ADFieldWorkMode.SOURCE_CP or ADAutonomousManager == nil
+        or ADAutonomousManager.markerFieldNumbers == nil then
+        return nil
+    end
+    local profile = ADFieldWorkMode.soilProfile(vehicle)
+    if profile == nil then
+        return nil
+    end
+    local nums = ADAutonomousManager.markerFieldNumbers(vehicle)
+    if nums == nil then
+        return nil
+    end
+    local wanted = {}
+    for _, n in ipairs(nums) do
+        wanted[tostring(n)] = true
+    end
+    local list = g_currentMission ~= nil and g_currentMission.vehicleSystem ~= nil and g_currentMission.vehicleSystem.vehicles or {}
+    for _, v in pairs(list) do
+        local m = v ~= vehicle and v.ad ~= nil and v.ad.stateModule ~= nil and ADFieldWorkMode.autonomousModeOf ~= nil
+            and ADFieldWorkMode.autonomousModeOf(v) or nil
+        local c = m ~= nil and m.fieldWorkCtx or nil
+        if c ~= nil and c.fieldId ~= nil and wanted[c.fieldId] and c.profile ~= nil and c.profile.kind ~= profile.kind
+            and v.ad.stateModule:isActive() then
+            return nameOf(v), c.fieldId
+        end
+    end
+    return nil
+end
+
+-- départ vers le champ (AutonomousMode:departToField) : true si on attend sur place
+function ADFieldWorkMode.waitBusyField(mode)
+    local okB, by, fieldId = FarmPilotCall(ADFieldWorkMode.busyBefore, mode.vehicle)
+    if not okB or by == nil then
+        return false
+    end
+    trace("%s : champ %s travaillé par %s avec un autre outil : attente ici avant de partir (pas à l'entrée du champ)",
+        nameOf(mode.vehicle), tostring(fieldId), tostring(by))
+    message(mode.vehicle, "INFO", "AD_fpField_busy", fieldId)
+    mode.fieldWorkStage = "busy"
+    mode.fieldWorkCtx = { busy = true, busyField = fieldId } -- pas de fieldId : ce tracteur ne compte pas comme « au travail » sur ce champ
+    mode.fieldWorkTask = ADFieldBusyTask:new(mode.vehicle, fieldId)
+    mode.vehicle.ad.taskModule:addTask(mode.fieldWorkTask)
+    return true
+end
+
+ADFieldBusyTask = ADInheritsFrom(AbstractTask)
+
+function ADFieldBusyTask:new(vehicle, fieldId)
+    local o = ADFieldBusyTask:create()
+    o.taskType = "ADFieldBusyTask"
+    o.vehicle = vehicle
+    o.fieldId = fieldId
+    o.timer = 0
+    o.check = 0
+    o.done = false
+    return o
+end
+
+function ADFieldBusyTask:setUp()
+    self.timer, self.check = 0, 0
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+end
+
+function ADFieldBusyTask:update(dt)
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+    self.vehicle.ad.specialDrivingModule:update(dt)
+    if self.done then
+        return
+    end
+    self.timer = self.timer + (dt or 0)
+    self.check = self.check + (dt or 0)
+    if self.check < ADFieldWorkMode.BUSY_RECHECK_MS then
+        return
+    end
+    self.check = 0
+    local ok, by = FarmPilotCall(ADFieldWorkMode.busyBefore, self.vehicle)
+    if not ok or by == nil then
+        self.done = true
+        trace("%s : champ %s libre après %.0f s d'attente : départ", nameOf(self.vehicle), tostring(self.fieldId), self.timer / 1000)
+        self.vehicle.ad.taskModule:setCurrentTaskFinished()
+    end
+end
+
+function ADFieldBusyTask:getI18nInfo()
+    return "$l10n_AD_task_fpField_busyWait;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
+end
+
 ADFieldContourTask = ADInheritsFrom(AbstractTask)
 
 function ADFieldContourTask:new(vehicle, field)
@@ -656,6 +752,13 @@ function ADFieldWorkMode.onBlocked(mode, ctx, why)
     ctx.blockedAt = now
     ctx.blockedWhy = why
     trace("%s : champ %s, point %s : bloqué (%s), il reste sur place et réessaie", nameOf(mode.vehicle), ctx.fieldId, tostring(ctx.index), tostring(why))
+-- [FP-DEBUT Epinard-benne 1.4.3.7]
+    -- (29/11) raison aussi dans le journal du mode Autonome (traces_farmpilot.xml pas toujours écrit)
+    if ADAutonomousManager ~= nil and ADAutonomousManager.log ~= nil then
+        ADAutonomousManager.log("%s : champ %s, point %s : bloqué (%s), reste sur place et réessaie", nameOf(mode.vehicle), tostring(ctx.fieldId),
+            tostring(ctx.index), tostring(why))
+    end
+-- [FP-FIN Epinard-benne 1.4.3.7]
     if turn then
         message(mode.vehicle, "ERROR", "AD_fpField_turnObstacle")
     else
@@ -716,6 +819,11 @@ function ADFieldWorkMode.handleStage(mode)
     mode.fieldWorkTask = nil
     if vehicle.ad.isStoppingWithError or ctx == nil then
         ADFieldWorkMode.stopAndWait(mode)
+        return
+    end
+    if stage == "busy" then
+        ADFieldWorkMode.reset(mode) -- (29/11) champ libéré : départ normal vers le champ
+        mode:departToField()
         return
     end
     if stage == "contour" then

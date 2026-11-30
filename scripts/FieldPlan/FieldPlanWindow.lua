@@ -393,6 +393,17 @@ function FPPlanWindow.applyChoices(settings, c)
         settings.headlandFirst = true -- (28/11) réglage rangé avant la règle : défaut de l'outil (fourrières d'abord)
     end
     settings.headlandCount = math.max(0, math.floor(tonumber(c.headlandCount) or 0))
+    if FPPlanPreview ~= nil and FPPlanPreview.minHeadlands ~= nil then
+        local wMax = 0
+        for _, v in ipairs(settings.vehicles or {}) do
+            wMax = math.max(wMax, tonumber(v.width) or 0)
+        end
+        local nMin = FPPlanPreview.minHeadlands(settings.kind, wMax)
+        if settings.headlandCount < nMin then
+            trace("récolte de %.1f m : %d tour(s) rangé(s), %d au minimum", wMax, settings.headlandCount, nMin)
+            settings.headlandCount = nMin
+        end
+    end
     settings.angle = c.angle
     settings.angleAuto = c.angle == nil
     c.reverse = true

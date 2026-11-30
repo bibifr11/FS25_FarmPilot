@@ -290,6 +290,9 @@ function AutoDriveHud:createHudAt(hudX, hudY)
 	end
 
 	table.insert(self.hudElements, ADHudButton:new(self.posX + self.gapWidth, self.row4, self.iconWidth, self.iconHeight, "input_toggleAutomaticPickupTarget", nil, nil, nil, nil, nil, nil, nil, "input_ADToggleAutomaticPickupTarget", 1, true))
+	local deliverGear = ADHudButton:new(self.posX + self.gapWidth, self.row4, self.iconWidth, self.iconHeight, "input_fpSeederSettings", nil, nil, nil, nil, nil, nil, nil, "gui_fp_deliver_tooltip", 1, false) -- (30/11) Chargement et livraison : roue dentée unique sur la ligne Charger, voir DeliverJobs.lua (hudIconState)
+	deliverGear.fpDeliverGear = true
+	table.insert(self.hudElements, deliverGear)
 	table.insert(self.hudElements, ADHudButton:new(self.posX + self.gapWidth, self.row4, self.iconWidth, self.iconHeight, "input_fpPlanSettings", nil, nil, nil, nil, nil, nil, nil, "gui_fpPlan_tooltip", 1, false)) -- (17/11) mode Autonome : roue dentée « Plan du champ » sur la ligne Champ (à la place du bouton ci-dessus), voir Gui/FieldPlanGUI.lua
 
 	-- 1st destination

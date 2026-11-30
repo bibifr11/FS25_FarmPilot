@@ -66,6 +66,7 @@ P.T_K = 1.15               -- marge sur la longueur du S tenue par le rayon de b
 P.SHIFT_MARGIN = 2.2       -- m : décalage = G - L/2 + ça (benne entre la coupe et le bord de l'ancienne trace)
 P.PIPE_CLEAR = 2.1         -- m : goulotte au moins à L/2 + ça de l'axe (sinon pas de place pour la benne)
 P.BENNE_HALF = 1.8         -- m : demi-largeur du couloir de la benne
+P.NARROW_MARGIN = 0.4      -- [FP Recul-cote-etroit] m entre le couloir de la benne et la culture (coupe étroite)
 P.BENNE_BACK = 30          -- m de couloir lus derrière la goulotte
 P.BENNE_FRONT = 6          -- m de couloir lus devant la goulotte (tracteur de la benne)
 P.BODY_HALF = 1.8          -- m : demi-largeur de la machine (recul sur sa trace)
@@ -282,6 +283,15 @@ function P.build(task, h, kind)
     local fh = -(g.behind or -4)
     local R = turnRadius(task)
     local shift = min(L, G - L / 2 + P.SHIFT_MARGIN)
+-- [FP-DEBUT Recul-cote-etroit 1.4.4.2]
+    -- (29/11, Oxbo MKB-4TR 3,5 m, Fabien : « elle vide côté culture, elle devrait se décaler comme la moissonneuse ») coupe
+    -- étroite : un décalage d'une largeur laissait le couloir de la benne sur la culture (« couloir de la benne : culture
+    -- debout » à chaque essai, puis pleine sans benne). Recul de côté : décalage assez grand pour que tout le couloir soit
+    -- sur le récolté. Les coupes larges (moissonneuses) gardent exactement leur décalage
+    if kind ~= "poche" then
+        shift = math.max(shift, G + P.BENNE_HALF - L / 2 + P.NARROW_MARGIN)
+    end
+-- [FP-FIN Recul-cote-etroit 1.4.4.2]
     local T = P.shiftLength(shift, R)
     -- distance de recul (avant de lire la trace : la ligne suivie = sa corde)
     local need
@@ -423,8 +433,29 @@ local function driveStep(task, h, st, dt)
     local speed = F().stopSpeed(sEnd - s, st.reverse and P.SPEED_REVERSE or P.SPEED_FORWARD)
     local frac
     if st.reverse then
+-- [FP-DEBUT Recul-articule 1.4.3.1]
+        -- machine articulée : pilotée depuis sa partie arrière, qui mène en recul (FieldWorkTaskGame : reversePose)
+        local rx, rz, rhx, rhz, rW, rOff = nil, nil, nil, nil, nil, nil
+        if io.reversePose ~= nil then
+            rx, rz, rhx, rhz, rW, rOff = io:reversePose()
+        end
+        if rx ~= nil then
+-- [FP-DEBUT Recul-articule2 1.4.3.2]
+            local tx, tz = F().Ref.point(st.ref, s + rOff + math.max(F().LOOK_REVERSE, (FieldWorkTask.RECUL_ARTIC_LOOK or 1.5) * rW))
+-- [FP-FIN Recul-articule2 1.4.3.2]
+            frac = F().steerReverse(rx, rz, rhx, rhz, tx, tz, rW, g.maxSteer)
+-- [FP-DEBUT Recul-articule3 1.4.3.3]
+            local lim = FieldWorkTask.RECUL_ARTIC_STEER or 0.6
+            frac = math.max(-lim, math.min(lim, frac))
+            speed = math.min(speed, FieldWorkTask.RECUL_ARTIC_KMH or 3)
+-- [FP-FIN Recul-articule3 1.4.3.3]
+        else
+-- [FP-FIN Recul-articule 1.4.3.1]
         local tx, tz = F().Ref.point(st.ref, s + F().LOOK_REVERSE)
         frac = F().steerReverse(px, pz, hx, hz, tx, tz, g.wheelBase, g.maxSteer)
+-- [FP-DEBUT Recul-articule 1.4.3.1]
+        end
+-- [FP-FIN Recul-articule 1.4.3.1]
     else
         local tx, tz = F().Ref.point(st.ref, s + P.LOOK)
         frac = F().steerForward(px, pz, hx, hz, tx, tz, g.wheelBase, g.maxSteer)

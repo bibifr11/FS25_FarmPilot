@@ -88,7 +88,7 @@ function ADDeliverJobs.newConfig()
 end
 
 function ADDeliverJobs.newTask()
-    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2 }
+    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2, silo = "", point = "" } -- (30/11) silo/point : vider un silo couloir (DeliverSilo.lua)
 end
 
 function ADDeliverJobs.encode(cfg)
@@ -97,7 +97,7 @@ function ADDeliverJobs.encode(cfg)
     end
     local parts = { "A=" .. (cfg.on and "1" or "0"), "W=" .. esc(cfg.wait) }
     for _, t in ipairs(cfg.tasks or {}) do
-        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), t.cmp == ">" and ">" or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2) }, "|")
+        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), t.cmp == ">" and ">" or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2), esc(t.silo or ""), esc(t.point or "") }, "|")
     end
     return table.concat(parts, ";")
 end
@@ -123,6 +123,7 @@ function ADDeliverJobs.decode(s)
             t.cmp = f[4] == ">" and ">" or "<"
             t.pct = math.max(0, math.min(100, tonumber(f[5] or "") or ADDeliverJobs.DEFAULT_PCT))
             t.prio = math.max(1, math.min(3, tonumber(f[6] or "") or 2))
+            t.silo, t.point = unesc(f[7] or ""), unesc(f[8] or "")
             cfg.tasks[#cfg.tasks + 1] = t
         end
     end
@@ -141,6 +142,9 @@ end
 
 -- tâche complète (produit connu) ; texte de ce qui manque sinon
 function ADDeliverJobs.taskMissing(t)
+    if ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(t) then
+        return nil -- (30/11) produit du silo lu au départ
+    end
     if t.ft == nil or t.ft == "" or g_fillTypeManager == nil or g_fillTypeManager:getFillTypeIndexByName(t.ft) == nil then
         return "product"
     end
@@ -521,6 +525,9 @@ end
 
 -- besoin d'une tâche : { key, entry, why } ou nil, raison
 local function needOf(vehicle, t, ft, entries)
+    if ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(t) then
+        return ADDeliverSilo.need(vehicle, t)
+    end
     local best
     for _, e in ipairs(entries) do
         local want = t.cmp == "<" and e.kind == "in" or t.cmp == ">" and e.kind == "stock"
@@ -686,7 +693,24 @@ function ADDeliverJobs.pick(vehicle, trailers, cfg, entries, onlyFt)
     for _, o in ipairs(order) do
         local t = o.t
         local ft = ftIndexOf(t)
-        if ft ~= nil and (onlyFt == nil or onlyFt == ft) then
+        if ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(t) then
+            -- (30/11) silo couloir : produit du silo, point de chargement près du silo, pas d'échange de remorque
+            local need, why = ADDeliverSilo.need(vehicle, t)
+            ft = need ~= nil and need.source.fillType or ft
+            if need == nil then
+                ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (silo) : %s", nameOf(vehicle), o.i, tostring(why))
+            elseif onlyFt == nil or onlyFt == ft then
+                local loadId, loadName = ADDeliverSilo.pointId(t, need.source)
+                local deliverId, deliverName = destinationFor(vehicle, t, ft, entries, nil)
+                if not trailersAccept(trailers, ft) then
+                    ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (silo) : besoin %s mais la remorque attelée ne prend pas ce produit", nameOf(vehicle), o.i, need.why)
+                elseif loadId ~= nil and deliverId ~= nil then
+                    return { index = o.i, task = t, ft = ft, loadId = loadId, loadName = loadName, deliverId = deliverId, deliverName = deliverName, key = nil, why = need.why, silo = true }
+                else
+                    ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (silo) : besoin %s mais %s", nameOf(vehicle), o.i, need.why, tostring(loadId == nil and loadName or deliverName))
+                end
+            end
+        elseif ft ~= nil and (onlyFt == nil or onlyFt == ft) then
             local accepts = trailersAccept(trailers, ft)
             local need, why = needOf(vehicle, t, ft, entries)
             local swap, swapWhy
@@ -764,6 +788,18 @@ function ADDeliverJobs.nextTask(mode)
     end
     local sm = vehicle.ad.stateModule
     local phase = mode.fpPhase
+    -- (30/11) silo couloir : au point de chargement, attend d'être pleine, puis livre
+    if phase == "siloDrive" and mode.fpJob ~= nil and ADDeliverSilo ~= nil then
+        return ADDeliverSilo.arrived(mode)
+    end
+    if phase == "siloFill" and mode.fpJob ~= nil and ADDeliverSilo ~= nil then
+        local _, share = ADDeliverJobs.loaded(AutoDrive.getAllUnits(vehicle))
+        if ADDeliverSilo.filled(mode, share) then
+            phase = "load"
+        else
+            phase = nil
+        end
+    end
     if phase == "load" and mode.fpJob ~= nil then
         -- chargé : on livre
         mode.fpPhase = "deliver"
@@ -832,6 +868,14 @@ function ADDeliverJobs.nextTask(mode)
     end
     if ft ~= nil and share > ADDeliverJobs.LOADED_SHARE then
         local job = ADDeliverJobs.pickLoaded(vehicle, ft, cfg, entries)
+        -- (30/11) silo couloir pas vide et benne pas pleine : retourne se faire remplir (ne part pas à moitié pleine)
+        if job ~= nil and ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(job.task) and share < ADDeliverSilo.FULL_SHARE then
+            local again = ADDeliverJobs.pick(vehicle, trailers, cfg, entries, ft)
+            if again ~= nil and again.silo and again.task == job.task then
+                ADDeliverJobs.log("%s : benne à %d %%, retourne au silo", nameOf(vehicle), math.floor(share * 100))
+                return ADDeliverJobs.startJob(mode, again)
+            end
+        end
         if job ~= nil then
             mode.fpJob = job
             if job.key ~= nil then
@@ -889,6 +933,9 @@ function ADDeliverJobs.startJob(mode, job)
     sm:setFirstMarkerByWayPointId(job.loadId)
     sm:setSecondMarkerByWayPointId(job.deliverId)
     ADDeliverJobs.log("%s : tâche %d %s : %s → %s (%s)", nameOf(vehicle), job.index, job.task.ft, tostring(job.loadName), tostring(job.deliverName), job.why)
+    if job.silo and ADDeliverSilo ~= nil then
+        return ADDeliverSilo.startJob(mode, job)
+    end
     return LoadAtDestinationTask:new(vehicle, job.loadId)
 end
 
@@ -966,6 +1013,9 @@ function ADDeliverJobs.onStop(mode)
         mode.fpJob = nil
         mode.fpDrop = nil
         mode.fpNoDrop = nil
+        if ADDeliverSilo ~= nil then
+            ADDeliverSilo.onStop(mode.vehicle)
+        end
     end
 end
 
@@ -1136,8 +1186,18 @@ end
 -- HudButton.lua : icônes des 3 lignes = marqueur ; bouton du produit caché ; bouton « Attente » ajouté
 function ADDeliverJobs.hudIconState(btn, vehicle, state)
     local on = ADDeliverJobs.hudOn(vehicle)
-    if btn.fpDeliverWait then
+    -- (30/11) une seule roue dentée « Charger et livrer » sur la ligne Charger, à la place des 3 marqueurs
+    if btn.fpDeliverGear then
         btn.isVisible = on
+        if not on then
+            return state
+        end
+        local st, tip = ADDeliverJobs.hudGear(vehicle)
+        btn.toolTip = tip
+        return st == "ok" and 2 or 1
+    end
+    if btn.fpDeliverWait then
+        btn.isVisible = false
         return 1
     end
     if not on then
@@ -1145,7 +1205,11 @@ function ADDeliverJobs.hudIconState(btn, vehicle, state)
     end
     local a = btn.primaryAction
     if a == "input_toggleAutomaticPickupTarget" or a == "input_toggleAutomaticUnloadTarget" then
+        btn.isVisible = false
         return 1
+    end
+    if a == "input_fpSeederSettings" and btn.fpTrailer then
+        btn.isVisible = false -- la roue de la ligne du bas passe sur la ligne Charger
     end
     if a == "input_toggleLoadByFillLevel" then
         btn.isVisible = false

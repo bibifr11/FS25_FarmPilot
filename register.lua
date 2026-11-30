@@ -398,6 +398,9 @@ source(Utils.getFilename("scripts/Modes/AutonomousHeaderStuck.lua", g_currentMod
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderFieldLead.lua", g_currentModDirectory)) -- (17/11) barre posée dans le champ, amenée au champ suivant : la plus près de la sortie part la première
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderHookup.lua", g_currentModDirectory)) -- gestes du chauffeur : brancher la barre, la verrouiller sur sa remorque
 source(Utils.getFilename("scripts/Modes/AutonomousHarvesterUnloaders.lua", g_currentModDirectory)) -- bennes qui suivent le champ de la moissonneuse
+-- [FP-DEBUT Recolteuse-coupe-integree 1.4.2.9]
+source(Utils.getFilename("scripts/Modes/AutonomousHarvesterBuiltIn.lua", g_currentModDirectory)) -- (29/11) récolteuses à coupe intégrée et arracheuses : mode moissonneuse, départ sans barre, direction articulée
+-- [FP-FIN Recolteuse-coupe-integree 1.4.2.9]
 source(Utils.getFilename("scripts/Modes/AutonomousUnloaderAutoPick.lua", g_currentModDirectory)) -- (16/11) machine au travail sans benne : tracteurs et remorques choisis et envoyés au champ
 source(Utils.getFilename("scripts/Hud/HudHarvester.lua", g_currentModDirectory)) -- HUD Autonome moissonneuse / ensileuse : Champ, Barre, Champ suivant, Barre suivante
 source(Utils.getFilename("scripts/Hud/HudSilo.lua", g_currentModDirectory)) -- (16/11) HUD du mode « Tassage » : lignes Silo et Attente
@@ -460,6 +463,7 @@ source(Utils.getFilename("scripts/Modes/SiloCompactMode.lua", g_currentModDirect
 source(Utils.getFilename("scripts/Modes/LoaderJob.lua", g_currentModDirectory)) -- (16/11) mode « Chargeur » : sources (silos, tas), points de vidage, réglages
 source(Utils.getFilename("scripts/Tasks/LoaderTask.lua", g_currentModDirectory)) -- (16/11) mode « Chargeur » : prendre et vider (fils de UnloadBGATask)
 source(Utils.getFilename("scripts/Modes/LoaderMode.lua", g_currentModDirectory)) -- (16/11) mode « Chargeur » : godet à atteler, trajets par la route, fin et garage
+source(Utils.getFilename("scripts/Manager/DeliverSilo.lua", g_currentModDirectory)) -- (30/11) Chargement et livraison : vider un silo couloir (point de chargement, file, chargeur)
 source(Utils.getFilename("scripts/Manager/GraphManagerGrid.lua", g_currentModDirectory)) -- points du réseau par cases de 100 m : point le plus proche sans parcourir tout le réseau
 source(Utils.getFilename("scripts/Utils/FarmPilotPerf.lua", g_currentModDirectory)) -- commande console fpPerf : temps pris par FarmPilot dans log.txt
 source(Utils.getFilename("scripts/Modes/AutonomousResumeReturn.lua", g_currentModDirectory)) -- mode Autonome : le retour au garage reprend après le chargement de la partie et après la relance d'AutoDrive

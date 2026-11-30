@@ -243,3 +243,112 @@ function ADInputManager:input_parkVehicle(vehicle, farmId, ...)
     end
     return ADParkButton.originalInput(self, vehicle, farmId, ...)
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (29/11) HUD : pendant une tâche interne en Autonome (dépose de remorque, échange de masse…, mode d'avant noté par
+-- rememberMode), le HUD reste sur le mode choisi par le joueur (lignes, icône, colonne des modes). Un changement de
+-- mode au HUD pendant la tâche devient le mode rendu à l'arrêt (le mode ne change pas sous la tâche en cours).
+-- ------------------------------------------------------------------------------------------------------------
+local function heldMode(sm)
+    local v = sm ~= nil and sm.vehicle or nil
+    local saved = v ~= nil and v.ad ~= nil and v.ad.fpModeBeforePark or nil
+    if saved ~= nil and saved.mode ~= nil and sm.active and sm.mode == AutoDrive.MODE_AUTONOMOUS then
+        return saved
+    end
+    return nil
+end
+
+-- changement de mode par le joueur (bouton de mode, colonne des modes) pendant la tâche : true = pris ici
+function ADParkButton.retargetHeld(sm, newMode)
+    local saved = heldMode(sm)
+    if saved == nil or newMode == nil or newMode == AutoDrive.MODE_AUTONOMOUS then
+        return false
+    end
+    if newMode ~= saved.mode and sm:isModeAllowed(newMode) then
+        saved.mode = newMode
+        saved.pickup, saved.unload = false, false
+        ADAutonomousManager.log("%s : mode changé pendant la tâche en cours : %s rendu à l'arrêt", tostring(sm:getName()), tostring(newMode))
+        AutoDrive.Hud.lastUIScale = 0
+    end
+    return true
+end
+
+function ADParkButton.installHudHold()
+    if ADStateModule == nil or ADParkButton.hudHoldInstalled then
+        return
+    end
+    ADParkButton.hudHoldInstalled = true
+    local baseGetHudMode = ADStateModule.getHudMode
+    function ADStateModule:getHudMode()
+        local saved = heldMode(self)
+        if saved ~= nil then
+            return saved.mode
+        end
+        return baseGetHudMode(self)
+    end
+    local baseStepMode = ADStateModule.stepMode
+    if baseStepMode ~= nil then
+        function ADStateModule:stepMode(dir)
+            local saved = heldMode(self)
+            if saved == nil then
+                return baseStepMode(self, dir)
+            end
+            self.mode = saved.mode
+            baseStepMode(self, dir)
+            local newMode = self.mode
+            self.mode = AutoDrive.MODE_AUTONOMOUS
+            ADParkButton.retargetHeld(self, newMode)
+        end
+    end
+    -- (29/11, 1.4.5.4 : HUD changé au départ en Chargement et livraison, « Champ : aucun », lignes de l'Autonome) :
+    -- le HUD se dessine avec le mode montré (toutes les lectures de getMode du HUD), lignes et roues dentées aussi au
+    -- clic ; jamais pendant un bouton d'action (marche/arrêt…), qui doit voir le vrai mode
+    local function withShownMode(vehicle, f, ...)
+        local sm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule or nil
+        local saved = sm ~= nil and heldMode(sm) or nil
+        if saved == nil then
+            return f(...)
+        end
+        local real, shown = sm.mode, saved.mode
+        sm.mode = shown
+        local r = table.pack(FarmPilotCall(f, ...))
+        if sm.mode == shown then
+            sm.mode = real
+        end
+        if not r[1] then
+            ADAutonomousManager.log("ERREUR HUD (mode montré) : %s", tostring(r[2]))
+            return nil
+        end
+        return table.unpack(r, 2, r.n)
+    end
+    ADParkButton.withShownMode = withShownMode
+    if AutoDriveHud ~= nil and AutoDriveHud.drawHud ~= nil then
+        local baseDraw = AutoDriveHud.drawHud
+        function AutoDriveHud:drawHud(vehicle, ...)
+            return withShownMode(vehicle, baseDraw, self, vehicle, ...)
+        end
+    end
+    if AutoDriveHud ~= nil and AutoDriveHud.fpRowKind ~= nil then
+        local baseRowKind = AutoDriveHud.fpRowKind
+        function AutoDriveHud.fpRowKind(vehicle)
+            return withShownMode(vehicle, baseRowKind, vehicle)
+        end
+    end
+    if ADPullDownList ~= nil and ADPullDownList.act ~= nil then
+        local baseListAct = ADPullDownList.act
+        function ADPullDownList:act(vehicle, ...)
+            return withShownMode(vehicle, baseListAct, self, vehicle, ...)
+        end
+    end
+    if ADHudButton ~= nil and ADHudButton.act ~= nil then
+        local baseButtonAct = ADHudButton.act
+        function ADHudButton:act(vehicle, ...)
+            if self.primaryAction == "input_fpSeederSettings" then -- roues dentées : ouvrent une fenêtre
+                return withShownMode(vehicle, baseButtonAct, self, vehicle, ...)
+            end
+            return baseButtonAct(self, vehicle, ...)
+        end
+    end
+end
+
+ADParkButton.installHudHold()

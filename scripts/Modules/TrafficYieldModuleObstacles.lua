@@ -42,7 +42,7 @@ function ADTrafficYieldModule:isPathFree(points, width, roadY, py)
         end
         if g_currentMission.environmentAreaSystem ~= nil and g_currentMission.environmentAreaSystem.getWaterYAtWorldPosition ~= nil then
             local waterY = g_currentMission.environmentAreaSystem:getWaterYAtWorldPosition(p.x, h, p.z)
-            if waterY ~= nil and waterY > h - 0.2 then
+            if waterY ~= nil and waterY - h >= 0.5 then -- [FP Eau-profondeur 1.4.4.4] 29/11 : flaque de boue roulable, eau = 0,5 m de fond au moins
                 return false, false, "eau"
             end
         end
@@ -120,7 +120,7 @@ function ADTrafficYieldModule:isSpotFree(px, py, pz, dirX, dirZ, forward, latera
     -- water check
     if g_currentMission.environmentAreaSystem ~= nil and g_currentMission.environmentAreaSystem.getWaterYAtWorldPosition ~= nil then
         local waterY = g_currentMission.environmentAreaSystem:getWaterYAtWorldPosition(fx, roadY, fz)
-        if waterY ~= nil and waterY > minH - 0.2 then
+        if waterY ~= nil and waterY - minH >= 0.5 then -- [FP Eau-profondeur 1.4.4.4] 29/11 : flaque de boue roulable, eau = 0,5 m de fond au moins
             return false
         end
     end

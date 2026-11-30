@@ -350,7 +350,9 @@ local baseRun = AutoDriveHudInputEventEvent.run
 function AutoDriveHudInputEventEvent:run(connection)
     if self.eventType == AutoDriveHudInputEventEvent.TYPE_FP_MODE then
         if g_server ~= nil and self.vehicle ~= nil and self.vehicle.ad ~= nil and self.vehicle.ad.stateModule ~= nil then
-            self.vehicle.ad.stateModule:setMode(self.value)
+            if not (ADParkButton ~= nil and ADParkButton.retargetHeld ~= nil and ADParkButton.retargetHeld(self.vehicle.ad.stateModule, self.value)) then -- (29/11) tâche interne en cours : mode rendu à l'arrêt, voir AutonomousParkButton.lua
+                self.vehicle.ad.stateModule:setMode(self.value)
+            end
         end
         return
     end

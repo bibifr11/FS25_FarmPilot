@@ -438,6 +438,7 @@ function PathFinderModule:startPathPlanningTo(targetPoint, targetVector)
     self.fallBackMode2 = false  -- disable restrict to field border
     self.fallBackMode3 = false  -- disable avoid fruit
     self.max_pathfinder_steps = PathFinderModule.MAX_PATHFINDER_STEPS_TOTAL * self.pathFinderTime
+    self.rangeBaseSteps = nil -- portée de recherche agrandie (extendRangeIfTooFar) : repart de la portée normale
 
     self.fruitToCheck = nil
     self.trainHalfWidth = self:getTrainWidth() / 2 + PathFinderModule.FRUIT_CHECK_CORRIDOR_MARGIN
@@ -795,7 +796,9 @@ function PathFinderModule:update(dt)
             print(string.format("[AD-Fin] %s: pas de chemin avec des cases de %.1f m (%s)", self:getLogName(), self.minTurnRadius, self:getDiagText()))
             self:dumpSearchMap("aucun chemin", nil, nil)
         end
-        if smallerGridAllowed then
+        if self:extendRangeIfTooFar() then
+            -- target out of reach of the search: more steps, same cells (PathFinderModuleGrid.lua)
+        elseif smallerGridAllowed then
             self:shrinkGrid()
         elseif self:startRearFallback() then
             -- no clean route to the pipe: go behind the harvester, on its own harvested track

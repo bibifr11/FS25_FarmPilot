@@ -102,6 +102,28 @@ function ADLoadPoint.productsAt(marker, farmId)
             FarmPilotCall(triggerProducts, trigger, farmId, set)
         end
     end
+    -- [FP-DEBUT Box-dans-matieres 1.4.2.1]
+    -- silos couloirs (box) pres du point : leur produit (ensilage...) dans la liste, comme un silo
+    if ADLoaderJob ~= nil and ADTriggerManager.getBunkerSilos ~= nil then
+        for _, silo in pairs(safe(ADTriggerManager.getBunkerSilos) or {}) do
+            local a = silo ~= nil and silo.bunkerSiloArea or nil
+            if a ~= nil and a.sx ~= nil and not safe(ADLoaderJob.siloClosed, silo) then
+                local px = { a.sx, a.wx, a.hx, a.wx + a.hx - a.sx, 0.5 * (a.wx + a.hx) }
+                local pz = { a.sz, a.wz, a.hz, a.wz + a.hz - a.sz, 0.5 * (a.wz + a.hz) }
+                local near = false
+                for i = 1, 5 do
+                    if (px[i] - wp.x) ^ 2 + (pz[i] - wp.z) ^ 2 <= ADLoadPoint.RADIUS ^ 2 then
+                        near = true
+                    end
+                end
+                local ft = near and safe(ADLoaderJob.siloFillType, silo) or nil
+                if type(ft) == "number" and ft > 0 then
+                    set[ft] = true
+                end
+            end
+        end
+    end
+    -- [FP-FIN Box-dans-matieres 1.4.2.1]
     for ft, _ in pairs(set) do
         if ft ~= (FillType ~= nil and FillType.UNKNOWN or 0) then
             list[#list + 1] = ft

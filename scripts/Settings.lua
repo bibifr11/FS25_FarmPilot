@@ -2160,3 +2160,28 @@ function AutoDrive.getMaxTriggerDistance(vehicle)
     end
     return distance
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- FarmPilot (29/11) : moissonneuses et ensileuses, réglages du véhicule par défaut « Restreindre au champ » = Oui
+-- et « Éviter les cultures » = Non (manœuvres plus faciles) ; une seule fois par machine (fpHarvestDefaults),
+-- seulement si le réglage est encore à l'ancien défaut : un choix du joueur (Strict, Oui...) est gardé et il peut
+-- ensuite le changer.
+-- ------------------------------------------------------------------------------------------------------------
+AutoDrive.FP_HARVEST_DEFAULTS = { restrictToField = { old = 1, new = 2 }, avoidFruit = { old = 2, new = 1 } }
+
+function AutoDrive.fpHarvesterDefaults(vehicle)
+    local ad = vehicle ~= nil and vehicle.ad or nil
+    if ad == nil or ad.settings == nil or ad.fpHarvestDefaultsDone then
+        return
+    end
+    ad.fpHarvestDefaultsDone = true
+    for name, d in pairs(AutoDrive.FP_HARVEST_DEFAULTS) do
+        local s = ad.settings[name]
+        if s ~= nil and s.current == d.old then
+            s.current = d.new
+            s.new = d.new
+            print(string.format("[FP-Reglages] %s : %s mis à « %s » (défaut des machines de récolte)", tostring(vehicle.getName ~= nil and vehicle:getName() or "?"),
+                name, tostring(s.values ~= nil and s.values[d.new])))
+        end
+    end
+end

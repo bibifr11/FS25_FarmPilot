@@ -19,6 +19,7 @@
 
 local T = FieldWorkTask
 local log = FieldWorkTask.log
+local F = FieldWorkTaskFollow
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglages
@@ -88,6 +89,134 @@ function T:updateUnfold(dt)
     end
     self:setState("start")
     self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (28/11, champ 27, Patriot 4450 36 m : bras dépliés au départ au point 8, au bord du champ, dans les arbres, machine
+-- bloquée) épandeur ou pulvérisateur à bras (traîné ou automoteur) : jamais de dépli au bord du champ. Au départ, si
+-- les bras dépliés sortiraient du champ ou toucheraient un obstacle (arbre, haie, poteau), il part bras repliés ;
+-- contrôle tous les BOOM_CHECK_MS ms : dès que toute la largeur des bras a la place (sur le champ, sans obstacle, à
+-- l'endroit de l'outil et BOOM_AHEAD m devant), arrêt et dépli, puis la jonction reprend. Toujours replié au début du
+-- travail (outil sur un morceau à baisser) : arrêt et attente sur place, jamais de dépli dans les arbres.
+-- ------------------------------------------------------------------------------------------------------------
+T.BOOM_MIN_WIDTH = 12   -- m : bras à partir de cette largeur de travail
+T.BOOM_STEP = 2         -- m entre deux points contrôlés sur la largeur
+T.BOOM_MARGIN = 0       -- m de plus de chaque côté (obstacles ; la passe de bord met le bout des bras sur le contour)
+T.BOOM_AHEAD = 4        -- m : 2e ligne contrôlée devant l'outil
+T.BOOM_CHECK_MS = 500
+T.BOOM_OBST_HALF = 0.5  -- m autour de chaque point contrôlé (obstacles fixes)
+T.BOOM_FIELD_TOL = 0.5  -- m : bout des bras contrôlé sur le champ à ça près (passe de bord : bout des bras sur le contour)
+
+local function isBoom(o)
+    local f = o.spec_foldable
+    return (o.spec_sprayer ~= nil or o.spec_fertilizingSprayer ~= nil) and f ~= nil and f.foldingParts ~= nil and #f.foldingParts > 0
+end
+
+-- largeur des bras, ou nil si aucun outil à bras replié
+function T:boomWidth()
+    local io = self.io
+    local any = false
+    for _, o in ipairs(io ~= nil and io.tools or {}) do
+        if isBoom(o) and o.getIsUnfolded ~= nil then
+            local ok, unfolded = FarmPilotCall(o.getIsUnfolded, o)
+            if ok and unfolded == false then
+                any = true
+            end
+        end
+    end
+    local w = self.geo ~= nil and tonumber(self.geo.width) or nil
+    local pw = self.plan ~= nil and tonumber(self.plan.width) or nil
+    if pw ~= nil and (w == nil or pw > w) then w = pw end
+    if not any or w == nil or w < T.BOOM_MIN_WIDTH then
+        return nil
+    end
+    return w
+end
+
+-- true si toute la largeur des bras dépliés est sur le champ et libre, là où est l'outil
+function T:boomClear(w)
+    local io = self.io
+    if io == nil or io.onField == nil or io.tractorPose == nil then
+        return true
+    end
+    local x, z, hx, hz = io:tractorPose()
+    local lx, lz = F.left(hx, hz)
+    local behind = self.geo ~= nil and self.geo.behind or 0
+    -- champ : largeur de travail à BOOM_FIELD_TOL près (sur la passe de bord, le bout des bras est sur le contour) ;
+    -- obstacles : largeur + BOOM_MARGIN
+    local half = w / 2 + T.BOOM_MARGIN
+    local fieldHalf = math.max(w / 2 - T.BOOM_FIELD_TOL, 0)
+    for _, along in ipairs({ -behind, -behind + T.BOOM_AHEAD }) do
+        local cx, cz = x + hx * along, z + hz * along
+        local d = -half
+        while d <= half + 0.01 do
+            local px, pz = cx + lx * d, cz + lz * d
+            if math.abs(d) <= fieldHalf + 0.01 and io:onField(px, pz) ~= true then
+                return false, d
+            end
+            if FPPlanBorder ~= nil and FPPlanBorder.obstacleAt ~= nil then
+                local ok, what = pcall(FPPlanBorder.obstacleAt, px, pz, T.BOOM_OBST_HALF)
+                if ok and what ~= nil then
+                    return false, d
+                end
+            end
+            d = d + T.BOOM_STEP
+        end
+    end
+    return true
+end
+
+-- au départ : true si le dépli est remis à plus tard (bras repliés, ils n'ont pas la place ici)
+function T:boomUnfoldLater()
+    local w = self:boomWidth()
+    if w == nil then
+        return false
+    end
+    local ok, d = self:boomClear(w)
+    if ok then
+        return false
+    end
+    self.unfoldLater = { w = w, t = self.io:now() }
+    log("%s : bras de %.0f m : pas la place de les déplier ici (bord du champ ou obstacle à %.0f m de côté) : il part bras repliés, dépli dès qu'ils ont la place",
+        self:name(), w, d or 0)
+    return true
+end
+
+-- pendant la jonction : true si la tâche s'arrête pour déplier (ou attend la place)
+function T:checkBoomUnfold(dt)
+    local u = self.unfoldLater
+    local now = self.io:now()
+    local st = self.state
+    if st ~= "approche" and st ~= "chemin" and st ~= "manoeuvre" and st ~= "rang" and st ~= "start" then
+        return false
+    end
+    local working = st == "rang"
+    if not working and now - (u.t or 0) < T.BOOM_CHECK_MS then
+        return false
+    end
+    u.t = now
+    if self:boomClear(u.w) then
+        self.unfoldLater = nil
+        log("%s : bras de %.0f m : la place est libre ici : arrêt et dépli", self:name(), u.w)
+        self:resetDriving()
+        self.io:prepareTool()
+        if self:startUnfold() then
+            return true
+        end
+        self:startJoin(self:joinIndexFrom(self.idx), nil, "dépli des bras")
+        return true
+    end
+    if working then
+        -- jamais de dépli dans les arbres : attente sur place, nouvel essai
+        self.io:hold(dt)
+        self:noteWait("pas la place de déplier les bras")
+        if not u.waitLogged then
+            u.waitLogged = true
+            log("%s : ATTENTION travail à commencer bras repliés, pas la place de les déplier : arrêt sur place", self:name())
+        end
+        return true
+    end
+    return false
 end
 
 -- ------------------------------------------------------------------------------------------------------------

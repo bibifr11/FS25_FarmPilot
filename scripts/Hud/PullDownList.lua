@@ -107,6 +107,12 @@ function ADPullDownList:fpDeliverRow(vehicle)
     return self.type == ADPullDownList.TYPE_FILLTYPE and not self.fpTrailer and not self.fpNext and not self.fpFront and not self.fpHeader and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn(vehicle)
 end
 
+-- (29/11) Chargement et livraison : lignes Charger / Livrer / Attente fixes (réglées par la roue dentée, le clic
+-- ouvre sa fenêtre, voir act) : pas de flèche de menu déroulant
+function ADPullDownList:fpDeliverFixed(vehicle)
+    return self:fpDeliverRow(vehicle) or (self.type ~= ADPullDownList.TYPE_FILLTYPE and ADDeliverJobs ~= nil and ADDeliverJobs.hudOn(vehicle))
+end
+
 -- modes avec benne : ligne « Outil avant » réduite à « aucun / Masse auto », voir Modes/MassAutoModes.lua
 function ADPullDownList:fpModesFront(vehicle)
     return self.fpFront == true and not self.fpNext and not self.fpHeader and ADMassAutoModes ~= nil and ADMassAutoModes.rowOn(vehicle)
@@ -222,7 +228,9 @@ function ADPullDownList:onDraw(vehicle, uiScale)
 
     if self.state == ADPullDownList.STATE_COLLAPSED then
         self.ovBG:render()
-        self.ovExpand:render()
+        if not self:fpDeliverFixed(vehicle) then
+            self.ovExpand:render()
+        end
 
         local order = self.order or self.type
         if (AutoDrive.pullDownListExpanded ~= 0) and ((AutoDrive.pullDownListExpanded > order and AutoDrive.pullDownListDirection == ADPullDownList.EXPANDED_UP) or (AutoDrive.pullDownListExpanded < order and AutoDrive.pullDownListDirection == ADPullDownList.EXPANDED_DOWN)) then

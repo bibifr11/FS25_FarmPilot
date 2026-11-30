@@ -88,7 +88,7 @@ function ADDeliverJobs.newConfig()
 end
 
 function ADDeliverJobs.newTask()
-    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2, silo = "", point = "" } -- (30/11) silo/point : vider un silo couloir (DeliverSilo.lua)
+    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2, silo = "", point = "", fill = "" } -- (30/11) silo/point : vider un silo couloir (DeliverSilo.lua)
 end
 
 function ADDeliverJobs.encode(cfg)
@@ -97,7 +97,7 @@ function ADDeliverJobs.encode(cfg)
     end
     local parts = { "A=" .. (cfg.on and "1" or "0"), "W=" .. esc(cfg.wait) }
     for _, t in ipairs(cfg.tasks or {}) do
-        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), t.cmp == ">" and ">" or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2), esc(t.silo or ""), esc(t.point or "") }, "|")
+        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), t.cmp == ">" and ">" or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2), esc(t.silo or ""), esc(t.point or ""), t.fill == "1" and "1" or "" }, "|")
     end
     return table.concat(parts, ";")
 end
@@ -124,6 +124,7 @@ function ADDeliverJobs.decode(s)
             t.pct = math.max(0, math.min(100, tonumber(f[5] or "") or ADDeliverJobs.DEFAULT_PCT))
             t.prio = math.max(1, math.min(3, tonumber(f[6] or "") or 2))
             t.silo, t.point = unesc(f[7] or ""), unesc(f[8] or "")
+            t.fill = f[9] == "1" and "1" or "" -- (30/11) point à remplir (DeliverSilo.lua)
             cfg.tasks[#cfg.tasks + 1] = t
         end
     end
@@ -528,6 +529,9 @@ local function needOf(vehicle, t, ft, entries)
     if ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(t) then
         return ADDeliverSilo.need(vehicle, t)
     end
+    if ADDeliverSilo ~= nil and ADDeliverSilo.isFillTask(t) then
+        return { key = nil, entry = nil, why = "point à remplir " .. t.load } -- toujours : la benne attend d'être remplie
+    end
     local best
     for _, e in ipairs(entries) do
         local want = t.cmp == "<" and e.kind == "in" or t.cmp == ">" and e.kind == "stock"
@@ -710,6 +714,17 @@ function ADDeliverJobs.pick(vehicle, trailers, cfg, entries, onlyFt)
                     ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (silo) : besoin %s mais %s", nameOf(vehicle), o.i, need.why, tostring(loadId == nil and loadName or deliverName))
                 end
             end
+        elseif ft ~= nil and (onlyFt == nil or onlyFt == ft) and ADDeliverSilo ~= nil and ADDeliverSilo.isFillTask(t) then
+            -- (30/11) point à remplir : la benne va au marqueur et y attend d'être pleine
+            local wp = markerWp(t.load)
+            local deliverId, deliverName = destinationFor(vehicle, t, ft, entries, nil)
+            if not trailersAccept(trailers, ft) then
+                ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (%s, point à remplir) : la remorque attelée ne prend pas ce produit", nameOf(vehicle), o.i, t.ft)
+            elseif wp ~= nil and deliverId ~= nil then
+                return { index = o.i, task = t, ft = ft, loadId = wp.id, loadName = t.load, deliverId = deliverId, deliverName = deliverName, key = nil, why = "point à remplir", silo = true }
+            else
+                ADDeliverJobs.logOnce(vehicle, "t" .. o.i, "%s : tâche %d (%s, point à remplir) : %s", nameOf(vehicle), o.i, t.ft, wp == nil and ("marqueur « " .. t.load .. " » introuvable") or tostring(deliverName))
+            end
         elseif ft ~= nil and (onlyFt == nil or onlyFt == ft) then
             local accepts = trailersAccept(trailers, ft)
             local need, why = needOf(vehicle, t, ft, entries)
@@ -866,10 +881,18 @@ function ADDeliverJobs.nextTask(mode)
             return ADDeliverJobs.startJob(mode, again)
         end
     end
+    -- (30/11) un chargeur la remplit (godet vidé dedans depuis moins de 2 min, Tasks/LoaderTask.lua) : attend d'être pleine
+    if ft ~= nil and share > ADDeliverJobs.LOADED_SHARE and share < 0.97 and ADLoaderJob ~= nil and ADLoaderJob.isServed ~= nil and ADLoaderJob.isServed(vehicle) then
+        ADDeliverJobs.logOnce(vehicle, "served", "%s : un chargeur la remplit (%d %%), attend d'être pleine", nameOf(vehicle), math.floor(share * 100))
+        mode.state = PickupAndDeliverMode.STATE_INIT
+        mode.fpWaitWhy = "chargeur"
+        mode.fpPhase = "wait"
+        return DeliverWaitTask:new(vehicle, mode.fpWaitWhy)
+    end
     if ft ~= nil and share > ADDeliverJobs.LOADED_SHARE then
         local job = ADDeliverJobs.pickLoaded(vehicle, ft, cfg, entries)
         -- (30/11) silo couloir pas vide et benne pas pleine : retourne se faire remplir (ne part pas à moitié pleine)
-        if job ~= nil and ADDeliverSilo ~= nil and ADDeliverSilo.isSiloTask(job.task) and share < ADDeliverSilo.FULL_SHARE then
+        if job ~= nil and ADDeliverSilo ~= nil and ADDeliverSilo.isWaitFillTask(job.task) and share < ADDeliverSilo.FULL_SHARE then
             local again = ADDeliverJobs.pick(vehicle, trailers, cfg, entries, ft)
             if again ~= nil and again.silo and again.task == job.task then
                 ADDeliverJobs.log("%s : benne à %d %%, retourne au silo", nameOf(vehicle), math.floor(share * 100))

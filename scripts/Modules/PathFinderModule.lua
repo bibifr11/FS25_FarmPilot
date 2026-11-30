@@ -799,6 +799,7 @@ function PathFinderModule:update(dt)
         if self:extendRangeIfTooFar() then
             -- target out of reach of the search: more steps, same cells (PathFinderModuleGrid.lua)
         elseif smallerGridAllowed then
+            self:restoreRangeBeforeShrink()
             self:shrinkGrid()
         elseif self:startRearFallback() then
             -- no clean route to the pipe: go behind the harvester, on its own harvested track

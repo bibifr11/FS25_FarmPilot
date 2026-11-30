@@ -302,7 +302,9 @@ end
 function AutoDrive.localize(text)
 	for m in text:gmatch("$l10n_.-;") do
 		local l10n = m:gsub("$l10n_", ""):gsub(";", "")
-		text = text:gsub(m, g_i18n:getText(l10n))
+		-- (30/11) texte traduit avec « % » (« 100 % », « %100 ») : échappé, sinon erreur « invalid use of '%' in replacement string »
+		local tr = tostring(g_i18n:getText(l10n)):gsub("%%", "%%%%")
+		text = text:gsub((m:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")), tr)
 	end
 	return text
 end

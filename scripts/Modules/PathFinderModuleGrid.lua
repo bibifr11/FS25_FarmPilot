@@ -119,6 +119,9 @@ function PathFinderModule:extendRangeIfTooFar()
         return false -- pas épuisés : non, autre cause
     end
     self.rangeBaseSteps = self.rangeBaseSteps or limit
+    if self.rangeBaseSteps == math.huge then
+        return false -- cases déjà affinées : la portée ne grandit plus
+    end
     local maxSteps = self.rangeBaseSteps * PathFinderModule.RANGE_MAX_FACTOR
     if limit >= maxSteps then
         return false
@@ -128,6 +131,15 @@ function PathFinderModule:extendRangeIfTooFar()
         self:getLogName(), steps, self.max_pathfinder_steps, maxSteps))
     self:autoRestart()
     return true
+end
+
+-- avant des cases plus fines : la portée agrandie ne sert plus (même surface, plus loin impossible), retour à la
+-- portée normale et pas de nouvel agrandissement ensuite (une destination hors d'atteinte ne coûte pas 4 fois plus)
+function PathFinderModule:restoreRangeBeforeShrink()
+    if self.rangeBaseSteps ~= nil and (self.max_pathfinder_steps or 0) > self.rangeBaseSteps then
+        self.max_pathfinder_steps = self.rangeBaseSteps
+    end
+    self.rangeBaseSteps = math.huge
 end
 
 -- ------------------------------------------------------------------------------------------------------------

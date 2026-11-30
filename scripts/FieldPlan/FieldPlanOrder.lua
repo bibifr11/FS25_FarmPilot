@@ -332,7 +332,7 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
     -- (99 % du calcul) tournait d'une traite. (30/11) appel protégé avec pauses (FPPlan.pcallYield) : pauses permises,
     -- une erreur du catalogue reste limitée à cette manœuvre.
     local direct = bld.tick ~= nil and FPPlan ~= nil and FPPlan.pcallYield ~= nil and not FPPlan.yieldInPcall()
-        and coroutine ~= nil and coroutine.isyieldable ~= nil and coroutine.isyieldable()
+        and FPPlan.canPause ~= nil and FPPlan.canPause()
     ctx.direct = direct or nil
     local ok, c, w
     if direct then
@@ -584,7 +584,7 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         -- du candidat servent seulement à l'aperçu (preview, jamais rangé : FPPlanStore ne garde pas les tables)
         local preview = {}
         if cand ~= nil and ctx ~= nil then
-            local okP, pts = pcall(O.candidatePoints, bld, ctx, cand)
+            local okP, pts = FPPlan.pcallYield(O.candidatePoints, bld, ctx, cand) -- (30/11) candidatePoints fait des pauses (bld.tick) : pas dans un pcall simple
             if okP and type(pts) == "table" then
                 for _, p in ipairs(pts) do
                     preview[#preview + 1] = { x = p.x, z = p.z, reverse = p.reverse == true }

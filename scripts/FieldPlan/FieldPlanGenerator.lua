@@ -742,6 +742,56 @@ end
 local Job = {}
 Job.__index = Job
 
+-- (30/11, 1.4.6.8 champ 13 : jeu figé 38 s, « prêt en 1 images » pour TOUS les plans en jeu) en jeu, la pause du calcul
+-- étalé n'était jamais faite : elle dépendait de coroutine.isyieldable(), qui ne dit pas oui en jeu. Pause permise
+-- aussi dans une coroutine du calcul (FPPlan.ownThreads) quand une pause simple a été vérifiée possible (yieldWorks).
+FPPlan.ownThreads = setmetatable({}, { __mode = "k" })
+function FPPlan.yieldWorks()
+    if FPPlan.yieldOk == nil then
+        local ok = false
+        if coroutine ~= nil and coroutine.create ~= nil and coroutine.yield ~= nil then
+            local okC, co = pcall(coroutine.create, function()
+                coroutine.yield()
+            end)
+            if okC and co ~= nil then
+                local okR = pcall(coroutine.resume, co)
+                ok = okR and coroutine.status(co) == "suspended"
+            end
+        end
+        FPPlan.yieldOk = ok
+    end
+    return FPPlan.yieldOk
+end
+
+function FPPlan.canPause()
+    if coroutine == nil or coroutine.running == nil then
+        return false
+    end
+    if coroutine.isyieldable ~= nil then
+        local ok, y = pcall(coroutine.isyieldable)
+        if ok and y then
+            return true
+        end
+    end
+    local co = coroutine.running()
+    return co ~= nil and FPPlan.ownThreads[co] == true and FPPlan.yieldWorks()
+end
+
+-- journal (une fois) : ce que le jeu permet pour le calcul étalé
+function FPPlan.logPauseSupport()
+    if FPPlan.pauseLogged then
+        return
+    end
+    FPPlan.pauseLogged = true
+    local isy = "absent"
+    if coroutine ~= nil and coroutine.isyieldable ~= nil then
+        local ok, y = pcall(coroutine.isyieldable)
+        isy = ok and tostring(y) or ("erreur " .. tostring(y))
+    end
+    FPPlan.log("calcul étalé : coroutine %s, isyieldable %s, pause simple %s, pause dans un pcall %s, pause permise ici %s",
+        coroutine ~= nil and "oui" or "non", isy, tostring(FPPlan.yieldWorks()), tostring(FPPlan.yieldInPcall()), tostring(FPPlan.canPause()))
+end
+
 function FPPlan.newJob(input)
     local job = setmetatable({ input = input, done = false, plan = nil, reason = nil, progress = 0 }, Job)
     job.hash = FPPlan.hashInput(input or {})
@@ -752,7 +802,7 @@ function FPPlan.newJob(input)
     local function tick(n)
         job.used = job.used + (n or 1)
         job.ops = (job.ops or 0) + (n or 1)
-        if job.co ~= nil and coroutine.isyieldable() then
+        if job.co ~= nil and FPPlan.canPause() then
             if job.clock ~= nil then
                 if job.used >= 200 then
                     job.used = 0
@@ -863,13 +913,14 @@ end
 -- reste limitée à cet appel (false, erreur), comme pcall. Hors calcul étalé, ou pause permise dans un pcall : pcall.
 local unpackArgs = unpack or table.unpack
 function FPPlan.pcallYield(fn, ...)
-    if FPPlan.yieldInPcall() or coroutine == nil or coroutine.isyieldable == nil or not coroutine.isyieldable() then
+    if FPPlan.yieldInPcall() or not FPPlan.canPause() then
         return pcall(fn, ...)
     end
     local n, args = select("#", ...), { ... }
     local co = coroutine.create(function()
         return fn(unpackArgs(args, 1, n))
     end)
+    FPPlan.ownThreads[co] = true
     local function pack(...)
         return select("#", ...), { ... }
     end
@@ -887,7 +938,7 @@ end
 
 -- true : le calcul étalé peut faire des pauses dans un appel protégé (pcall en banc, FPPlan.pcallYield en jeu)
 function FPPlan.canYieldProtected()
-    return FPPlan.yieldInPcall() or (coroutine ~= nil and coroutine.isyieldable ~= nil and coroutine.isyieldable())
+    return FPPlan.yieldInPcall() or FPPlan.canPause()
 end
 
 -- avance d'un pas ; renvoie true quand le calcul est fini (réussi ou non)
@@ -908,7 +959,11 @@ function Job:step(budget, clock)
         self.done = true
     else
         if self.co == nil then
-            self.co = coroutine.create(self.fn)
+            self.co = coroutine.create(function()
+                FPPlan.logPauseSupport()
+                self.fn()
+            end)
+            FPPlan.ownThreads[self.co] = true
         end
         ok, err = coroutine.resume(self.co)
         if coroutine.status(self.co) == "dead" then

@@ -338,7 +338,7 @@ function M.newJob(input)
     local job = setmetatable({ input = input, done = false, used = 0, budget = M.DEFAULT_BUDGET }, Job)
     local function tick(n)
         job.used = job.used + (n or 1)
-        if job.co ~= nil and coroutine.isyieldable() and job.used >= job.budget then
+        if job.co ~= nil and job.used >= job.budget and (FPPlan ~= nil and FPPlan.canPause ~= nil and FPPlan.canPause()) then -- (30/11) comme FPPlan
             job.used = 0
             coroutine.yield()
         end
@@ -358,6 +358,9 @@ function Job:step(budget)
     self.used = 0
     if self.co == nil then
         self.co = coroutine.create(self.fn)
+        if FPPlan ~= nil and FPPlan.ownThreads ~= nil then
+            FPPlan.ownThreads[self.co] = true
+        end
     end
     local ok, err = coroutine.resume(self.co)
     if coroutine.status(self.co) == "dead" then

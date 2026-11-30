@@ -55,13 +55,13 @@ function AutoDriveMessageEvent:run(connection)
     else
         -- If the event is coming from the server
         if g_dedicatedServer == nil then
-            -- localization
-            self.text = AutoDrive.localize(self.text)
-
-            -- formatting
+            -- (30/11) mise en forme avant la traduction : un « % » du texte traduit (« 100 % », « %100 ») n'est pas lu par string.format
             if #self.args > 0 then
                 self.text = string.format(self.text, unpack(self.args))
             end
+
+            -- localization
+            self.text = AutoDrive.localize(self.text)
 
             if not self.isNotification then
                 ADMessagesManager:addMessage(self.vehicle, self.messageType, self.text, self.duration)

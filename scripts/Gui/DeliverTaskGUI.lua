@@ -243,7 +243,7 @@ function ADDeliverTaskGui:refreshItems()
     elseif self.mode == "markers" then
         info = t(self.markerFor == "wait" and "gui_fp_deliver_pickWait" or (self.markerFor == "load" and "gui_fp_deliver_pickFrom" or "gui_fp_deliver_pickTo"))
         local cur = self.markerFor == "wait" and d.wait or d.tasks[self.taskIndex][self.markerFor]
-        local siloTk = self.markerFor == "load" and ADDeliverSilo.isSiloTask(d.tasks[self.taskIndex])
+        local siloTk = self.markerFor == "load" and ADDeliverSilo.isWaitFillTask(d.tasks[self.taskIndex])
         add(self.rows, { kind = "markerPick", name = "", text = self.markerFor == "wait" and t("gui_fp_deliver_park") or t("gui_fp_deliver_auto"), value = (cur == "" and not siloTk) and t("gui_ad_seeder_current") or "" })
         -- (30/11) départ : les silos couloirs aussi (vider un silo, DeliverSilo.lua)
         if self.markerFor == "load" and ADTriggerManager ~= nil then
@@ -266,7 +266,7 @@ function ADDeliverTaskGui:refreshItems()
         end
         local n = 0
         for _, m in ipairs(sortedMarkers()) do
-            if served == nil or served[m.name] ~= nil or m.name == cur then
+            if served == nil or served[m.name] ~= nil or (m.name == cur and not siloTk) then
                 local value = served ~= nil and (served[m.name] or "") or ((m.group ~= nil and m.group ~= "All") and m.group or "")
                 if prices[m.name] ~= nil then
                     value = ADDeliverJobs.perTonText(prices[m.name]) .. "  ·  " .. value
@@ -275,6 +275,15 @@ function ADDeliverTaskGui:refreshItems()
                     value = t("gui_ad_seeder_current") .. (value ~= "" and (" · " .. value) or "")
                 end
                 add(self.rows, { kind = "markerPick", name = m.name, text = m.name, value = value })
+                n = n + 1
+            end
+        end
+        -- (30/11) départ : tous les marqueurs aussi, en « point à remplir » (la benne y attend d'être pleine)
+        if self.markerFor == "load" then
+            local tk = d.tasks[self.taskIndex]
+            for _, m in ipairs(sortedMarkers()) do
+                local isCur = ADDeliverSilo.isFillTask(tk) and tk.load == m.name
+                add(self.rows, { kind = "fillPick", name = m.name, text = m.name, value = (isCur and (t("gui_ad_seeder_current") .. " · ") or "") .. t("gui_fp_deliver_fillPoint") })
                 n = n + 1
             end
         end
@@ -291,6 +300,12 @@ function ADDeliverTaskGui:refreshItems()
             add(self.rows, { kind = "deliver", text = t("gui_fp_deliver_to"), value = placeText(tk.deliver, "gui_fp_deliver_autoTo") .. "  >" })
             add(self.rows, { kind = "info", text = t("gui_fp_deliver_product"), value = ftTitle(tk.ft) })
             add(self.rows, { kind = "info", text = t("gui_fp_deliver_level"), value = t("gui_fp_deliver_siloEmpty") })
+        elseif ADDeliverSilo.isFillTask(tk) then
+            -- (30/11) point à remplir : marqueur, arrivée, produit ; niveau = jusqu'à pleine
+            add(self.rows, { kind = "load", text = t("gui_fp_deliver_from"), value = tk.load .. " (" .. t("gui_fp_deliver_fillPoint") .. ")  >" })
+            add(self.rows, { kind = "deliver", text = t("gui_fp_deliver_to"), value = placeText(tk.deliver, "gui_fp_deliver_autoTo") .. "  >" })
+            add(self.rows, { kind = "product", text = t("gui_fp_deliver_product"), value = ftTitle(tk.ft) .. "  >" })
+            add(self.rows, { kind = "info", text = t("gui_fp_deliver_level"), value = t("gui_fp_deliver_untilFull") })
         else
         add(self.rows, { kind = "load", text = t("gui_fp_deliver_from"), value = placeText(tk.load, "gui_fp_deliver_autoFrom") .. "  >" })
         add(self.rows, { kind = "deliver", text = t("gui_fp_deliver_to"), value = placeText(tk.deliver, "gui_fp_deliver_autoTo") .. "  >" })
@@ -360,9 +375,13 @@ function ADDeliverTaskGui:act(row)
         self.mode, self.markerFor = "markers", "point"
         keep = 1
     elseif row.kind == "siloPick" and tk ~= nil then
-        tk.silo, tk.load, tk.point = row.key, "", ""
+        tk.silo, tk.load, tk.point, tk.fill = row.key, "", "", ""
         local ftd = row.src.fillType ~= nil and g_fillTypeManager:getFillTypeByIndex(row.src.fillType) or nil
         tk.ft = ftd ~= nil and ftd.name or tk.ft
+        self.mode = "task"
+        keep = 2
+    elseif row.kind == "fillPick" and tk ~= nil then
+        tk.load, tk.fill, tk.silo, tk.point = row.name, "1", "", ""
         self.mode = "task"
         keep = 2
     elseif row.kind == "pointPick" and tk ~= nil then
@@ -435,7 +454,7 @@ function ADDeliverTaskGui:act(row)
         elseif tk ~= nil then
             tk[self.markerFor] = row.name
             if self.markerFor == "load" then
-                tk.silo, tk.point = "", "" -- (30/11) un marqueur à la place du silo
+                tk.silo, tk.point, tk.fill = "", "", "" -- (30/11) un marqueur à la place du silo / du point à remplir
             end
             self.mode = "task"
             keep = self.markerFor == "load" and 1 or (ADDeliverSilo.isSiloTask(tk) and 3 or 2)

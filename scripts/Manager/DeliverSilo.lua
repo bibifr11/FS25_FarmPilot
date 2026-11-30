@@ -28,6 +28,7 @@ ADDeliverSilo.QUEUE_DIST = 30      -- m : la benne suivante attend à cette dist
 ADDeliverSilo.AT_POINT = 12        -- m : benne au point
 ADDeliverSilo.FULL_SHARE = 0.97    -- part de remplissage : pleine
 ADDeliverSilo.EMPTY_WAIT = 20000   -- ms sans rien de plus dans la benne, silo vide : elle part
+ADDeliverSilo.FILL_IDLE = 300000   -- (30/11) ms : point à remplir, plus rien depuis 5 min et déjà chargée : part avec ce qu'elle a
 ADDeliverSilo.MIN_LITERS = 500     -- L : en dessous, le silo est vide (restes que le godet ne prend pas)
 
 local function log(fmt, ...)
@@ -56,6 +57,17 @@ end
 
 function ADDeliverSilo.isSiloTask(t)
     return t ~= nil and t.silo ~= nil and t.silo ~= ""
+end
+
+-- (30/11) « point à remplir » : n'importe quel marqueur (attente camions au bord du champ...) ; la benne y attend
+-- d'être pleine (chariots à vis, ensileuses, chargeurs...), même file qu'au silo
+function ADDeliverSilo.isFillTask(t)
+    return t ~= nil and not ADDeliverSilo.isSiloTask(t) and t.fill == "1" and t.load ~= nil and t.load ~= ""
+end
+
+-- tâche où la benne attend au point d'être remplie (silo couloir ou point à remplir)
+function ADDeliverSilo.isWaitFillTask(t)
+    return ADDeliverSilo.isSiloTask(t) or ADDeliverSilo.isFillTask(t)
 end
 
 -- source du silo de la tâche (ADLoaderJob.siloSource), ou nil
@@ -265,6 +277,11 @@ function DeliverSiloFillTask:setUp()
     v.ad.specialDrivingModule:stopVehicle()
     self.trailers = AutoDrive.getAllUnits(v)
     AutoDrive.setTrailerCoverOpen(v, self.trailers, true) -- bâche ouverte : le godet peut vider
+    self.fill = self.job ~= nil and ADDeliverSilo.isFillTask(self.job.task)
+    if self.fill then
+        log("%s : point à remplir « %s » : attend d'être pleine", nameOf(v), tostring(self.job.task.load))
+        return
+    end
     local s = self.job ~= nil and ADDeliverSilo.source(self.job.task) or nil
     log("%s : silo : au point de chargement, attend d'être pleine", nameOf(v))
     ADDeliverSilo.startLoader(v, s)
@@ -285,6 +302,13 @@ function DeliverSiloFillTask:update(dt)
         self.sinceChange = 0
     else
         self.sinceChange = self.sinceChange + dt
+    end
+    if self.fill then
+        if self.sinceChange >= ADDeliverSilo.FILL_IDLE and share > ADDeliverJobs.LOADED_SHARE then
+            log("%s : point à remplir : plus rien depuis %d min, part avec %d %%", nameOf(v), ADDeliverSilo.FILL_IDLE / 60000, math.floor(share * 100))
+            return self:finished()
+        end
+        return
     end
     if self.sinceChange >= ADDeliverSilo.EMPTY_WAIT then
         self.sinceChange = 0

@@ -169,14 +169,23 @@ function ADMassAuto.fullLoad(tool)
     return total
 end
 
-local function wheelNodes(v)
-    local out = {}
+-- groundOnly : seulement les roues qui touchent le sol (s'il y en a) ; (30/11) les roues des ailes d'un semoir
+-- replié (Valtra Momentum 18 : ailes repliées vers l'avant, roues en l'air) déplaçaient l'appui vers l'avant :
+-- 0,0 t sur le tracteur replié, 2,0 t déplié
+local function wheelNodes(v, groundOnly)
+    local out, grounded = {}, {}
     local wheels = v.spec_wheels ~= nil and v.spec_wheels.wheels or nil
     for _, w in ipairs(wheels or {}) do
         local node = w.repr or w.driveNode or w.node
         if node ~= nil and node ~= 0 then
             out[#out + 1] = node
+            if w.physics ~= nil and w.physics.hasGroundContact then
+                grounded[#grounded + 1] = node
+            end
         end
+    end
+    if groundOnly and #grounded > 0 then
+        return grounded
     end
     return out
 end
@@ -283,6 +292,15 @@ local function kindOf(tool, input)
     return "traine"
 end
 
+-- outil repliable : true déplié, false replié (ou en mouvement), nil pas repliable
+function ADMassAuto.isUnfolded(tool)
+    local spec = tool ~= nil and tool.spec_foldable or nil
+    if spec == nil or not spec.hasFoldingParts or tool.getIsUnfolded == nil then
+        return nil
+    end
+    return tool:getIsUnfolded() == true
+end
+
 -- masse avant conseillée (kg) pour cet outil attelé à l'arrière de ce tracteur ; info pour le journal ; nil si
 -- le calcul est impossible
 function ADMassAuto.advisedKg(vehicle, tool)
@@ -322,10 +340,11 @@ function ADMassAuto.advisedKg(vehicle, tool)
     local tzJ = zIn(tref, input.node)
     local kind = kindOf(tool, input)
     local charge
+    local foldNote = ""
     if kind == "porte" then
         charge = { m = tm, z = zH - (tzJ - tzG) }
     else
-        local tw = wheelNodes(tool)
+        local tw = wheelNodes(tool, true)
         local sz = 0
         for _, node in ipairs(tw) do
             sz = sz + zIn(tref, node)
@@ -333,6 +352,16 @@ function ADMassAuto.advisedKg(vehicle, tool)
         local tzW = #tw > 0 and sz / #tw or tzG
         local bras = tzW - tzJ
         local part = math.abs(bras) < 0.05 and 0 or math.max(0, math.min(1, (tzW - tzG) / bras))
+        -- (30/11) outil repliable : la part sur le tracteur est celle du travail (déplié), gardée par outil ; replié,
+        -- on reprend la dernière mesurée dépliée (le 728 avait pris une masse outil déplié puis l'avait reposée une
+        -- fois l'outil replié)
+        local unfolded = ADMassAuto.isUnfolded(tool)
+        if unfolded == true then
+            tool.fpMassWorkPart = part
+        elseif unfolded == false and tool.fpMassWorkPart ~= nil then
+            part = tool.fpMassWorkPart
+            foldNote = ", part mesurée déplié"
+        end
         charge = { m = tm * part, z = zH }
     end
     -- centre de la masse avant : 0,4 m devant l'attelage avant (comme AutoSwitch)
@@ -347,8 +376,8 @@ function ADMassAuto.advisedKg(vehicle, tool)
     if kg == nil then
         return nil, "calcul impossible"
     end
-    local info = string.format("tracteur %.1f t%s, outil %s %.1f t%s (%.1f t sur le tracteur), règle %s", m, tr.quatreRM and "" or " (2 roues motrices)", kind, tm,
-        load > 0 and string.format(" dont %.1f t de charge (moitié de %.1f t)", half, load) or "", charge.m, rule)
+    local info = string.format("tracteur %.1f t%s, outil %s %.1f t%s (%.1f t sur le tracteur%s), règle %s", m, tr.quatreRM and "" or " (2 roues motrices)", kind, tm,
+        load > 0 and string.format(" dont %.1f t de charge (moitié de %.1f t)", half, load) or "", charge.m, foldNote, rule)
     return kg, info, kind
 end
 

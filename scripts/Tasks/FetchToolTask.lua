@@ -354,8 +354,30 @@ function ADFetchToolTask:holdVehicle(dt)
     self.vehicle.ad.specialDrivingModule:update(dt)
 end
 
+-- (30/11) trace de vitesse des manœuvres outil / masse (versions privées) : une ligne par seconde, dans masse.xml
+ADFetchToolTask.SPEED_TRACE_MS = 1000
+function ADFetchToolTask.speedTrace(vehicle, what)
+    if vehicle == nil or vehicle.ad == nil or ADTraces == nil or ADTraces.isOn == nil or not ADTraces.isOn() then
+        return
+    end
+    local now = g_time or 0
+    if vehicle.ad.fpSpeedTraceAt ~= nil and now - vehicle.ad.fpSpeedTraceAt < ADFetchToolTask.SPEED_TRACE_MS then
+        return
+    end
+    vehicle.ad.fpSpeedTraceAt = now
+    local dpm = vehicle.ad.drivePathModule
+    local sd = vehicle.ad.smoothDrive
+    local sdm = vehicle.ad.specialDrivingModule
+    print(string.format("[FarmPilot Autonome] [Masses] %s : manœuvre %s : roule %.1f km/h (sens %s), limite chemin %s, demandé %s, accélérateur %s",
+        tostring(vehicle.ad.stateModule:getName()), tostring(what), math.abs((vehicle.lastSpeedReal or 0) * 3600), tostring(vehicle.movingDirection),
+        dpm ~= nil and type(dpm.speedLimit) == "number" and string.format("%.1f (%s)", dpm.speedLimit, tostring(dpm.fpSpeedWhyNow or "?")) or "-",
+        sd ~= nil and type(sd.lastTarget) == "number" and string.format("%.1f", sd.lastTarget) or "-",
+        sd ~= nil and type(sd.lastPedal) == "number" and string.format("%.2f", sd.lastPedal) or "-"))
+end
+
 function ADFetchToolTask:update(dt)
     self.timer = self.timer + dt
+    ADFetchToolTask.speedTrace(self.vehicle, "prise d'outil, état " .. tostring(self.state))
     if self.tool == nil or self.tool.isDeleted then
         self:finish("gone")
         return
@@ -481,7 +503,9 @@ function ADFetchToolTask:update(dt)
             self.onCurve = false
             self:setState(ADFetchToolTask.STATE_STOPPING)
         else
+            self.vehicle.ad.fpToolPath = true
             dpm:update(dt)
+            self.vehicle.ad.fpToolPath = nil
             if self:updateBlocked(dt) then
                 return
             end

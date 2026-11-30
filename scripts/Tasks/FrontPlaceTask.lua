@@ -191,6 +191,9 @@ end
 
 function ADFrontPlaceTask:update(dt)
     self.timer = self.timer + dt
+    if ADFetchToolTask ~= nil and ADFetchToolTask.speedTrace ~= nil then
+        ADFetchToolTask.speedTrace(self.vehicle, "dépose, état " .. tostring(self.state))
+    end
     if self.tool == nil or self.tool.isDeleted or self.tool.getAttacherVehicle == nil or self.tool:getAttacherVehicle() == nil then
         self:holdVehicle(dt)
         self:finish("gone")
@@ -259,7 +262,9 @@ function ADFrontPlaceTask:update(dt)
             self.onCurve = false
             self:setState(ADFrontPlaceTask.STATE_STOPPING)
         else
+            self.vehicle.ad.fpToolPath = true
             dpm:update(dt)
+            self.vehicle.ad.fpToolPath = nil
             -- (27/11, essai 21:06, masse vers « Ma$se 2 ») arrêté par un obstacle (coupe à maïs garée) sur le chemin
             -- calculé : il attendait sans fin. Nouveau calcul d'ici, BLOCKED_REPLANS fois, puis « pas de chemin »
             if not self.onCurve then
@@ -528,6 +533,9 @@ end
 
 function ADFrontBackOffTask:update(dt)
     self.timer = self.timer + dt
+    if ADFetchToolTask ~= nil and ADFetchToolTask.speedTrace ~= nil then
+        ADFetchToolTask.speedTrace(self.vehicle, self.driving and "sortie vers la route" or "recul")
+    end
     local v = self.vehicle
     local sdm = v.ad.specialDrivingModule
     local name = tostring(v.ad.stateModule:getName())
@@ -543,7 +551,9 @@ function ADFrontBackOffTask:update(dt)
             self:finish()
             return
         end
+        v.ad.fpToolPath = true
         dpm:update(dt)
+        v.ad.fpToolPath = nil
         if math.abs(v.lastSpeedReal or 0) < 0.0003 then
             self.stuck = (self.stuck or 0) + dt
         else

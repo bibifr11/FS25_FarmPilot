@@ -4,6 +4,7 @@ ADDrivePathModule.LOOKAHEADDISTANCE = 20
 ADDrivePathModule.MAXLOOKAHEADPOINTS = 20
 ADDrivePathModule.MAX_SPEED_DEVIATION = 6
 ADDrivePathModule.END_RAMP = 35          -- m (27/11) : chemin calculé, freinage de fin de route dès cette distance
+ADDrivePathModule.TOOL_PATH_SPEED = 10    -- km/h (30/11) : chemin de manœuvre vers un outil, une masse ou leur place
 ADDrivePathModule.END_RAMP_SLOPE = 0.4   -- km/h par mètre au-delà de 8 m (30 m : 16,8 km/h ; 15 m : 10,8 km/h)
 ADDrivePathModule.MAX_STEERING_ANGLE = 30
 ADDrivePathModule.PAUSE_TIMEOUT = 3000
@@ -370,6 +371,9 @@ function ADDrivePathModule:followWaypoints(dt)
         if ADGroundSpeeds ~= nil then self:fpCap(ADGroundSpeeds.getSpeedLimit(self, x, y, z), "sol") end
         -- portail fermé devant : ralentir, s'arrêter tant qu'il n'est pas ouvert (GateManager.lua)
         if ADGates ~= nil then self:fpCap(ADGates.getSpeedLimit(self), "portail devant") end
+        -- (30/11) chemin de manœuvre vers un outil / une masse, vers sa place, ou sortie vers la route : il roulait à
+        -- 23 km/h sur 30 m de gravier (728, masse « Ma$se 2 ») ; drapeau posé par FetchToolTask / FrontPlaceTask
+        if self.vehicle.ad.fpToolPath then self:fpCap(ADDrivePathModule.TOOL_PATH_SPEED, "manœuvre vers un outil") end
 
         if self.vehicle.ad.trailerModule:isUnloadingToBunkerSilo() then
             -- drive through bunker silo

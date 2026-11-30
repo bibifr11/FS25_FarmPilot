@@ -593,6 +593,7 @@ function LoaderTask:driveToBGAUnloadInit(dt)
     if not self.unloadToTrigger and self.targetTrailer ~= nil and self.fpTrailerLine ~= nil and self:fpTrailerLine() ~= nil then
         self.fpTrPhase = nil
         self.fpTrTurned = nil
+        self.fpTrWide = nil
         self.fpTrRecN = nil
         self.fpTrHoldUntil = nil
         self.fpTrGiveUpLogged = nil
@@ -1676,10 +1677,13 @@ function LoaderTask:fpLineApproach(dt, node)
     -- jusqu'à l'entrée pour rien) ; pas au-delà du point d'approche
     if not self.fpLinePre and self.fpLinePhase == nil then
         self.fpLinePre = true
-        if s > -ADLoaderJob.LINE_APPROACH + ADLoaderJob.LINE_PRED_MIN and sTip < -ADLoaderJob.LINE_END - 1 then
+        -- (1.4.8.8) seulement tournée vers le silo (log 1.4.8.6 20h15:52 : dos au silo, cap 152 deg, prévision « ? »,
+        -- recul quand même) ; départ près de l'entrée compris (log 20h09 : fourche à 2,8 m, contrôle sauté)
+        if s > -ADLoaderJob.LINE_APPROACH + ADLoaderJob.LINE_PRED_MIN and sTip < -ADLoaderJob.LINE_END - 0.3
+            and math.abs(head) <= ADLoaderJob.LINE_PRE_HEAD then
             self.fpLinePred = nil
             local _, pyP, ptP = self:fpLinePredictOk(s, lat, -math.rad(head), self:fpArtAngle(node, dx, dz), MathUtil.vector2Length(tx - px, tz - pz))
-            if pyP == nil or math.abs(pyP) > tol or math.abs(math.deg(ptP)) > ADLoaderJob.LINE_HEAD then
+            if pyP ~= nil and (math.abs(pyP) > tol or math.abs(math.deg(ptP)) > ADLoaderJob.LINE_HEAD) then
                 log("%s : ligne silo : d'ici l'entree serait de travers (prevision : fourche cote %s m, cap %s deg), recule d'abord", nameOf(v),
                     pyP ~= nil and string.format("%.2f", pyP) or "?", ptP ~= nil and string.format("%.0f", -math.deg(ptP)) or "?")
                 self.fpLinePhase = "recul"
@@ -2402,6 +2406,7 @@ ADLoaderJob.AIM_MAX = 80             -- deg : angle d'approche de la ligne au pl
 ADLoaderJob.AIM_R = 1.1              -- courbe de redressement : rayon de braquage x 1,1
 ADLoaderJob.AIM_STRAIGHT = 1         -- m de ligne droite ajoutés à la courbe (plus le temps de braquage)
 ADLoaderJob.TRAILER_BACK_CAP = 30    -- deg : cap voulu borné pendant le recul de correction
+ADLoaderJob.TRAILER_BACK_K = 0.25    -- (1.4.8.8) recul de correction : gain sur l'écart (avant LINE_BACK_K, 0,25)
 ADLoaderJob.TRAILER_BACK_MIN = 2     -- m reculés au moins
 ADLoaderJob.TRAILER_BACK_MAX = 35    -- m du bord au plus
 ADLoaderJob.TRAILER_RECUL_MAX = 3
@@ -2412,8 +2417,8 @@ ADLoaderJob.PRED_STEP = 0.1          -- s : pas de la prévision
 ADLoaderJob.PRED_STEPS = 350
 ADLoaderJob.PRED_TURNS = { 0, 3, 6, 10, 15, 20, 30, 40, 55, 70 } -- deg de plus essayés pendant le recul en tournant
 ADLoaderJob.PRED_TURN_MAX = 140      -- deg : pas de marche avant prévue si elle doit tourner de plus que ça
-ADLoaderJob.PRED_TOL = 0.4           -- m : prévision « en face » (moitié de TRAILER_TOL)
-ADLoaderJob.PRED_HEAD = 6            -- deg (moitié de TRAILER_HEAD)
+ADLoaderJob.PRED_TOL = 0.6           -- m : prévision « en face » (1.4.8.8 : 0,4 -> 0,6, recul de rattrapage plus court ; TRAILER_TOL 0,8)
+ADLoaderJob.PRED_HEAD = 9           -- deg (1.4.8.8 : 6 -> 9 ; TRAILER_HEAD 12)
 ADLoaderJob.fpTurnR = ADLoaderJob.fpTurnR or setmetatable({}, { __mode = "k" })
 ADLoaderJob.fpTurnG = ADLoaderJob.fpTurnG or setmetatable({}, { __mode = "k" })
 ADLoaderJob.fpTurnShare = ADLoaderJob.fpTurnShare or setmetatable({}, { __mode = "k" })
@@ -2526,6 +2531,88 @@ local function fpPredictBack(P, s, y, t, g, side, da)
     end
     return s, y, t, g
 end
+
+-- [FP-DEBUT Chargeur-benne-large 1.4.9.0]
+-- (30/11 20h20, log 1.4.8.6) cour courte : entrée du silo à 18 m en face de la benne, sortie du silo à 11,5 m de la
+-- benne dos à elle. Recul en tournant de 5 m puis marche avant : arrivée à 3 m avec 31 deg de travers, recul de
+-- correction de 16,6 m jusque dans le silo (68 s en tout). Reculer en tournant rapproche de la benne : il manque
+-- 6 m de profondeur pour finir le demi-tour en une marche avant. Rejoué sur le banc hors jeu, puis :
+-- si aucune fin du recul en tournant n'arrive en face, RECUL DE CÔTÉ : après l'arc, recul tout droit (la machine
+-- est alors en travers : elle s'écarte de la ligne sans se rapprocher de la benne), jusqu'à ce que la prévision de
+-- la marche avant LARGE arrive en face. Marche avant large : droit vers la tangente du cercle de redressement
+-- (rayon x WIDE_R, fin à WIDE_MARGIN m avant le point de contrôle) — elle s'éloigne d'abord de la benne s'il le
+-- faut — puis le cercle, puis la loi habituelle. Fourche gardée en position route jusqu'à la fin du cercle (plus
+-- d'arrêt de levage en plein virage : log 20h20:41-46, 5 s d'arrêt, articulation revenue à 0, cap -44 -> -51 deg).
+-- Seulement : machine articulée, et prévision habituelle très de travers (plus de WIDE_STD_HEAD deg ou WIDE_STD_Y m,
+-- sinon le recul de correction est court). Pas de place derrière (capteurs) ou prévision jamais en face : suite
+-- comme avant (marche avant, recul de correction). Banc (288 départs de cette cour, 11 à 14 m de la benne) :
+-- recul de correction dans 22 cas au lieu de 288, 35 s au lieu de 45 ; il faut environ 20 m libres à côté de la
+-- ligne ; avec un obstacle à 17 m, même durée qu'avant.
+ADLoaderJob.WIDE_BACKS = { 2, 4, 6, 8, 10, 12 }       -- m de recul de côté essayés
+ADLoaderJob.WIDE_TURNS = { 0, 5, 10, 15, 20, 30, 40, 50, 60 } -- deg de plus essayés avant le recul de côté
+ADLoaderJob.WIDE_NEAR = 4.5                           -- m du bord de la benne : fin du recul de côté (machine en travers)
+ADLoaderJob.WIDE_GUARD = 0.5                          -- m de marge sur WIDE_NEAR dans les essais
+ADLoaderJob.WIDE_HEAD_MAX = 115                       -- deg : recul de côté seulement sous ce cap
+ADLoaderJob.WIDE_SCORE = 1.3                          -- essai retenu : note au plus (2 = limite « en face »)
+ADLoaderJob.WIDE_STOP_SCORE = 1.0                     -- fin du recul de côté : note de la prévision au plus
+ADLoaderJob.WIDE_STD_Y = 2                            -- m, deg : recul de côté seulement si la prévision habituelle arrive plus
+ADLoaderJob.WIDE_STD_HEAD = 20                        -- de travers que ça (sinon le recul de correction est court)
+ADLoaderJob.WIDE_CREEP_COST = 3                       -- choix : + 3 x m dont le recul de côté rapproche de la benne
+ADLoaderJob.WIDE_BACK_STOP = 1.5                      -- m libres derrière : fin du recul de côté (4 km/h)
+ADLoaderJob.WIDE_TURN_COST = 0.3                      -- choix : m de recul de côté + 0,3 x m d'arc
+ADLoaderJob.WIDE_BACK_MAX = 14                        -- m de recul de côté au plus
+ADLoaderJob.WIDE_MARGIN = 1.0                         -- m entre la fin du cercle et la ligne droite d'arrivée
+ADLoaderJob.WIDE_R = 1.15                             -- cercle de la marche avant large : rayon de braquage x 1,15
+ADLoaderJob.WIDE_LEAD = 0.6                           -- braquage d'avance : part du temps de braquage
+ADLoaderJob.WIDE_IN = 2                               -- m : retour vers le cercle quand elle est dedans
+ADLoaderJob.WIDE_LIFT_HEAD = 15                       -- deg : fourche levée seulement sous ce cap
+local function fpWideAim(P, s, y, t, g)
+    local Rw = P.R * ADLoaderJob.WIDE_R
+    local sC = -(P.check + P.fork + ADLoaderJob.WIDE_MARGIN)
+    local sg = y > 0 and 1 or -1
+    local ds, dy = sC - s, -Rw + sg * y -- (repère miroir : machine du côté des cotes négatives)
+    if s >= sC and dy < 0 then
+        return fpForwardAim(P, s, y, t, g) -- cercle fini : loi habituelle
+    end
+    local D = math.sqrt(ds * ds + dy * dy)
+    local tb = -sg * (t - P.share * g)
+    local beta, ff = math.pi / 2, 1
+    if D >= Rw then
+        beta = math.asin(Rw / D)
+        -- braquage d'avance : dès que la tangente est à moins de la distance parcourue pendant le braquage
+        local x = math.sqrt(D * D - Rw * Rw)
+        if x > ADLoaderJob.WIDE_LEAD * P.v * P.gmax / P.rate then
+            ff = 0
+        end
+    else
+        beta = beta + math.atan((Rw - D) / ADLoaderJob.WIDE_IN) -- dans le cercle : ressortir
+    end
+    local want = math.atan2(dy, ds) + beta
+    return -sg * (fpWrap(want - tb) - ff * P.lim * P.R / Rw)
+end
+
+-- PRÉVISION d'un recul tout droit de b m (braquage ramené à 0) ; renvoie la pose et le braquage à la fin
+local function fpPredictBackStraight(P, s, y, t, g, b)
+    local dtS = ADLoaderJob.PRED_STEP
+    local v = -P.vBack
+    local done = 0
+    while done < b do
+        local dg = math.max(-P.rate * dtS, math.min(P.rate * dtS, -g))
+        g = g + dg
+        local td
+        if P.art then
+            td = (v * math.sin(g) + P.lr * dg / dtS) / (P.lf * math.cos(g) + P.lr)
+        else
+            td = v * g / P.R
+        end
+        s = s + v * math.cos(t) * dtS
+        y = y + v * math.sin(t) * dtS
+        t = fpWrap(t + td * dtS)
+        done = done - v * dtS
+    end
+    return s, y, t, g
+end
+-- [FP-FIN Chargeur-benne-large 1.4.9.0]
 
 local function fpPredScore(py, pt)
     if py == nil then
@@ -2738,6 +2825,7 @@ function LoaderTask:fpTrTurnPlan(P, s, lat, t, g, side)
         -- tour d'essais fini : cap d'arrêt = celui du meilleur essai
         if m.best < 99 then
             m.stopCap, m.stopScore = m.bestCap, m.best
+            m.stopY, m.stopT = m.bestY, m.bestT -- (1.4.9.0)
             self.fpTrPred = { at = g_time or 0, y = m.bestY, t = m.bestT, score = m.best }
         end
         m.i, m.best = #list, nil
@@ -2747,6 +2835,71 @@ function LoaderTask:fpTrTurnPlan(P, s, lat, t, g, side)
     end
     return nil
 end
+
+-- [FP-DEBUT Chargeur-benne-large 1.4.9.0]
+-- pendant le recul en tournant : un essai par appel « tourner encore de WIDE_TURNS deg, reculer droit de WIDE_BACKS m,
+-- puis marche avant large ». Tour d'essais fini : m.done, m.stopCap (cap d'arrêt de l'arc) si un essai arrive en face.
+function LoaderTask:fpTrWidePlan(P, s, lat, t, g, side)
+    local turns, backs = ADLoaderJob.WIDE_TURNS, ADLoaderJob.WIDE_BACKS
+    local m = self.fpTrWideP
+    if m == nil then
+        m = { i = 1, j = 1 }
+        self.fpTrWideP = m
+    end
+    local tb = math.abs(t - P.share * g)
+    for _ = 1, 2 do
+    local da, b = math.rad(turns[m.i]), backs[m.j]
+    if tb - da >= math.rad(ADLoaderJob.TURN_PHI_MIN) then
+        local bs, by, bt, bg = s, lat, t, g
+        if da > 0 then
+            bs, by, bt, bg = fpPredictBack(P, s, lat, t, g, side, da)
+        end
+        local sArc = bs
+        bs, by, bt, bg = fpPredictBackStraight(P, bs, by, bt, bg, b)
+        if -bs >= ADLoaderJob.WIDE_NEAR + ADLoaderJob.WIDE_GUARD then
+            P.aim = fpWideAim
+            local py, pt = fpPredict(P, bs, by, bt, bg, ADLoaderJob.TURN_HOLD / 1000)
+            P.aim = nil
+            -- (choix : le moins de recul de côté, sans se rapprocher de la benne)
+            local cost = ADLoaderJob.WIDE_TURN_COST * da * P.R + b + ADLoaderJob.WIDE_CREEP_COST * math.max(0, bs - sArc)
+            if fpPredScore(py, pt) <= ADLoaderJob.WIDE_SCORE and (m.best == nil or cost < m.best) then
+                m.best, m.bestCap, m.bestB = cost, tb - da, b
+            end
+        end
+    end
+    m.j = m.j + 1
+    if m.j > #backs then
+        m.j = 1
+        m.i = m.i + 1
+        if m.i > #turns then
+            m.i = 1
+            m.done = true
+            m.stopCap, m.stopB = m.bestCap, m.bestB
+            m.best, m.bestCap, m.bestB = nil, nil, nil
+            break
+        end
+    end
+    end
+    return m
+end
+
+-- vrai si, d'ici, un recul tout droit puis la marche avant large arrive en face
+function LoaderTask:fpTrWideNow(P, s, lat, t, g)
+    for _, b in ipairs(ADLoaderJob.WIDE_BACKS) do
+        local bs, by, bt, bg = fpPredictBackStraight(P, s, lat, t, g, b)
+        if -bs < ADLoaderJob.WIDE_NEAR + ADLoaderJob.WIDE_GUARD then
+            return false
+        end
+        P.aim = fpWideAim
+        local py, pt = fpPredict(P, bs, by, bt, bg, ADLoaderJob.TURN_HOLD / 1000)
+        P.aim = nil
+        if fpPredScore(py, pt) <= ADLoaderJob.WIDE_SCORE then
+            return true
+        end
+    end
+    return false
+end
+-- [FP-FIN Chargeur-benne-large 1.4.9.0]
 
 function LoaderTask:getDriveStrategyToTrailer(dt)
     local e, dx, dz = self:fpTrailerLine()
@@ -2884,6 +3037,31 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
         elseif onSide and math.abs(tb) <= math.rad(ADLoaderJob.TURN_PHI_MAX) then
             -- prévision : la marche avant d'ici arrive en face, ou tourner plus ne ferait pas mieux -> on y va
             why = self:fpTrTurnPlan(P, s, lat, t, g, side)
+            -- [FP-DEBUT Chargeur-benne-large 1.4.9.0] « au mieux » (pas en face) : d'abord chercher un recul de côté
+            if why ~= "prevision en face" and P.art then -- (machines articulées seulement : réglé sur le banc pour elles)
+                local pl = self.fpTrPlan
+                if pl ~= nil and pl.stopScore ~= nil and (pl.stopScore <= 2 or (pl.stopY ~= nil
+                    and math.abs(pl.stopY) <= ADLoaderJob.WIDE_STD_Y
+                    and math.abs(math.deg(pl.stopT)) <= ADLoaderJob.WIDE_STD_HEAD)) then
+                    -- (un arrêt « en face » est prévu plus loin sur l'arc, ou « au mieux » arrive presque en face : le
+                    -- recul de correction sera court, rien à chercher)
+                else
+                    local w = self:fpTrWidePlan(P, s, lat, t, g, side)
+                    if not w.done then
+                        why = nil
+                    elseif w.stopCap ~= nil then
+                        why = nil
+                        if math.abs(tb) <= w.stopCap + math.rad(0.5) then
+                            why = "recul de cote"
+                        end
+                    end
+                end
+            end
+            -- [FP-FIN Chargeur-benne-large 1.4.9.0]
+        end
+        -- [Chargeur-benne-large 1.4.9.0] arc fini près de la benne, machine en travers : recul de côté si un essai arrive en face
+        if why == "trop pres de la benne" and P.art and onSide and math.abs(tb) <= math.rad(ADLoaderJob.WIDE_HEAD_MAX) and self:fpTrWideNow(P, s, lat, t, g) then
+            why = "recul de cote"
         end
         if why ~= nil then
             if arc.r ~= nil then
@@ -2893,7 +3071,16 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
             log("%s : ligne benne : recul en tournant fini (%s) : cap %.0f deg, cote %.2f m, %.1f m du bord, recule de %.1f m, prevision fourche cote %s m cap %s deg",
                 nameOf(v), why, head, lat, -s, moved, m ~= nil and m.y ~= nil and string.format("%.2f", m.y) or "?",
                 m ~= nil and m.t ~= nil and string.format("%.0f", -math.deg(m.t)) or "?")
-            self:fpTrSetPhase(nil)
+            if why == "recul de cote" then
+                -- [Chargeur-benne-large 1.4.9.0] même sens de marche : pas d'arrêt
+                self.fpTrPhase = "cote"
+                self.fpTrPred, self.fpTrPlan, self.fpTrWideP = nil, nil, nil
+                self.fpBackStart, self.fpBackSince, self.fpBackWaitUntil, self.fpBackSensorSince, self.fpBackSensorLogged = nil, nil, nil, nil, nil
+                self.fpTrCote = { x = px, z = pz, tb = tb }
+            else
+                self:fpTrSetPhase(nil)
+                self.fpTrWideP = nil
+            end
             self.fpTrTurned = true
         else
             -- braqué à fond, l'avant vers le côté choisi (le cap tourne toujours dans le même sens)
@@ -2903,6 +3090,44 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
             return self.DRIVESTRATEGY_REVERSE
         end
     end
+
+    -- [FP-DEBUT Chargeur-benne-large 1.4.9.0] recul de côté : tout droit, jusqu'à ce que la marche avant large arrive en face
+    if self.fpTrPhase == "cote" then
+        local c = self.fpTrCote
+        local moved = MathUtil.vector2Length(px - c.x, pz - c.z)
+        local why = nil
+        if -s < ADLoaderJob.WIDE_NEAR then
+            why = "trop pres de la benne"
+        elseif moved >= ADLoaderJob.WIDE_BACK_MAX then
+            why = "recul maxi"
+        elseif sp ~= nil and sp.AR < ADLoaderJob.WIDE_BACK_STOP then
+            why = string.format("plus que %.1f m libres derriere", sp.AR)
+        elseif moved >= 1 and self:fpBackBlocked(dt) then
+            why = "bloquee derriere"
+        elseif moved >= 0.5 then
+            P.aim = fpWideAim
+            local _, sc = self:fpTrPredict(P, s, lat, t, g)
+            P.aim = nil
+            if sc <= ADLoaderJob.WIDE_STOP_SCORE then
+                why = "prevision en face"
+            elseif moved >= 2 and c.best ~= nil and c.best <= 1.6 and sc > c.best + 0.3 then
+                why = "prevision en face, ne s'ameliore plus"
+            end
+            c.best = math.min(c.best or sc, sc)
+        end
+        if why ~= nil then
+            local m = self.fpTrPred
+            log("%s : ligne benne : recul de cote fini (%s) : cap %.0f deg, cote %.2f m, %.1f m du bord, recule de %.1f m, prevision fourche cote %s m cap %s deg",
+                nameOf(v), why, head, lat, -s, moved, m ~= nil and m.y ~= nil and string.format("%.2f", m.y) or "?",
+                m ~= nil and m.t ~= nil and string.format("%.0f", -math.deg(m.t)) or "?")
+            self:fpTrSetPhase(nil)
+            self.fpTrWide = true
+        else
+            self.targetPoint = { x = px - hx * 10, z = pz - hz * 10 } -- braquage ramené droit (comme la prévision)
+            return self.DRIVESTRATEGY_REVERSE
+        end
+    end
+    -- [FP-FIN Chargeur-benne-large 1.4.9.0]
 
     -- 3. recul de correction : jusqu'à ce que la prévision de la marche avant arrive en face
     if self.fpTrPhase == "recul" then
@@ -2928,7 +3153,7 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
             local rx, rz = px - hx * ADLoaderJob.LINE_BACK_AHEAD, pz - hz * ADLoaderJob.LINE_BACK_AHEAD
             local _, latR = lineCoords(e, dx, dz, rx, rz)
             local capMaxR = math.rad(ADLoaderJob.TRAILER_BACK_CAP)
-            local wantR = math.max(-capMaxR, math.min(capMaxR, math.atan(ADLoaderJob.LINE_BACK_K * latR)))
+            local wantR = math.max(-capMaxR, math.min(capMaxR, math.atan(ADLoaderJob.TRAILER_BACK_K * latR)))
             local wxR, wzR = dx * math.cos(wantR) - dz * math.sin(wantR), dz * math.cos(wantR) + dx * math.sin(wantR)
             self.targetPoint = { x = px - wxR * 10, z = pz - wzR * 10 }
             return self.DRIVESTRATEGY_REVERSE
@@ -2939,6 +3164,7 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
             self.fpTrRecN = (self.fpTrRecN or 0) + 1
             log("%s : ligne benne : pas en face (fourche cote %.2f m, cap %.0f deg), recul n°%d", nameOf(v), latTip, head, self.fpTrRecN)
             self:fpTrSetPhase("recul")
+            self.fpTrWide = nil
             self.fpTrRecS = s
             self.targetPoint = { x = px - hx * 10, z = pz - hz * 10 }
             return self.DRIVESTRATEGY_REVERSE
@@ -2950,15 +3176,27 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
     end
 
     -- 2. marche avant : point de la ligne visé devant (même loi que la prévision)
-    local aim = t + fpForwardAim(P, s, lat, t, g)
+    local aim = t + (self.fpTrWide and fpWideAim or fpForwardAim)(P, s, lat, t, g)
     local ax, az = dx * math.cos(aim) - dz * math.sin(aim), dz * math.cos(aim) + dx * math.sin(aim)
     self.targetPoint = { x = px + ax * 10, z = pz + az * 10 }
     return self.DRIVESTRATEGY_FORWARDS
 end
 
+-- [Chargeur-benne-large 1.4.9.0] vrai pendant le virage de la marche avant large (fourche encore loin de la benne)
+function LoaderTask:fpWideTurning()
+    if not self.fpTrWide or self.fpTrPhase ~= nil then
+        return false
+    end
+    local head = self:fpTrailerHead()
+    local d = self:fpForkTrailerDist()
+    return head ~= nil and math.abs(head) > ADLoaderJob.WIDE_LIFT_HEAD and (d == nil or d > ADLoaderJob.TRAILER_STOP_DIST + 1)
+end
+
 -- fourche en position route pendant le recul en tournant (levée ensuite, comme avant)
 function LoaderTask:driveToBGAUnload(dt)
-    if not self.unloadToTrigger and self.targetTrailer ~= nil and self:fpTrailerTurning() then
+    if not self.unloadToTrigger and self.targetTrailer ~= nil and (self:fpTrailerTurning() or self.fpTrPhase == "recul" or self.fpTrPhase == "cote" or self:fpWideTurning()) then
+        -- (1.4.8.8) aussi pendant le recul de correction : log 1.4.8.6 20h18:10-28, godet monté puis redescendu
+        -- (arrêts de 5 s) pendant le recul, à moins de 10 m de la benne
         self.shovelTarget = self.SHOVELSTATE_TRANSPORT
         if self.shovelState ~= self.shovelTarget then
             self.vehicle.ad.specialDrivingModule:stopVehicle()
@@ -2980,6 +3218,7 @@ end
 -- (même prévision que pour la benne, avec la loi de l'approche du silo) ; le recul s'arrête dès qu'elle arrive
 -- alignée avec de la marge (LINE_PRED_TOL x la tolérance). Recul et approche conduits sur le cap de la machine
 -- entière (cap avant - part x articulation).
+ADLoaderJob.LINE_PRE_HEAD = 45    -- (1.4.8.8) deg : contrôle « serait de travers » seulement tournée vers le silo
 ADLoaderJob.LINE_PRED_MIN = 2     -- m reculés au moins avant d'écouter la prévision
 ADLoaderJob.LINE_PRED_TOL = 0.5   -- prévision « alignée » : écart et cap sous la moitié de la tolérance
 ADLoaderJob.LINE_CAP_K_ART = 0.3  -- (1.4.8.7) articulée : gain de l'approche (0,4 sinon), simulé

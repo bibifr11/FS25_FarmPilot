@@ -718,17 +718,12 @@ function FPToolProfile.readRadius(vehicle, objects, notes)
         detail = detail .. string.format(" ; %s -> %.1f", table.concat(parts, " / "), r)
         radius = math.max(radius, r)
     end
-    -- (28/11) rayon des coins arrondis des fourrières : un outil semi-porté arrivé en butée d'articulation suit le
-    -- tracteur (comme porté), il ne limite pas l'arrondi ; seuls les outils traînés (timon) comptent
+    -- rayon des coins arrondis des fourrières : rayon de chaque chaîne d'outils, semi-porté compris
     local corner = r0
     for _, chain in ipairs(chains) do
-        local towed = {}
-        for _, u in ipairs(chain) do
-            if u.how ~= "semiporte" then
-                towed[#towed + 1] = u
-            end
-        end
-        local r = #towed > 0 and FPToolProfile.chainRadius(r0, towed) or r0
+        -- (30/11) semi-porté compté aussi : la conduite garde l'outil sur la ligne (suivi traîné), un coin plus serré
+        -- que son rayon envoie le tracteur dehors (champ 13, semoir semi-porté L=5.8 : coins à 9,3 m pour 13,4 m, tracteur à 7 m de la ligne)
+        local r = FPToolProfile.chainRadius(r0, chain)
         corner = math.max(corner, r or FPToolProfile.MAX_RADIUS)
     end
     for _, o in ipairs(objects) do

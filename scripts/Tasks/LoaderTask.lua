@@ -2306,8 +2306,11 @@ function LoaderTask:driveInDirection(dt, steeringAngleLimit, acceleration, slowA
             maxSpeed = math.min(maxSpeed, ADLoaderJob.LINE_BACK_SPEED)
         end
         -- [FP-DEBUT Chargeur-benne-manoeuvre 1.4.8.5]
-        if moveForwards == false and self.fpTrPhase == "retourne" then
+        if moveForwards == false and (self.fpTrPhase == "retourne" or self.fpTrPhase == "cote") then -- (1.4.9.2 : « cote » aussi, comme la prévision)
             maxSpeed = math.min(maxSpeed, ADLoaderJob.LINE_BACK_SPEED)
+        end
+        if self.fpLiftMoving then -- (1.4.9.2) godet qui monte en roulant
+            maxSpeed = math.min(maxSpeed, ADLoaderJob.LIFT_MOVE_SPEED)
         end
         if self.fpTrHoldUntil ~= nil then
             local now = g_time or 0
@@ -2565,6 +2568,8 @@ ADLoaderJob.WIDE_MARGIN = 1.0                         -- m entre la fin du cercl
 ADLoaderJob.WIDE_R = 1.15                             -- cercle de la marche avant large : rayon de braquage x 1,15
 ADLoaderJob.WIDE_LEAD = 0.6                           -- braquage d'avance : part du temps de braquage
 ADLoaderJob.WIDE_IN = 2                               -- m : retour vers le cercle quand elle est dedans
+ADLoaderJob.LIFT_MOVE_HEAD = 30                       -- (1.4.9.2) deg : godet levé en roulant seulement sous ce cap
+ADLoaderJob.LIFT_MOVE_SPEED = 3.5                     -- (1.4.9.2) km/h au plus pendant que le godet monte
 ADLoaderJob.WIDE_LIFT_HEAD = 15                       -- deg : fourche levée seulement sous ce cap
 local function fpWideAim(P, s, y, t, g)
     local Rw = P.R * ADLoaderJob.WIDE_R
@@ -3194,6 +3199,7 @@ end
 
 -- fourche en position route pendant le recul en tournant (levée ensuite, comme avant)
 function LoaderTask:driveToBGAUnload(dt)
+    self.fpLiftMoving = nil -- (1.4.9.2)
     if not self.unloadToTrigger and self.targetTrailer ~= nil and (self:fpTrailerTurning() or self.fpTrPhase == "recul" or self.fpTrPhase == "cote" or self:fpWideTurning()) then
         -- (1.4.8.8) aussi pendant le recul de correction : log 1.4.8.6 20h18:10-28, godet monté puis redescendu
         -- (arrêts de 5 s) pendant le recul, à moins de 10 m de la benne
@@ -3207,6 +3213,42 @@ function LoaderTask:driveToBGAUnload(dt)
         self:handleDriveStrategy(dt)
         return
     end
+    -- [FP-DEBUT Chargeur-benne-leve-en-roulant 1.4.9.2]
+    -- (30/11, log 1.4.8.6 20h20:41-46 et 20h21:23-29) godet levé à l'arrêt : 5 s d'arrêt à chaque approche de la
+    -- benne. Maintenant levé EN ROULANT : dès que la fourche est à RAISE_DIST m de la benne et la machine presque
+    -- en face (LIFT_MOVE_HEAD deg), à LIFT_MOVE_SPEED km/h au plus ; arrêt seulement si elle arrive à
+    -- TRAILER_STOP_DIST m sans être en haut. Avant ce point : position route.
+    if not self.unloadToTrigger and self.targetTrailer ~= nil and self.shovelState ~= self.SHOVELSTATE_BEFORE_UNLOAD then
+        local d, head = self:fpForkTrailerDist(), self:fpTrailerHead()
+        if d ~= nil and head ~= nil then
+            if d <= ADLoaderJob.RAISE_DIST and (math.abs(head) <= ADLoaderJob.LIFT_MOVE_HEAD or d <= ADLoaderJob.TRAILER_STOP_DIST + 1) then
+                self.shovelTarget = self.SHOVELSTATE_BEFORE_UNLOAD
+            elseif self.shovelTarget ~= self.SHOVELSTATE_BEFORE_UNLOAD then
+                self.shovelTarget = self.SHOVELSTATE_TRANSPORT
+            end
+            local lifting = self.shovelTarget == self.SHOVELSTATE_BEFORE_UNLOAD
+            if (lifting and d < ADLoaderJob.TRAILER_STOP_DIST) or (not lifting and self.shovelState ~= self.shovelTarget) then
+                -- pas encore en haut tout près de la benne, ou pas encore en position route : arrêt (comme avant)
+                self.vehicle.ad.specialDrivingModule:stopVehicle()
+                self.vehicle.ad.specialDrivingModule:update(dt)
+                return
+            end
+            self.fpLiftMoving = lifting
+            self.driveStrategy = self:getDriveStrategyToTrailer(dt)
+            self:handleDriveStrategy(dt)
+            -- (suite d'origine de UnloadBGATask.driveToBGAUnload)
+            if self.inShovelRangeTimer:timer(self:getShovelInTrailerRange(), 350, dt) then
+                self.action = self.ACTION_UNLOAD
+            end
+            if self.targetTrailer == nil or (self.trailerLeftCapacity or 1) <= 0.1 then
+                self.action = self.ACTION_REVERSEFROMUNLOAD
+                self.shovelTarget = self.SHOVELSTATE_BEFORE_UNLOAD
+                self.shovel:setDischargeState(Dischargeable.DISCHARGE_STATE_OFF, true)
+            end
+            return
+        end
+    end
+    -- [FP-FIN Chargeur-benne-leve-en-roulant 1.4.9.2]
     return UnloadBGATask.driveToBGAUnload(self, dt)
 end
 -- [FP-FIN Chargeur-benne-manoeuvre 1.4.8.5]

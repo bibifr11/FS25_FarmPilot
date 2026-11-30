@@ -1286,8 +1286,9 @@
 		<text name="gui_fp_deliver_pickPoint" text="Choose where the trailer waits for the loader: a marker at most %d m from the silo, or Auto." />
 		<text name="gui_fp_deliver_pointFar" text="too far" />
 		<text name="gui_fp_deliver_pointTooFar" text="“%s” is too far from the silo (%d m max). Choose another point." />
-		<text name="gui_fp_deliver_fillPoint" text="doldurulacak nokta" />
-		<text name="gui_fp_deliver_untilFull" text="Dolana kadar" />
+		<text name="gui_fp_deliver_tabFill" text="Şu seviyeye kadar bekle" />
+		<text name="gui_fp_deliver_sumFill" text="Römork %%%d dolana kadar yükleme noktasında bekle, sonra teslim et." />
+		<text name="gui_fp_deliver_levelFill" text="%%%d dolana kadar bekle" />
 		<text name="gui_fp_deliver_pickFrom" text="Yükleme noktasını (yükleme yaptığınız bir yere hizmet veren işaretçiler) veya Otomatik seçeneğini seçin." />
 		<text name="gui_fp_deliver_pickTo" text="Teslimat noktasını (teslimat veya satış noktasına hizmet veren işaretçiler) veya Otomatik seçeneğini seçin." />
 		<text name="gui_fp_deliver_noServed" text="Bu ürün için bir yerin 20 m yakınında işaretçi yok: Otomatik seçin." />

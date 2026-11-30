@@ -1276,9 +1276,10 @@
 		<text name="gui_fp_deliver_pickPoint" text="Choose where the trailer waits for the loader: a marker at most %d m from the silo, or Auto." />
 		<text name="gui_fp_deliver_pointFar" text="too far" />
 		<text name="gui_fp_deliver_pointTooFar" text="“%s” is too far from the silo (%d m max). Choose another point." />
-		<text name="gui_fp_deliver_fillPoint" text="point to be filled" />
-		<text name="gui_fp_deliver_untilFull" text="Until full" />
-		<text name="gui_fp_deliver_pickFrom" text="Choose the loading point: a marker serving a place where you load, a bunker silo, or any marker as a « point to be filled » (the trailer waits there until full). Or Auto." />
+		<text name="gui_fp_deliver_tabFill" text="Wait until at" />
+		<text name="gui_fp_deliver_sumFill" text="Wait at the loading point until the trailer is at %d %%, then deliver." />
+		<text name="gui_fp_deliver_levelFill" text="Wait until at %d %%" />
+		<text name="gui_fp_deliver_pickFrom" text="Choose the loading point (markers serving a place where you load), or Auto." />
 		<text name="gui_fp_deliver_pickTo" text="Choose the delivery point (markers serving a delivery or selling place), or Auto." />
 		<text name="gui_fp_deliver_noServed" text="No marker within 20 m of a place for this product: choose Auto." />
 		<text name="gui_fp_deliver_to" text="Delivery point" />

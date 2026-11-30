@@ -1284,9 +1284,10 @@
 		<text name="gui_fp_deliver_pickPoint" text="Choisissez où la benne attend le chargeur : un marqueur à %d m au plus du silo, ou Auto." />
 		<text name="gui_fp_deliver_pointFar" text="trop loin" />
 		<text name="gui_fp_deliver_pointTooFar" text="« %s » est trop loin du silo (%d m au plus). Choisissez un autre point." />
-		<text name="gui_fp_deliver_fillPoint" text="point à remplir" />
-		<text name="gui_fp_deliver_untilFull" text="Jusqu'à pleine" />
-		<text name="gui_fp_deliver_pickFrom" text="Choisissez le point de départ : marqueur qui dessert un point où l'on charge, silo couloir, ou n'importe quel marqueur en « point à remplir » (la benne y attend d'être pleine). Ou Auto." />
+		<text name="gui_fp_deliver_tabFill" text="Attendre d'être à" />
+		<text name="gui_fp_deliver_sumFill" text="Attendre au point de chargement que la benne soit à %d %%, puis livrer." />
+		<text name="gui_fp_deliver_levelFill" text="Attendre d'être à %d %%" />
+		<text name="gui_fp_deliver_pickFrom" text="Choisissez le point de départ (marqueurs qui desservent un point où l'on charge), ou Auto." />
 		<text name="gui_fp_deliver_pickTo" text="Choisissez le point d'arrivée (marqueurs qui desservent un point de livraison ou de vente), ou Auto." />
 		<text name="gui_fp_deliver_noServed" text="Aucun marqueur à moins de 20 m d'un point pour ce produit : choisissez Auto." />
 		<text name="gui_fp_deliver_to" text="Point d'arrivée" />

@@ -330,7 +330,7 @@ function ADDeliverJobsGui:drawContent()
         text(X[2], y + 11, ftTitle(tk.ft), 18, okT and C.white or C.grey, false, X[3] - X[2] - 12)
         text(X[3], y + 11, ADDeliverSilo.isSiloTask(tk) and ADDeliverSilo.label(tk) or placeText(tk.load, "gui_fp_deliver_autoStock"), 18, C.white, false, X[4] - X[3] - 12)
         text(X[4], y + 11, placeText(tk.deliver, tk.cmp == "<" and "gui_fp_deliver_autoNeed" or "gui_fp_deliver_autoPrice"), 18, C.white, false, X[5] - X[4] - 12)
-        text(X[5], y + 11, ADDeliverSilo.isSiloTask(tk) and t("gui_fp_deliver_siloEmpty") or ADDeliverSilo.isFillTask(tk) and t("gui_fp_deliver_untilFull") or (tk.cmp == ">" and tk.pct <= 0) and t("gui_fp_deliver_allShort") or string.format("%s %d %%", tk.cmp, tk.pct), 18, C.white, false, X[6] - X[5] - 8)
+        text(X[5], y + 11, ADDeliverSilo.isSiloTask(tk) and t("gui_fp_deliver_siloEmpty") or tk.cmp == "=" and string.format(t("gui_fp_deliver_levelFill"), tk.pct) or (tk.cmp == ">" and tk.pct <= 0) and t("gui_fp_deliver_allShort") or string.format("%s %d %%", tk.cmp, tk.pct), 18, C.white, false, X[6] - X[5] - 8)
         text(X[6], y + 11, prioText(tk.prio), 18, tk.prio == 1 and C.orange or C.white)
         -- ✓ dessiné (la police n'a peut-être pas le caractère) : tâche complète = coche verte, sinon trait gris
         if okT then

@@ -1536,11 +1536,29 @@ function LoaderTask:fpLineApproach(dt, node)
                 self.fpBackSensorLogged = nil
             end
         end
-        if s <= -ADLoaderJob.LINE_APPROACH or backBlocked then
+        -- [FP-DEBUT Chargeur-silo-prevision 1.4.8.6]
+        -- recul fini dès que la marche avant prévue d'ici arrive alignée à l'entrée (voir fpLinePredictOk)
+        local artG = self:fpArtAngle(node, dx, dz)
+        local predOk = false
+        self.fpLineRecS = self.fpLineRecS or s
+        if not backBlocked and s > -ADLoaderJob.LINE_APPROACH and self.fpLineRecS - s >= ADLoaderJob.LINE_PRED_MIN then
+            local py, pt
+            predOk, py, pt = self:fpLinePredictOk(s, lat, -math.rad(head), artG, MathUtil.vector2Length(tx - px, tz - pz))
+            if predOk then
+                log("%s : ligne silo : recul fini a %.1f m de l'entree (recule de %.1f m ; prevision a l'entree : fourche cote %.2f m, cap %.0f deg), nouvelle approche",
+                    nameOf(v), -s, self.fpLineRecS - s, py, -math.deg(pt))
+            end
+        end
+        if predOk then
+            self.fpLinePhase = nil
+            self.fpLineRecS = nil
+        elseif s <= -ADLoaderJob.LINE_APPROACH or backBlocked then
+        -- [FP-FIN Chargeur-silo-prevision 1.4.8.6]
             if not backBlocked then
                 log("%s : ligne silo : recul fini, nouvelle approche", nameOf(v))
             end
             self.fpLinePhase = nil
+            self.fpLineRecS = nil
         -- [FP-FIN Chargeur-recul-braque 1.4.7.2]
         elseif self:fpBackBlocked(dt) then
             -- arrêt sur place, le recul reprend quand la voie est libre (Chargeur-recul-attente)
@@ -1555,6 +1573,8 @@ function LoaderTask:fpLineApproach(dt, node)
             -- (1.4.7.5) cap voulu plus doux en arrière (LINE_BACK_K, borné LINE_BACK_CAP_MAX) : zigzag en 1.4.7.3
             local capMaxR = math.rad(ADLoaderJob.LINE_BACK_CAP_MAX)
             local wantR = math.max(-capMaxR, math.min(capMaxR, math.atan(ADLoaderJob.LINE_BACK_K * latR)))
+            -- (1.4.8.6) cap de la machine entière : le saut de la partie avant ne compte plus dans l'écart
+            wantR = wantR + ADLoaderJob.LINE_BODY * self:fpArtShare() * artG
             local wxR, wzR = dx * math.cos(wantR) - dz * math.sin(wantR), dz * math.cos(wantR) + dx * math.sin(wantR)
             local bx, bz = px - wxR * 10, pz - wzR * 10
             -- [FP-FIN Chargeur-recul-braque 1.4.7.2]
@@ -1574,12 +1594,24 @@ function LoaderTask:fpLineApproach(dt, node)
         tol = math.min(tol, ADLoaderJob.LINE_TOL_WALL)
     end
     local aligned = math.abs(latTip) <= tol and math.abs(head) <= ADLoaderJob.LINE_HEAD
+    -- [FP-DEBUT Chargeur-silo-redresse 1.4.8.7]
+    -- (30/11 20h10, log 1.4.8.6) « aligne (cote 0.05 m, cap -1 deg) », puis à l'arrêt pour poser la fourche la
+    -- direction se redresse et la partie avant pivote : fourche à 0,15 m / -3 deg, elle bute sur le bout du mur
+    -- (« bloque a l'entree … couloir decale »). Alignement jugé sur la fourche telle qu'elle sera une fois la
+    -- machine redressée (cap de la machine entière) ; contrôle refait à l'arrêt, fourche posée.
+    local faL = MathUtil.vector2Length(tx - px, tz - pz)
+    local tbL = -math.rad(head) - self:fpArtShare() * self:fpArtAngle(node, dx, dz)
+    local latTipS, headS = lat + faL * math.sin(tbL), -math.deg(tbL)
+    if articulated(v) then
+        aligned = math.abs(latTipS) <= tol and math.abs(headS) <= ADLoaderJob.LINE_HEAD
+    end
+    -- [FP-FIN Chargeur-silo-redresse 1.4.8.7]
     -- [FP-FIN Chargeur-murs-fourche 1.4.7.8]
     -- 2. au bout de la ligne : alignée -> fourche en chargement puis chargement ; sinon recul
     if sTip >= -ADLoaderJob.LINE_END or self.fpLinePhase == "pose" then
         if aligned or self.fpLinePhase == "pose" then
             if self.fpLinePhase ~= "pose" then
-                log("%s : ligne silo : aligne (cote %.2f m, cap %.0f deg), pose la fourche", nameOf(v), latTip, head)
+                log("%s : ligne silo : aligne (cote %.2f m, cap %.0f deg ; redressee : cote %.2f m, cap %.0f deg), pose la fourche", nameOf(v), latTip, head, latTipS, headS)
                 self.fpLinePhase = "pose"
             end
             self.shovelTarget = self.SHOVELSTATE_LOADING
@@ -1588,14 +1620,39 @@ function LoaderTask:fpLineApproach(dt, node)
                 v.ad.specialDrivingModule:update(dt)
                 return
             end
+            -- [FP-DEBUT Chargeur-silo-redresse 1.4.8.7]
+            -- fourche posée, à l'arrêt : encore alignée ? sinon recul (la nouvelle approche repart d'où elle est)
+            -- (articulée : valeurs redressées, comme « aligne » ; redressée ou non à l'arrêt, même mesure)
+            local chkLat, chkHead = latTip, head
+            if articulated(v) then
+                chkLat, chkHead = latTipS, headS
+            end
+            if math.abs(chkLat) > tol * ADLoaderJob.POSE_TOL or math.abs(chkHead) > ADLoaderJob.LINE_HEAD then
+                log("%s : ligne silo : fourche partie de travers a l'arret (cote %.2f m, cap %.0f deg ; redressee : cote %.2f m, cap %.0f deg), recule", nameOf(v), latTip, head, latTipS, headS)
+                self.fpLinePhase = "recul"
+                self.fpLineRecS = s
+                self.fpLinePred = nil
+                self.fpBackStart = nil
+                self.fpBackSince = nil
+                self.fpBackWaitUntil = nil
+                self.fpBackSensorSince = nil
+                self.fpBackSensorLogged = nil
+                v.ad.specialDrivingModule:stopVehicle()
+                v.ad.specialDrivingModule:update(dt)
+                return
+            end
+            -- [FP-FIN Chargeur-silo-redresse 1.4.8.7]
             log("%s : ligne silo : fourche posee (h %.2f m), chargement", nameOf(v), self:getShovelHeight())
             self.fpLinePhase = nil
+            self.fpLinePre = nil -- (1.4.8.6)
             self.fpStuckSince = nil
             self.action = self.ACTION_LOAD
             return
         end
         log("%s : ligne silo : entree de travers (cote %.2f m, cap %.0f deg), recule", nameOf(v), latTip, head)
         self.fpLinePhase = "recul"
+        self.fpLineRecS = s
+        self.fpLinePred = nil
         self.fpBackStart = nil
         self.fpBackSince = nil
         self.fpBackWaitUntil = nil
@@ -1614,13 +1671,44 @@ function LoaderTask:fpLineApproach(dt, node)
         return
     end
 
+    -- [FP-DEBUT Chargeur-silo-prevision 1.4.8.6]
+    -- une fois par approche : si la prévision arrive déjà de travers à l'entrée, recul tout de suite (pas d'aller
+    -- jusqu'à l'entrée pour rien) ; pas au-delà du point d'approche
+    if not self.fpLinePre and self.fpLinePhase == nil then
+        self.fpLinePre = true
+        if s > -ADLoaderJob.LINE_APPROACH + ADLoaderJob.LINE_PRED_MIN and sTip < -ADLoaderJob.LINE_END - 1 then
+            self.fpLinePred = nil
+            local _, pyP, ptP = self:fpLinePredictOk(s, lat, -math.rad(head), self:fpArtAngle(node, dx, dz), MathUtil.vector2Length(tx - px, tz - pz))
+            if pyP == nil or math.abs(pyP) > tol or math.abs(math.deg(ptP)) > ADLoaderJob.LINE_HEAD then
+                log("%s : ligne silo : d'ici l'entree serait de travers (prevision : fourche cote %s m, cap %s deg), recule d'abord", nameOf(v),
+                    pyP ~= nil and string.format("%.2f", pyP) or "?", ptP ~= nil and string.format("%.0f", -math.deg(ptP)) or "?")
+                self.fpLinePhase = "recul"
+                self.fpLineRecS = s
+                self.fpLinePred = nil
+                self.fpBackStart = nil
+                self.fpBackSince = nil
+                self.fpBackWaitUntil = nil
+                self.fpBackSensorSince = nil
+                self.fpBackSensorLogged = nil
+                v.ad.specialDrivingModule:stopVehicle()
+                v.ad.specialDrivingModule:update(dt)
+                return
+            end
+        end
+    end
+    -- [FP-FIN Chargeur-silo-prevision 1.4.8.6]
     -- 4. cap voulu vers la ligne (voir Chargeur-cap-ligne)
 -- [FP-DEBUT Chargeur-cap-ligne 1.4.6.9]
     local ax, az = px + hx * ADLoaderJob.LINE_CAP_AHEAD, pz + hz * ADLoaderJob.LINE_CAP_AHEAD
     local _, latA = lineCoords(e, dx, dz, ax, az)
-    local want = -math.atan(ADLoaderJob.LINE_CAP_K * latA)
+    if articulated(v) and ADLoaderJob.LINE_AHEAD_BODY then
+        latA = lat + ADLoaderJob.LINE_CAP_AHEAD * math.sin(tbL) -- (1.4.8.7) point devant pris sur le cap redressé
+    end
+    local want = -math.atan((articulated(v) and ADLoaderJob.LINE_CAP_K_ART or ADLoaderJob.LINE_CAP_K) * latA)
     local capMax = math.rad(ADLoaderJob.LINE_CAP_MAX)
     want = math.max(-capMax, math.min(capMax, want))
+    -- (1.4.8.6) cap de la machine entière, comme la prévision (fpSiloAim)
+    want = want + ADLoaderJob.LINE_BODY * self:fpArtShare() * self:fpArtAngle(node, dx, dz)
     -- direction voulue = axe de la ligne tourné de want vers le côté « cote positive » (-dz, dx)
     local wx, wz = dx * math.cos(want) - dz * math.sin(want), dz * math.cos(want) + dx * math.sin(want)
     self.targetPoint = { x = px + wx * 10, z = pz + wz * 10 }
@@ -2385,7 +2473,7 @@ end
 local function fpPredict(P, s, y, t, g, hold)
     local dtS = ADLoaderJob.PRED_STEP
     for i = 1, ADLoaderJob.PRED_STEPS do
-        local e = fpForwardAim(P, s, y, t, g)
+        local e = (P.aim or fpForwardAim)(P, s, y, t, g)
         if i == 1 and math.abs(e) > math.rad(ADLoaderJob.PRED_TURN_MAX) then
             return nil -- demi-tour presque complet en marche avant : sens du braquage pas sûr, pas de départ d'ici
         end
@@ -2393,6 +2481,9 @@ local function fpPredict(P, s, y, t, g, hold)
         local dg = math.max(-P.rate * dtS, math.min(P.rate * dtS, gc - g))
         g = g + dg
         local v = hold > 0 and 0 or P.v
+        if P.vNear ~= nil and s + P.fork * math.cos(t) > -P.nearDist then
+            v = P.vNear -- (entrée du silo : plus lent près de l'entrée)
+        end
         hold = hold - dtS
         local td
         if P.art then
@@ -2464,6 +2555,21 @@ function LoaderTask:fpRearNode()
     return rear
 end
 
+-- articulation (rad) : cap de la partie avant - cap de la partie arrière, + = l'avant vers les « cote » positives de
+-- la ligne (dx, dz) ; 0 si la machine n'est pas articulée
+function LoaderTask:fpArtAngle(node, dx, dz)
+    if not articulated(self.vehicle) then
+        return 0
+    end
+    local rear = self:fpRearNode()
+    if rear == nil or rear == node then
+        return 0
+    end
+    local hx, _, hz = localDirectionToWorld(node, 0, 0, 1)
+    local bx, _, bz = localDirectionToWorld(rear, 0, 0, 1)
+    return fpWrap(math.atan2(bx * dz - bz * dx, bx * dx + bz * dz) - math.atan2(hx * dz - hz * dx, hx * dx + hz * dz))
+end
+
 -- rayon de braquage (m) : mesuré pendant un recul en tournant, sinon celui de la machine, sinon TURN_R_DEFAULT
 function LoaderTask:fpTurnRadius()
     local v = self.vehicle
@@ -2479,10 +2585,12 @@ function LoaderTask:fpTurnRadius()
 end
 
 -- modèle de la machine pour la prévision
-function LoaderTask:fpTurnModel(forkAhead)
+function LoaderTask:fpTurnModel(forkAhead, into)
     local v = self.vehicle
-    local P = self.fpTrModel or {} -- (une seule table, remplie à chaque appel)
-    self.fpTrModel = P
+    local P = into or self.fpTrModel or {} -- (une seule table, remplie à chaque appel)
+    if into == nil then
+        self.fpTrModel = P
+    end
     P.R, P.fork, P.check, P.lim = self:fpTurnRadius(), forkAhead, ADLoaderJob.TRAILER_CHECK_DIST, math.rad(30)
     P.v, P.vBack, P.aMax = ADLoaderJob.TRAILER_LINE_SPEED / 3.6, ADLoaderJob.LINE_BACK_SPEED / 3.6, math.rad(ADLoaderJob.AIM_MAX)
     -- vitesse du braquage du jeu (par seconde)
@@ -2664,13 +2772,9 @@ function LoaderTask:getDriveStrategyToTrailer(dt)
     local g = 0
     local P = self:fpTurnModel(forkAhead)
     if P.art then
-        local rear = self:fpRearNode()
-        if rear ~= nil and rear ~= node then
-            local bx, _, bz = localDirectionToWorld(rear, 0, 0, 1)
-            g = fpWrap(t + math.atan2(bx * dz - bz * dx, bx * dx + bz * dz))
-            if math.abs(g) > (ADLoaderJob.fpTurnG[v] or 0) and math.abs(g) > 0.2 and math.abs(g) < 1.0 then
-                ADLoaderJob.fpTurnG[v] = math.abs(g)
-            end
+        g = self:fpArtAngle(node, dx, dz)
+        if math.abs(g) > (ADLoaderJob.fpTurnG[v] or 0) and math.abs(g) > 0.2 and math.abs(g) < 1.0 then
+            ADLoaderJob.fpTurnG[v] = math.abs(g)
         end
         -- à l'arrêt pour braquer : part du cap prise par la partie avant, vitesse de braquage (mesurées une fois par arrêt)
         local c = self.fpTrHoldCal
@@ -2868,6 +2972,59 @@ function LoaderTask:driveToBGAUnload(dt)
     return UnloadBGATask.driveToBGAUnload(self, dt)
 end
 -- [FP-FIN Chargeur-benne-manoeuvre 1.4.8.5]
+
+-- [FP-DEBUT Chargeur-silo-prevision 1.4.8.6]
+-- (30/11 18h50-51, log 1.4.8.2) entrée du silo : « entree de travers (cote 0.13 m, cap -2 deg), recule » puis 12 m
+-- de recul jusqu'à LINE_APPROACH pour 3 cm hors tolérance. Rejoué sur le banc hors jeu (mêmes chiffres : -1,51 m /
+-- -16 deg puis 0,15 m / -4 deg). Maintenant : pendant le recul, la marche avant vers l'entrée est prévue d'ici
+-- (même prévision que pour la benne, avec la loi de l'approche du silo) ; le recul s'arrête dès qu'elle arrive
+-- alignée avec de la marge (LINE_PRED_TOL x la tolérance). Recul et approche conduits sur le cap de la machine
+-- entière (cap avant - part x articulation).
+ADLoaderJob.LINE_PRED_MIN = 2     -- m reculés au moins avant d'écouter la prévision
+ADLoaderJob.LINE_PRED_TOL = 0.5   -- prévision « alignée » : écart et cap sous la moitié de la tolérance
+ADLoaderJob.LINE_CAP_K_ART = 0.3  -- (1.4.8.7) articulée : gain de l'approche (0,4 sinon), simulé
+ADLoaderJob.LINE_AHEAD_BODY = true -- (1.4.8.7) approche : point devant pris sur le cap redressé
+ADLoaderJob.POSE_TOL = 1.5       -- (1.4.8.7) fourche posée : écart accepté = tolérance x 1,5 (sinon recul)
+ADLoaderJob.LINE_BODY = 1         -- 1 = cap de la machine entière, 0 = cap de la partie avant (comme avant)
+
+function LoaderTask:fpArtShare()
+    local v = self.vehicle
+    if not articulated(v) then
+        return 0
+    end
+    return ADLoaderJob.fpTurnShare[v] or 0.5
+end
+
+-- loi de l'approche du silo (fpLineApproach, point 4), pour la prévision
+local function fpSiloAim(P, s, y, t, g)
+    local latA = y + ADLoaderJob.LINE_CAP_AHEAD * math.sin(ADLoaderJob.LINE_AHEAD_BODY and (t - P.share * g) or t)
+    local capMax = math.rad(ADLoaderJob.LINE_CAP_MAX)
+    local want = math.max(-capMax, math.min(capMax, -math.atan((P.art and ADLoaderJob.LINE_CAP_K_ART or ADLoaderJob.LINE_CAP_K) * latA)))
+    return fpWrap(want - (t - ADLoaderJob.LINE_BODY * P.share * g))
+end
+
+-- prévision de l'approche du silo depuis la pose (s, cote, cap t en rad, articulation g) : alignée à l'entrée ?
+function LoaderTask:fpLinePredictOk(s, lat, t, g, forkAhead)
+    local now = g_time or 0
+    local m = self.fpLinePred
+    if m ~= nil and now - m.at < ADLoaderJob.PRED_TIME then
+        return m.ok, m.y, m.t
+    end
+    local tol = ADLoaderJob.LINE_TOL
+    if self.shovelOffsetCounter == 0 or (self.highestShovelOffsetCounter ~= nil and self.shovelOffsetCounter > self.highestShovelOffsetCounter) then
+        tol = math.min(tol, ADLoaderJob.LINE_TOL_WALL)
+    end
+    local P = self:fpTurnModel(forkAhead, self.fpLineModel or {})
+    self.fpLineModel = P
+    P.aim, P.check, P.v, P.vNear, P.nearDist = fpSiloAim, ADLoaderJob.LINE_END, ADLoaderJob.LINE_SPEED / 3.6, 4 / 3.6, 10
+    local py, pt = fpPredict(P, s, lat, t, g, 0)
+    m = { at = now, y = py, t = pt }
+    m.ok = py ~= nil and math.abs(py) <= tol * ADLoaderJob.LINE_PRED_TOL
+        and math.abs(math.deg(pt)) <= ADLoaderJob.LINE_HEAD * ADLoaderJob.LINE_PRED_TOL
+    self.fpLinePred = m
+    return m.ok, py, pt
+end
+-- [FP-FIN Chargeur-silo-prevision 1.4.8.6]
 -- [FP-DEBUT Chargeur-benne-recul 1.4.7.7]
 ADLoaderJob.TRAILER_LINE_SPEED = 5
 ADLoaderJob.TRAILER_CHECK_DIST = 3

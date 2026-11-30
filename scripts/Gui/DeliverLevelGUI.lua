@@ -17,6 +17,7 @@ local ADDeliverLevelGui_mt = Class(ADDeliverLevelGui, DialogElement)
 
 ADDeliverLevelGui.AREA_HEIGHT = 640 -- hauteur de la case contentArea (gui/deliverJobsProfiles.xml)
 ADDeliverLevelGui.PCTS = { 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95 }
+ADDeliverLevelGui.FILL_PCTS = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100 } -- (30/11) onglet « Attendre d'être à »
 
 local C = {
     bg = { 18, 22, 30 }, head = { 10, 12, 16 }, row1 = { 30, 40, 54 }, row2 = { 22, 28, 38 }, sel = { 60, 90, 40 },
@@ -57,6 +58,9 @@ end
 
 -- onglet d'une tâche : "deliver" (<), "empty" (> x), "all" (> 0)
 function ADDeliverLevelGui.tabOf(cmp, pct)
+    if cmp == "=" then
+        return "fill" -- (30/11) attendre au point de chargement d'être à x %
+    end
     if cmp ~= ">" then
         return "deliver"
     end
@@ -77,6 +81,9 @@ end
 function ADDeliverLevelGui.summary(tab, pct)
     if tab == "all" then
         return t("gui_fp_deliver_sumAll")
+    end
+    if tab == "fill" then
+        return string.format(t("gui_fp_deliver_sumFill"), pct)
     end
     return string.format(t(tab == "empty" and "gui_fp_deliver_sumEmpty" or "gui_fp_deliver_sumDeliver"), pct)
 end
@@ -138,7 +145,7 @@ function ADDeliverLevelGui:drawContent()
     text(28, 78, t("gui_fp_deliver_whenGo"), 18, C.yellow, true)
 
     -- onglets
-    local tabs = { { "deliver", t("gui_fp_deliver_tabDeliver") }, { "empty", t("gui_fp_deliver_tabEmpty") }, { "all", t("gui_fp_deliver_tabAll") } }
+    local tabs = { { "deliver", t("gui_fp_deliver_tabDeliver") }, { "empty", t("gui_fp_deliver_tabEmpty") }, { "all", t("gui_fp_deliver_tabAll") }, { "fill", t("gui_fp_deliver_tabFill") } }
     for i, tb in ipairs(tabs) do
         local y = 112 + (i - 1) * 62
         local on = self.tab == tb[1]
@@ -175,7 +182,7 @@ function ADDeliverLevelGui:drawContent()
     -- liste du menu déroulant, par-dessus le reste
     if self.tab ~= "all" and self.listOpen then
         local dx, ly = 300, 186
-        for _, p in ipairs(ADDeliverLevelGui.PCTS) do
+        for _, p in ipairs(self.tab == "fill" and ADDeliverLevelGui.FILL_PCTS or ADDeliverLevelGui.PCTS) do
             rect(dx, ly, 210, 26, p == self.pct and C.sel or (hov("pct", p) and C.btnHover or C.row2), 1)
             text(dx + 16, ly + 5, string.format("%d %%", p), 17, C.white)
             hit(dx, ly, 210, 26, "pct", p)
@@ -243,6 +250,8 @@ function ADDeliverLevelGui:onClickOk()
     if tk ~= nil then
         if self.tab == "all" then
             tk.cmp, tk.pct = ">", 0
+        elseif self.tab == "fill" then
+            tk.cmp, tk.pct = "=", self.pct -- (30/11) la benne attend au point de chargement d'être à x % (DeliverSilo.lua)
         else
             tk.cmp, tk.pct = self.tab == "empty" and ">" or "<", self.pct
         end

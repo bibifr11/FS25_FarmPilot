@@ -59,10 +59,18 @@ function ADDeliverSilo.isSiloTask(t)
     return t ~= nil and t.silo ~= nil and t.silo ~= ""
 end
 
--- (30/11) « point à remplir » : n'importe quel marqueur (attente camions au bord du champ...) ; la benne y attend
--- d'être pleine (chariots à vis, ensileuses, chargeurs...), même file qu'au silo
+-- (30/11) Niveau souhaité « Attendre d'être à x % » : la benne attend au point de chargement (n'importe quel marqueur :
+-- attente camions au bord du champ...) d'être remplie à x % (chariots à vis, chargeurs...), même file qu'au silo
 function ADDeliverSilo.isFillTask(t)
-    return t ~= nil and not ADDeliverSilo.isSiloTask(t) and t.fill == "1" and t.load ~= nil and t.load ~= ""
+    return t ~= nil and not ADDeliverSilo.isSiloTask(t) and t.cmp == "=" and t.load ~= nil and t.load ~= ""
+end
+
+-- part de remplissage où la benne part : « Attendre d'être à x % » (Niveau souhaité), sinon pleine
+function ADDeliverSilo.goShare(t)
+    if t ~= nil and t.cmp == "=" and (t.pct or 0) > 0 then
+        return math.min(ADDeliverSilo.FULL_SHARE, t.pct / 100)
+    end
+    return ADDeliverSilo.FULL_SHARE
 end
 
 -- tâche où la benne attend au point d'être remplie (silo couloir ou point à remplir)
@@ -279,7 +287,7 @@ function DeliverSiloFillTask:setUp()
     AutoDrive.setTrailerCoverOpen(v, self.trailers, true) -- bâche ouverte : le godet peut vider
     self.fill = self.job ~= nil and ADDeliverSilo.isFillTask(self.job.task)
     if self.fill then
-        log("%s : point à remplir « %s » : attend d'être pleine", nameOf(v), tostring(self.job.task.load))
+        log("%s : « %s » : attend d'être à %d %%", nameOf(v), tostring(self.job.task.load), math.floor(ADDeliverSilo.goShare(self.job.task) * 100))
         return
     end
     local s = self.job ~= nil and ADDeliverSilo.source(self.job.task) or nil
@@ -293,8 +301,8 @@ function DeliverSiloFillTask:update(dt)
     v.ad.specialDrivingModule:update(dt)
     local _, share = ADDeliverJobs.loaded(self.trailers)
     self.share = share
-    if share >= ADDeliverSilo.FULL_SHARE then
-        log("%s : silo : benne pleine (%d %%)", nameOf(v), math.floor(share * 100))
+    if share >= ADDeliverSilo.goShare(self.job ~= nil and self.job.task or nil) then
+        log("%s : benne remplie (%d %%), part livrer", nameOf(v), math.floor(share * 100))
         return self:finished()
     end
     if math.abs(share - self.lastLevel) > 0.001 then
@@ -305,7 +313,7 @@ function DeliverSiloFillTask:update(dt)
     end
     if self.fill then
         if self.sinceChange >= ADDeliverSilo.FILL_IDLE and share > ADDeliverJobs.LOADED_SHARE then
-            log("%s : point à remplir : plus rien depuis %d min, part avec %d %%", nameOf(v), ADDeliverSilo.FILL_IDLE / 60000, math.floor(share * 100))
+            log("%s : attente au point de chargement : plus rien depuis %d min, part avec %d %%", nameOf(v), ADDeliverSilo.FILL_IDLE / 60000, math.floor(share * 100))
             return self:finished()
         end
         return

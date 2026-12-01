@@ -9,6 +9,12 @@
 		</GuiElement>
 
 		<ScrollingLayout profile="fs25_settingsLayout" id="boxLayout">
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveBlockRow">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickAutoDriveBlock" id="fp_log_adblock">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_autodrive_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_autodrive"/>
+			</Bitmap>
 			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateAutoDriveDebugSettingRow" onCreateArgs="1">
 				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickDebug" id="ad_debugChannelVehicle">
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_debugChannelVehicle"/>
@@ -86,6 +92,150 @@
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_ad_debugChannelAll"/>
 				</BinaryOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_debugChannelAll"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="8388607">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_all">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_all_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_all"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="1">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_plan">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_plan_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_plan"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="2">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_entree">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_entree_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_entree"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="4">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_demitours">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_demitours_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_demitours"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="8">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_strict">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_strict_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_strict"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="16">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_reprise">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_reprise_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_reprise"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="32">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_moissonneuse">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_moissonneuse_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_moissonneuse"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="64">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_barre">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_barre_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_barre"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="128">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_bennes">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_bennes_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_bennes"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="256">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_routes">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_routes_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_routes"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="512">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_croisements">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_croisements_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_croisements"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="1024">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_obstacles">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_obstacles_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_obstacles"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="2048">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_feux">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_feux_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_feux"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="4096">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_vitesse">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_vitesse_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_vitesse"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="8192">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_livraison">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_livraison_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_livraison"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="16384">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_autonome">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_autonome_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_autonome"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="32768">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_silo">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_silo_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_silo"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="65536">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_chargeur">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_chargeur_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_chargeur"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="131072">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_masses">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_masses_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_masses"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="262144">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_outils">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_outils_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_outils"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="524288">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_interface">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_interface_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_interface"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="1048576">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_divers">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_divers_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_divers"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="2097152">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_ensileuse">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_ensileuse_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_ensileuse"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="4194304">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_arracheuse">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_arracheuse_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_arracheuse"/>
 			</Bitmap>
 		</ScrollingLayout>
 	</GuiElement>

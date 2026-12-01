@@ -79,6 +79,36 @@ function ADFieldWorkMode.stageData(vehicle, mode)
     return ADFieldWorkMode.encodeStage(index, state, ctx.vid, ctx.key, FPPlanShown ~= nil and FPPlanShown.stageHash(ctx.key) or nil)
 end
 
+-- [FP-DEBUT Reprise-hors-champ-route 1.5.2.4]
+-- (1/12 20h11, 1.5.2.0, REX 4-070 GT + broyeur, vigne 249) remis en marche sur la route, de l'autre côté du muret :
+-- reprise au point le plus proche (33 m), « tracteur hors du champ et de sa bordure », aucun chemin (muret), bloqué
+-- sur place à chaque relance. Hors du contour du champ à plus de RESUME_OFF_FIELD m : pas de reprise sur place,
+-- départ habituel par la route vers le champ, le point reste retenu et repris à l'arrivée.
+ADFieldWorkMode.RESUME_OFF_FIELD = 6
+
+-- distance (m) du véhicule au contour s'il est dehors, 0 dedans, nil si illisible
+function ADFieldWorkMode.offFieldDist(vehicle, boundary)
+    if boundary == nil or #boundary < 3 or vehicle == nil or vehicle.components == nil or vehicle.components[1] == nil
+        or FPPlanGeometry == nil or FPPlanGeometry.inside == nil then
+        return nil
+    end
+    local x, _, z = getWorldTranslation(vehicle.components[1].node)
+    if FPPlanGeometry.inside(boundary, x, z) then
+        return 0
+    end
+    local best = math.huge
+    for i = 1, #boundary do
+        local a, b = boundary[i], boundary[i % #boundary + 1]
+        local dx, dz = b.x - a.x, b.z - a.z
+        local l2 = dx * dx + dz * dz
+        local t = l2 > 1e-9 and math.max(0, math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)) or 0
+        local qx, qz = a.x + dx * t - x, a.z + dz * t - z
+        best = math.min(best, math.sqrt(qx * qx + qz * qz))
+    end
+    return best
+end
+-- [FP-FIN Reprise-hors-champ-route 1.5.2.4]
+
 -- (ADResumeStage) true si le travail a repris
 function ADFieldWorkMode.resumeStage(mode, data)
     if not ADFieldWorkMode.available() or ADFieldWorkMode.sourceSetting() == ADFieldWorkMode.SOURCE_CP then
@@ -107,6 +137,13 @@ function ADFieldWorkMode.resumeStage(mode, data)
                 nameOf(vehicle), d.key, dist or 0, d.index)
             return false
         end
+    end
+    -- [Reprise-hors-champ-route 1.5.2.4] hors du champ (sur la route…) : départ par la route, point retenu
+    local okOff, off = FarmPilotCall(ADFieldWorkMode.offFieldDist, vehicle, boundary)
+    if okOff and off ~= nil and off > ADFieldWorkMode.RESUME_OFF_FIELD then
+        trace("%s : reprise du plan « %s » : tracteur hors du champ, à %.0f m du contour : départ par la route vers le champ, le point %d reste retenu",
+            nameOf(vehicle), d.key, off, d.index)
+        return false
     end
     if not ADResumeStage.activate(mode) then
         return false

@@ -50,6 +50,7 @@ function T:onObstacle(o)
     end
     local inTurn = self:inManeuver() or (self.leg ~= nil and self.leg.virtual)
     self.obs = { o = o, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = inTurn, tries = 0, backedOff = false, idx = self.idx }
+    self.backoffTotal = 0 -- nouvel obstacle : reculs de dégagement recomptés (le plafond vaut pour les nouveaux essais sur place)
     self.stats.obstacles = self.stats.obstacles + 1
     self:setState("obstacle")
     log("%s : obstacle %s en (%.1f, %.1f), rayon %.1f m, %s au point %d : arrêt et attente", self:name(), o.what or "", o.x, o.z, o.r or 0,
@@ -227,7 +228,14 @@ function T:obstacleRecalc()
     -- le tour 2 se fait outil baissé : « prochain point de baisse » = début des lignes, tour 2 entier sauté) point
     -- visé dans un morceau travaillé : reprise juste après l'obstacle sur le même tour / rang, comme sur un rang
     local target = ob.idx or self.idx
-    if ob.inTurn and target ~= nil and target > 1 and self.an.down[target - 1] then
+    -- (01/12, vigne 249 rang 10 : chemin vers le début du couloir, en bas du petit bloc, arrêté au coin du muret ;
+    -- « reprise après l'obstacle » sautait les 56 m du petit bloc) vigne : le couloir se fait en entier, le chemin
+    -- est recalculé autour de l'obstacle jusqu'à son début
+    local vineLane = self.opts ~= nil and self.opts.vineRows ~= nil
+    if vineLane and ob.inTurn then
+        log("%s : vigne : obstacle sur le trajet vers le début du couloir (point %d) : chemin recalculé autour, couloir fait en entier", self:name(), math.max(1, target - 1))
+    end
+    if not vineLane and ob.inTurn and target ~= nil and target > 1 and self.an.down[target - 1] then
         log("%s : obstacle pendant le trajet vers le point %d (morceau travaillé) : reprise après l'obstacle sur le même tour ou rang", self:name(), target - 1)
         ob.inTurn = false
         ob.idx = target
@@ -321,10 +329,21 @@ function T:catalogDetour(L)
         canReverse = p.canReverse ~= false, field = field, islands = self:islandsWithObstacles(), outside = self.opts.outside,
         offsetX = p.offsetX,
         -- (23/11, 1.2.5.0) poteaux et arbres près du bord, comme au calcul du plan
-        obstacleAt = FPPlanBorder ~= nil and FPPlanBorder.obstacleAt or nil, obstacleCache = self.obstacleCache,
+        obstacleAt = FPPlanBorder ~= nil and ((self.opts.vineRows ~= nil and FPPlanBorder.vineProbe(FPPlanBorder.obstacleAt)) or FPPlanBorder.obstacleAt) or nil, -- (01/12) vigne : sans les pieds de vigne
+        obstacleCache = self.obstacleCache,
         free = self:liveFree(),
     }
-    local ok, cand, why = pcall(M.best, ctx)
+    -- (01/12) vigne : arrivée alignée dans le rang (ligne droite avant le premier piquet)
+    local entryMins = self.opts.vineRows ~= nil and FPPlanVines ~= nil and M.bestAligned ~= nil and FPPlanVines.ENTRY_ALIGN or nil
+    local ok, cand, why
+    if entryMins ~= nil then
+        ok, cand, why = pcall(M.bestAligned, ctx, entryMins)
+        if ok and cand ~= nil and cand.valid ~= false then
+            log("%s : vigne : manœuvre %s, %.1f m droits dans l'axe du rang avant son début", self:name(), tostring(cand.kind), cand.entryMin or 0)
+        end
+    else
+        ok, cand, why = pcall(M.best, ctx)
+    end
     if not ok or cand == nil or cand.valid == false then
         log("%s : manœuvre recalculée impossible (%s)", self:name(), tostring(ok and (why or (cand and cand.reason)) or cand))
         return false
@@ -403,6 +422,47 @@ function T:catalogDetour(L)
     return true
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- (01/12, vigne 249 : tracteur en travers devant les pieds de vigne, ou pas aligné après les redressements, il restait
+-- bloqué) vigne : il ne peut pas entrer aligné dans le rang L : il se repositionne. Manœuvre recalculée depuis où il
+-- est (FPManeuver.bestAligned : ligne droite dans l'axe avant le premier piquet, aucun point sur un rang ni hors du
+-- champ), sinon recul de dégagement puis nouvel essai, sinon chemin au plus près vers la ligne d'approche du rang.
+-- Au plus VINE_REPOS_MAX fois par rang, ensuite arrêt (jamais d'entrée de travers).
+-- ------------------------------------------------------------------------------------------------------------
+T.VINE_REPOS_MAX = 3
+
+function T:vineReposition(L, why)
+    if L == nil then
+        L = self.an.nextLower[math.max(1, self.idx - 1)]
+    end
+    self.vineAlign = nil
+    self.vineGateOk = nil
+    self.io.vineGateArmed = false
+    self.vineRepos = self.vineRepos or {}
+    local n = (self.vineRepos[L or 0] or 0) + 1
+    self.vineRepos[L or 0] = n
+    self.io:hold(0)
+    if self.toolCmd == "down" then
+        self:toolUp("repositionnement vigne", self.idx)
+    end
+    self.obs = { o = nil, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = true, tries = 1, backedOff = false, idx = L ~= nil and L + 1 or self.idx }
+    if L == nil or n > T.VINE_REPOS_MAX then
+        log("%s : vigne : %s, toujours pas aligné après %d repositionnements : arrêt, jamais d'entrée de travers", self:name(), why, T.VINE_REPOS_MAX)
+        self:blocked("Pas aligné à l'entrée du rang")
+        return
+    end
+    log("%s : vigne : %s : repositionnement %d vers l'entrée du rang (point %d)", self:name(), why, n, L)
+    self.leg = nil
+    self.queue = {}
+    if self:catalogDetour(L) then
+        return
+    end
+    if self:backoff() then
+        return
+    end
+    self:startJoin(math.min(L + 1, #self.wps), self.obstacleZones, "repositionnement vigne")
+end
+
 -- aucun chemin : recul de dégagement, puis nouvel essai ; sinon reste sur place
 function T:onNoPath(p)
     local ob = self.obs
@@ -460,10 +520,17 @@ function T:backoff()
         end
         len = d
     end
+    -- (01/12, vigne 249 : 8 m de recul à chaque nouvel essai, tracteur parti à reculons dans les bois) reculs de
+    -- dégagement : BACKOFF m au plus en tout depuis le dernier travail ou le dernier obstacle vu (tout champ)
+    local left = T.BACKOFF - (self.backoffTotal or 0)
+    if len > left then
+        len = math.floor(left)
+    end
     if len < T.BACKOFF_MIN then
-        log("%s : pas de place pour reculer", self:name())
+        log("%s : pas de place pour reculer%s", self:name(), left < T.BACKOFF_MIN and string.format(" (déjà %.0f m reculés depuis le dernier travail)", self.backoffTotal or 0) or "")
         return false
     end
+    self.backoffTotal = (self.backoffTotal or 0) + len
     local leg
     if g.trailed then
         leg = self:virtualLeg({ { x = ox, z = oz }, { x = ox - ux * len, z = oz - uz * len } }, true, "tool", "dégagement", F.REVERSE_SPEED_TRAILED, true)

@@ -312,7 +312,8 @@ function ADFieldWorkMode.team(vehicle, profile, fieldNum)
             local m = autonomousModeOf(v)
             if (m == nil or m.fieldWorkCtx == nil) and eligibleOther(v) then
                 local p = ADFieldWorkMode.soilProfile(v)
-                if p ~= nil then
+                -- (30/11) même travail seulement : un broyeur et un semoir au même champ ne partagent pas un plan
+                if p ~= nil and p.kind == profile.kind then
                     others[#others + 1] = { vehicle = v, profile = p, uid = ADFieldWorkMode.uidOf(v), d = distance(vehicle, v) }
                 end
             end
@@ -344,6 +345,7 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assigned)
     local uid = ctx.uid
+    ADFieldWorkMode.purgeRoadJobs()
     -- 1) reprise : plan et part imposés
     if opts.key ~= nil and opts.vid ~= nil then
         local plan, settings = FPPlanStore.get(opts.key)
@@ -363,6 +365,7 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
             trace("%s : réglage Strict, plan « %s » fait avec la bordure hors champ : recalculé dans le champ seul", nameOf(vehicle), tostring(opts.key))
             opts.index = nil
             taken = true
+            ctx.recalcHere = true -- [Reprise-recalcul-sur-place 1.5.2.2] plan refait en cours de travail : reprise là où il est
         elseif plan ~= nil and plan.perVehicle ~= nil and plan.perVehicle[part] ~= nil and ADFieldWorkMode.jobs[opts.key] == nil then
             ctx.key, ctx.vid, ctx.ready = opts.key, opts.vid, true
             ctx.teamSize = #(settings ~= nil and settings.vehicles or { 1 })
@@ -377,6 +380,13 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         if not taken then
             trace("%s : plan « %s » introuvable à la reprise : la part est recherchée de nouveau (point %s gardé)", nameOf(vehicle),
                 tostring(opts.key), tostring(opts.index))
+            -- [FP-DEBUT Reprise-recalcul-sur-place 1.5.2.2]
+            -- (1/12 20h06, 728 Vario + Momentum 18, champ 52, Strict) plan introuvable à la reprise, recalculé : plan
+            -- neuf sans avancement -> « champ pas commencé », départ au point 1/2250 alors qu'il semait. Plan refait en
+            -- cours de travail : reprise impérativement là où il est (point du plan le plus proche, voir StartPoint).
+            ctx.recalcHere = true
+            opts.index = nil -- point de l'ancien plan : sans sens dans le nouveau
+            -- [FP-FIN Reprise-recalcul-sur-place 1.5.2.2]
         end
     end
     -- 2) calcul en cours où ce tracteur a déjà sa part (équipe formée par le premier arrivé)
@@ -409,7 +419,7 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
     end
     -- (étape 8) équipe déjà au travail (ou part arrêtée) : une part dans ce qui reste, sans recalcul
     local joined, busyKey, busyBy = false, nil, nil
-    if ADFieldWorkMode.joinTeam ~= nil then
+    if ADFieldWorkMode.joinTeam ~= nil and not ctx.road then
         joined, busyKey, busyBy = ADFieldWorkMode.joinTeam(vehicle, ctx)
     end
     if joined then
@@ -474,6 +484,10 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
     if reuse and FPPlanStale ~= nil and not FPPlanStale.sameInput(key, plan, stored, input) then
         reuse = false -- (18/11) plan pas commencé, entrée du calcul changée (arrivée, sens des tours) : refait, voir FieldPlanStale.lua
     end
+    if reuse and ctx.road then
+        ctx.ready = true -- (1/12) pendant la route : plan rangé laissé tel quel, repris à l'arrivée
+        return true
+    end
     if reuse then
         local old = stored.fpWork
         local sameTeam = old ~= nil and old.assign ~= nil and not (ADFieldWorkMode.allDone ~= nil and ADFieldWorkMode.allDone(old, plan))
@@ -498,10 +512,128 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         trace("champ %s : calcul du plan impossible (%s)", ctx.fieldId, tostring(job))
         return nil
     end
-    ADFieldWorkMode.jobs[key] = { job = job, settings = settings, frames = 0 }
+    ADFieldWorkMode.jobs[key] = { job = job, settings = settings, frames = 0, road = ctx.road and (g_time or 0) or nil }
     ctx.ready = false
     trace("champ %s : nouveau plan « %s », %d fourrière(s) %s, entrée %s, véhicules dans l'ordre d'arrivée : %s", ctx.fieldId, key,
         settings.headlandCount, settings.headlandFirst and "avant" or "après",
         entry ~= nil and string.format("%s (%.0f, %.0f)", tostring(entryName), entry.x, entry.z) or "inconnue", table.concat(names, ", "))
     return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (1/12) Plan calculé pendant la route vers le champ (hook AutonomousMode:monitorTasks, à chaque image tant que le
+-- tracteur roule vers sa destination). Dès que le champ du marqueur de destination a son contour, la part de ce
+-- tracteur est cherchée comme à l'arrivée (placeInPlan, sans rejoindre une équipe ni toucher un plan rangé) : un
+-- nouveau plan est calculé en roulant (un pas par image). À l'arrivée, placeInPlan retrouve le calcul en cours (étape
+-- 2) ou le plan rangé (étape 5). Rien n'est fait si le champ a déjà un travail en cours, une part pour ce tracteur ou
+-- un calcul d'une autre équipe. Un calcul laissé en route (tracteur arrêté, autre destination) est jeté
+-- (purgeRoadJobs) : il ne bloque jamais le champ.
+-- ------------------------------------------------------------------------------------------------------------
+ADFieldWorkMode.ROAD_KINDS = { sol = true, semis = true, traitement = true, fumier = true, rouleau = true, broyeur = true }
+ADFieldWorkMode.ROAD_RETRY_MS = 2000  -- ms entre deux essais tant que le contour du champ n'est pas prêt
+ADFieldWorkMode.ROAD_ORPHAN_MS = 5000 -- ms sans pas de calcul : le calcul commencé en route est jeté
+
+function ADFieldWorkMode.purgeRoadJobs()
+    local now = g_time or 0
+    for key, j in pairs(ADFieldWorkMode.jobs) do
+        if j.road ~= nil and now - j.road > ADFieldWorkMode.ROAD_ORPHAN_MS then
+            ADFieldWorkMode.jobs[key] = nil
+            trace("plan « %s » : calcul commencé pendant la route laissé en plan (tracteur arrêté ou autre destination) : jeté", tostring(key))
+        end
+    end
+end
+
+-- le champ a un plan rangé commencé et pas fini (une équipe y travaille ou s'y est arrêtée)
+local function fieldHasWork(fieldId)
+    for _, e in pairs(entries()) do
+        local s = e.settings
+        local work = s ~= nil and s.fieldId == fieldId and s.fpWork or nil
+        if work ~= nil and e.plan ~= nil and next(work.progress or {}) ~= nil
+            and not (ADFieldWorkMode.allDone ~= nil and ADFieldWorkMode.allDone(work, e.plan)) then
+            return true
+        end
+    end
+    return false
+end
+
+function ADFieldWorkMode.roadPrepare(mode)
+    local vehicle = mode.vehicle
+    if vehicle == nil or vehicle.ad == nil or not vehicle.isServer or not ADFieldWorkMode.available() then
+        return
+    end
+    local sm = vehicle.ad.stateModule
+    local marker = sm ~= nil and sm.getFirstMarker ~= nil and sm:getFirstMarker() or nil
+    local task = mode.driveToDestinationTask
+    if marker == nil or marker.id == nil or task == nil or task.destinationID ~= marker.id then
+        return -- pas en route vers le marqueur du champ
+    end
+    local now = g_time or 0
+    local rp = mode.fpRoad
+    if rp == nil or rp.marker ~= marker.id then
+        rp = { marker = marker.id, nextTry = 0 }
+        mode.fpRoad = rp
+    end
+    -- calcul en cours : un pas par image
+    if rp.key ~= nil then
+        local j = ADFieldWorkMode.jobs[rp.key]
+        if j == nil then
+            rp.key, rp.done = nil, true
+            return
+        end
+        if j.road ~= nil then
+            j.road = now
+        end
+        local res = ADFieldWorkMode.stepJob(rp.key)
+        if res ~= "wait" then
+            trace("%s : plan « %s » calculé pendant la route : %s", nameOf(vehicle), tostring(rp.key), tostring(res))
+            rp.key, rp.done = nil, true
+        end
+        return
+    end
+    if rp.done or now < rp.nextTry then
+        return
+    end
+    rp.nextTry = now + ADFieldWorkMode.ROAD_RETRY_MS
+    local setting = ADFieldWorkMode.sourceSetting()
+    if setting == ADFieldWorkMode.SOURCE_CP or (setting ~= ADFieldWorkMode.SOURCE_FP and ADFieldWorkMode.cpInstalled()) then
+        rp.done = true -- source du parcours pas encore sûre : décidé à l'arrivée
+        return
+    end
+    local profile = ADFieldWorkMode.soilProfile(vehicle)
+    if profile == nil or not ADFieldWorkMode.ROAD_KINDS[profile.kind] or FPFieldGround == nil or FPFieldGround.fieldById == nil
+        or FPFieldGround.mustWait == nil then
+        rp.done = true
+        return
+    end
+    local nums = ADAutonomousManager.markerFieldNumbers(vehicle)
+    local field = nums ~= nil and #nums == 1 and FPFieldGround.fieldById(nums[1]) or nil
+    if field == nil then
+        rp.done = true -- marqueur sans numéro de champ, ou plusieurs champs : décidé à l'arrivée
+        return
+    end
+    if FPFieldGround.mustWait(field, 0) then
+        return -- contour pas prêt : nouvel essai plus tard
+    end
+    local fieldNum = ADAutonomousManager.fieldNumber(field)
+    local boundary = ADFieldWorkMode.boundaryOf(field)
+    if fieldNum == nil or boundary == nil or #boundary < 3 then
+        rp.done = true
+        return
+    end
+    local fieldId, uid = tostring(fieldNum), ADFieldWorkMode.uidOf(vehicle)
+    if FPPlanPreview.findEntry(vehicle, fieldNum, boundary) == nil or fieldHasWork(fieldId)
+        or ADFieldWorkMode.findAssigned(fieldId, uid, profile) ~= nil then
+        rp.done = true -- entrée inconnue, travail en cours ou part déjà attribuée : décidé à l'arrivée
+        return
+    end
+    local ctx = { fieldId = fieldId, fieldNum = fieldNum, field = field, profile = profile, uid = uid, road = true }
+    local found = ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, {}, nil)
+    if found == true and not ctx.ready and ctx.key ~= nil and ADFieldWorkMode.jobs[ctx.key] ~= nil then
+        rp.key = ctx.key
+        trace("%s : en route vers le champ %s : plan « %s » calculé en roulant", nameOf(vehicle), fieldId, tostring(ctx.key))
+    else
+        rp.done = true
+        trace("%s : en route vers le champ %s : pas de calcul d'avance (%s)", nameOf(vehicle), fieldId,
+            found == true and "plan déjà rangé" or tostring(found))
+    end
 end

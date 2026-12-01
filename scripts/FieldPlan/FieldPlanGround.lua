@@ -976,8 +976,23 @@ local function store(job)
     return z
 end
 
+-- (01/12) vigne sans champ du jeu (FieldPlanVines.lua, champ de remplacement) : zone = son contour, rien à lire au sol
+local function vineZone(field)
+    local z = FG.zones[field]
+    if z == nil then
+        z = { boundary = field.boundary, members = { [field] = true }, nums = { field.fieldId },
+            area = math.abs(signedArea(field.boundary)), reads = 0, rawCount = #field.boundary, nodes = 0, byGame = true, vine = true }
+        FG.zones[field] = z
+        trace("champ %s : vigne sans champ du jeu, contour pris sur les rangs (%d points, %.2f ha)", tostring(field.fieldId), #field.boundary, z.area / 10000)
+    end
+    return z
+end
+
 -- zone du champ du jeu (calculée maintenant si besoin) ; nil si illisible
 function FG.zoneOf(field)
+    if field ~= nil and field.fpVine ~= nil then
+        return vineZone(field)
+    end
     if field == nil or not FG.available() then
         return nil
     end
@@ -1015,7 +1030,7 @@ end
 
 -- calcul étalé lancé d'avance (destination connue)
 function FG.request(field)
-    if field == nil or not FG.available() or FG.zones[field] ~= nil then
+    if field == nil or field.fpVine ~= nil or not FG.available() or FG.zones[field] ~= nil then
         return
     end
     for _, p in ipairs(FG.pending) do
@@ -1036,7 +1051,7 @@ FG.START_WAIT_MS = 30000
 FG.CONTOUR_WAIT_MS = 30000
 -- true tant qu'il faut attendre pour ce champ ; waited = ms déjà attendues
 function FG.mustWait(field, waited)
-    if field == nil or not FG.available() then
+    if field == nil or field.fpVine ~= nil or not FG.available() then
         return false
     end
     if (waited or 0) >= FG.CONTOUR_WAIT_MS then

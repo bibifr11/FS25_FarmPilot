@@ -270,11 +270,20 @@ function ADFieldWorkMode.startPointIndex(mode, ctx, pv, index, from, to)
     if vehicle ~= nil and vehicle.ad ~= nil then
         vehicle.ad.fpPlayerStart = nil
     end
-    if not player or ctx.fromStart or pv == nil then
+    -- [FP-DEBUT Reprise-recalcul-sur-place 1.5.2.2]
+    -- plan refait pendant le travail (recalcHere, voir AutonomousFieldWorkTeam.lua) : reprise au point le plus proche,
+    -- sur tout le plan (pas seulement les fourrières), quel que soit le choix ; clic droit (reprendre au début) gardé
+    local forceNear = ctx.recalcHere == true and not ctx.fromStart and pv ~= nil
+    ctx.recalcHere = nil
+    if not forceNear and (not player or ctx.fromStart or pv == nil) then
         return index
     end
-    local choice = ADFieldWorkMode.startPointFor(vehicle, ctx.key)
+    local choice = forceNear and "nearest" or ADFieldWorkMode.startPointFor(vehicle, ctx.key)
     local name = nameOf(vehicle)
+    if forceNear then
+        trace("%s : plan recalculé pendant le travail : reprise là où il est (point le plus proche)", name)
+    end
+    -- [FP-FIN Reprise-recalcul-sur-place 1.5.2.2]
     if choice == "first" then
         local work = workOf(ctx.key)
         if work ~= nil then
@@ -322,7 +331,7 @@ function ADFieldWorkMode.startPointIndex(mode, ctx, pv, index, from, to)
         local headDone = work ~= nil and work.headDone ~= nil and work.headDone[ctx.vid] == true
         local headOpen = R ~= nil and not headDone
         local lo, hi = from, to
-        if headOpen and ADFieldWorkMode.NEAREST_HEAD_FIRST then
+        if headOpen and ADFieldWorkMode.NEAREST_HEAD_FIRST and not forceNear then
             lo, hi = math.max(from, headAt or from), R - 1
         end
         local hx, hz = ADFieldWorkMode.vehicleHeading(vehicle)

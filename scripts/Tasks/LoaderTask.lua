@@ -814,7 +814,30 @@ end
 -- sortie du silo plein : marche arrière tout droit
 function LoaderTask:reverseFromBGALoad(dt)
     if not articulated(self.vehicle) then
-        return UnloadBGATask.reverseFromBGALoad(self, dt)
+        -- [FP-DEBUT Chargeur-sortie-rigide-lente 1.4.9.6]
+        -- (30/11 22h11-22h16, log 1.4.9.2, télescopique) sortie du silo en marche arrière jusqu'à 27,4 km/h (vitesse
+        -- d'origine 30), emportée par l'élan : action suivante prise à 25,6 km/h, arrêt à 5,1-5,7 m de la benne
+        -- (« trop pres de la benne », plus de place pour le recul en tournant, arrivée 2 à 5 m à côté, recul de 10 m).
+        -- Même marche arrière qu'à l'origine (même cible, même fin), à REVERSE_SPEED km/h comme les articulées.
+        self.shovelTarget = self.SHOVELSTATE_LOW
+        self.targetPoint = self:getTargetForShovelOffset(200)
+        self.targetPointClose = self:getTargetForShovelOffset(AutoDrive.getVehicleLeadingEdge(nil) + 10)
+        local x, y, z = getWorldTranslation(self.vehicle.components[1].node)
+        local lx, lz = AutoDrive.getDriveDirection(self.vehicle, self.targetPoint.x, y, self.targetPoint.z)
+        AutoDrive.driveInDirection(self.vehicle, dt, 30, 0.6, 0.2, 20, true, false, -lx, -lz, ADLoaderJob.REVERSE_SPEED, 1)
+        if MathUtil.vector2Length(x - self.targetPointClose.x, z - self.targetPointClose.z) < 5 then
+            self.action = self.ACTION_DRIVETOUNLOAD_INIT
+            if self.shovelFillLevel <= 0.01 then
+                self.action = self.ACTION_DRIVETOSILO_COMMON_POINT
+            end
+            if self.shovelOffsetCounter > self.highestShovelOffsetCounter then
+                self.shovelOffsetCounter = 0
+            else
+                self.shovelOffsetCounter = self.shovelOffsetCounter + 1
+            end
+        end
+        return
+        -- [FP-FIN Chargeur-sortie-rigide-lente 1.4.9.6]
     end
     self.shovelTarget = self.SHOVELSTATE_LOW
 -- [FP-DEBUT Chargeur-sortie-longue 1.4.8.0]
@@ -1019,6 +1042,20 @@ function LoaderTask:update(dt)
     end
     local wasState = self.state
     UnloadBGATask.update(self, dt)
+    -- [FP-DEBUT Chargeur-moteur 1.5.0.8]
+    -- (1/12 18h04) chargeur au travail moteur éteint (éteint pendant l'attente d'une benne, 17h48-17h58) : les
+    -- conduites propres au chargeur ne le rallumaient pas. Au travail (ni arrêt ni attente) : moteur rallumé.
+    local mv = self.vehicle
+    if self.state == self.STATE_ACTIVE and mv.isServer and mv.startMotor ~= nil and mv.getIsMotorStarted ~= nil and not mv:getIsMotorStarted()
+        and (mv.getCanMotorRun == nil or mv:getCanMotorRun()) and not mv.ad.specialDrivingModule:shouldStopMotor() then
+        local now = g_time or 0
+        if self.fpMotorTry == nil or now - self.fpMotorTry >= 2000 then
+            self.fpMotorTry = now
+            log("%s : moteur eteint au travail (action %s), redemarre", nameOf(mv), tostring(self.action))
+            mv:startMotor()
+        end
+    end
+    -- [FP-FIN Chargeur-moteur 1.5.0.8]
     if self.state ~= self.STATE_IDLE then
 -- [FP-DEBUT Chargeur-fourche 1.4.2.2]
         self:moveGrabs(true, dt, false) -- grappin ouvert pendant le travail
@@ -1418,6 +1455,16 @@ end
 local fpCommonBeforeLigne = LoaderTask.driveToSiloCommonPoint
 function LoaderTask:driveToSiloCommonPoint(dt)
     local node = self:fpDirNode()
+    -- [FP-DEBUT Chargeur-silo-rigide 1.5.0.8]
+    -- (1/12 18h03, log 1.5.0.6, télescopique) machine rigide : approche d'origine, chargement pris à 36 deg de travers
+    -- (« action 5 … cible 40.1 m a -36 deg »), encore 14 deg dans le silo : le châssis touche le mur, « bloque 10 s
+    -- dans le silo a 0 % ». Maintenant : même approche sur la ligne du couloir que les articulées (alignée avant
+    -- d'entrer, sinon recul), cap et écart lus sur le châssis.
+    if node == nil and self.shovel ~= nil and self.shovel.spec_shovel ~= nil
+        and self.shovel.spec_shovel.shovelDischargeInfo ~= nil and self.vehicle.components ~= nil and self.vehicle.components[1] ~= nil then
+        node = self.vehicle.components[1].node
+    end
+    -- [FP-FIN Chargeur-silo-rigide 1.5.0.8]
     if node == nil then
         return fpCommonBeforeLigne(self, dt)
     end
@@ -1497,8 +1544,28 @@ function LoaderTask:fpBackBlocked(dt)
 end
 -- [FP-FIN Chargeur-cap-ligne 1.4.6.9]
 
+-- [FP-DEBUT Chargeur-silo-rigide 1.5.0.8]
+-- machine rigide : écart du châssis accepté en plus de la tolérance du couloir = moitié de ce que le godet dépasse du
+-- châssis + LINE_BODY_TOL, borné LINE_BODY_MAX (largeurs illisibles : LINE_BODY_TOL)
+function LoaderTask:fpBodyTol()
+    local v = self.vehicle
+    local wv = v.size ~= nil and tonumber(v.size.width) or nil
+    local okW, wf = pcall(self.fpForkRealWidth, self)
+    wf = okW and tonumber(wf) or tonumber(self.shovelWidthTool)
+    local extra = 0
+    if wv ~= nil and wf ~= nil and wf > wv then
+        extra = (wf - wv) / 2
+    end
+    return math.min(ADLoaderJob.LINE_BODY_MAX, ADLoaderJob.LINE_BODY_TOL + extra)
+end
+-- [FP-FIN Chargeur-silo-rigide 1.5.0.8]
+
 function LoaderTask:fpLineApproach(dt, node)
     local v = self.vehicle
+    if self.fpLinePhase ~= "pose" and self:fpLaneProbe() then -- [Chargeur-couloir-sonde 1.5.1.8]
+        self.fpLinePre = nil
+        self.fpLinePred = nil
+    end
     local e, dx, dz = self:fpLine()
     if e == nil then
         return fpCommonBeforeLigne(self, dt)
@@ -1573,7 +1640,11 @@ function LoaderTask:fpLineApproach(dt, node)
             local _, latR = lineCoords(e, dx, dz, rx, rz)
             -- (1.4.7.5) cap voulu plus doux en arrière (LINE_BACK_K, borné LINE_BACK_CAP_MAX) : zigzag en 1.4.7.3
             local capMaxR = math.rad(ADLoaderJob.LINE_BACK_CAP_MAX)
-            local wantR = math.max(-capMaxR, math.min(capMaxR, math.atan(ADLoaderJob.LINE_BACK_K * latR)))
+            local backK, backSteer = ADLoaderJob.LINE_BACK_K, ADLoaderJob.LINE_BACK_STEER
+            if not articulated(v) then -- [Chargeur-silo-rigide 1.5.0.8] rigide : recul plus franc vers l'axe (réglé au banc)
+                capMaxR, backK, backSteer = math.rad(ADLoaderJob.LINE_BACK_CAP_MAX_RIG), ADLoaderJob.LINE_BACK_K_RIG, ADLoaderJob.LINE_BACK_STEER_RIG
+            end
+            local wantR = math.max(-capMaxR, math.min(capMaxR, math.atan(backK * latR)))
             -- (1.4.8.6) cap de la machine entière : le saut de la partie avant ne compte plus dans l'écart
             wantR = wantR + ADLoaderJob.LINE_BODY * self:fpArtShare() * artG
             local wxR, wzR = dx * math.cos(wantR) - dz * math.sin(wantR), dz * math.cos(wantR) + dx * math.sin(wantR)
@@ -1583,7 +1654,7 @@ function LoaderTask:fpLineApproach(dt, node)
             -- [FP-DEBUT Chargeur-recul-doux 1.4.7.5]
             -- (30/11 17h44, log 1.4.7.3) recul braqué en zigzag (cap -27 / +46 / -15 / +37 deg) : braquage à fond dès 30 deg
             -- d'écart, trop vif en arrière sur l'articulée. Braquage à fond seulement à LINE_BACK_STEER deg, plus lent.
-            self:driveInDirection(dt, ADLoaderJob.LINE_BACK_STEER, 0.6, 0.2, 20, true, false, -lx, -lz, ADLoaderJob.LINE_BACK_SPEED, 1)
+            self:driveInDirection(dt, backSteer, 0.6, 0.2, 20, true, false, -lx, -lz, ADLoaderJob.LINE_BACK_SPEED, 1)
             -- [FP-FIN Chargeur-recul-doux 1.4.7.5]
             return
         end
@@ -1605,6 +1676,9 @@ function LoaderTask:fpLineApproach(dt, node)
     local latTipS, headS = lat + faL * math.sin(tbL), -math.deg(tbL)
     if articulated(v) then
         aligned = math.abs(latTipS) <= tol and math.abs(headS) <= ADLoaderJob.LINE_HEAD
+    else
+        -- [Chargeur-silo-rigide 1.5.0.8] rigide : le châssis aussi sur la ligne (sinon il frotte le mur, godet aligné)
+        aligned = aligned and math.abs(lat) <= tol + self:fpBodyTol()
     end
     -- [FP-FIN Chargeur-silo-redresse 1.4.8.7]
     -- [FP-FIN Chargeur-murs-fourche 1.4.7.8]
@@ -1628,7 +1702,8 @@ function LoaderTask:fpLineApproach(dt, node)
             if articulated(v) then
                 chkLat, chkHead = latTipS, headS
             end
-            if math.abs(chkLat) > tol * ADLoaderJob.POSE_TOL or math.abs(chkHead) > ADLoaderJob.LINE_HEAD then
+            if math.abs(chkLat) > tol * ADLoaderJob.POSE_TOL or math.abs(chkHead) > ADLoaderJob.LINE_HEAD
+                or (not articulated(v) and math.abs(lat) > (tol + self:fpBodyTol()) * ADLoaderJob.POSE_TOL) then -- [Chargeur-silo-rigide 1.5.0.8]
                 log("%s : ligne silo : fourche partie de travers a l'arret (cote %.2f m, cap %.0f deg ; redressee : cote %.2f m, cap %.0f deg), recule", nameOf(v), latTip, head, latTipS, headS)
                 self.fpLinePhase = "recul"
                 self.fpLineRecS = s
@@ -1683,7 +1758,8 @@ function LoaderTask:fpLineApproach(dt, node)
             and math.abs(head) <= ADLoaderJob.LINE_PRE_HEAD then
             self.fpLinePred = nil
             local _, pyP, ptP = self:fpLinePredictOk(s, lat, -math.rad(head), self:fpArtAngle(node, dx, dz), MathUtil.vector2Length(tx - px, tz - pz))
-            if pyP ~= nil and (math.abs(pyP) > tol or math.abs(math.deg(ptP)) > ADLoaderJob.LINE_HEAD) then
+            local bodyP = pyP ~= nil and not articulated(v) and math.abs(pyP - faL * math.sin(ptP)) > tol + self:fpBodyTol() -- [Chargeur-silo-rigide 1.5.0.8]
+            if pyP ~= nil and (math.abs(pyP) > tol or math.abs(math.deg(ptP)) > ADLoaderJob.LINE_HEAD or bodyP) then
                 log("%s : ligne silo : d'ici l'entree serait de travers (prevision : fourche cote %s m, cap %s deg), recule d'abord", nameOf(v),
                     pyP ~= nil and string.format("%.2f", pyP) or "?", ptP ~= nil and string.format("%.0f", -math.deg(ptP)) or "?")
                 self.fpLinePhase = "recul"
@@ -1751,7 +1827,12 @@ end
 -- WALL_S_FROM à WALL_S_TO m autour de l'entrée, à plusieurs hauteurs : marches comprises), largeur réelle de la fourche
 -- mesurée de la même façon ; couloir le long d'un mur = bord de la fourche à WALL_MARGIN m du mur. Chaque silo a sa
 -- mesure (gardée pour la partie).
-ADLoaderJob.WALL_MARGIN = 0.05
+ADLoaderJob.WALL_MARGIN = 0.20 -- (1.4.9.6 : 0,05 -> 0,10 ; 1.5.0.8 : 0,10 -> 0,20, capture 1/12 18h03, roue contre le mur)
+ADLoaderJob.LINE_BACK_CAP_MAX_RIG = 45 -- [Chargeur-silo-rigide 1.5.0.8] rigide, recul vers l'axe : cap voulu borné (articulée : 15)
+ADLoaderJob.LINE_BACK_K_RIG = 0.5        -- gain sur l'écart (articulée : 0,25)
+ADLoaderJob.LINE_BACK_STEER_RIG = 30     -- braquage à fond à 30 deg d'écart (articulée : 70)
+ADLoaderJob.LINE_BODY_MAX = 0.25 -- [Chargeur-silo-rigide 1.5.0.8] rigide : plafond de cet écart
+ADLoaderJob.LINE_BODY_TOL = 0.10 -- [Chargeur-silo-rigide 1.5.0.8] rigide : écart du châssis accepté en plus de la tolérance du couloir
 ADLoaderJob.LINE_TOL_WALL = 0.10 -- (1.4.7.8) écart d'alignement accepté sur un couloir le long d'un mur
 ADLoaderJob.WALL_S_FROM = -2
 ADLoaderJob.WALL_S_TO = 2
@@ -1979,11 +2060,91 @@ function LoaderTask:fpMeasureWalls()
         return nil
     end
     mem.ok = true
+    mem.W = W -- [Chargeur-couloir-sonde 1.5.1.8]
     log("%s : murs mesures : passage %.2f m (zone du silo %.2f m, murs a %.2f / %.2f m des bords), fourche %.2f m, couloirs du bord a %.2f / %.2f m",
         nameOf(self.vehicle), wallB - wallA, L, wallA, L - wallB, W, mem.minOffA, mem.minOffB)
     return mem
 end
 -- [FP-FIN Chargeur-murs-mesures 1.4.7.5]
+
+-- [FP-DEBUT Chargeur-couloir-sonde 1.5.1.8]
+-- (1/12 18h34 et 19h02, traces 1.5.1.4 / 1.5.1.7, télescopique + godet 2,69 m) aligné sur le couloir 0 (0,02 m,
+-- -1 deg), bord du godet prévu à 0,45 m du mur, il bute 1 m dans le silo sur les marches du bout du mur droit (godet
+-- qui monte de 0,06 à 1,32 m, 0 km/h). Les murs sont mesurés depuis le milieu de l'entrée ; le chemin du godet le
+-- long du mur n'était pas regardé. Maintenant, une fois par couloir et par outil : rayons le long des deux bords du
+-- chemin du godet (bord + WALL_MARGIN), de LANE_PROBE_BACK m avant l'entrée à LANE_PROBE_IN m dedans, à
+-- LANE_PROBE_HEIGHTS m du sol ; un bord touché -> couloir décalé de LANE_PROBE_STEP m vers le milieu, sonde refaite
+-- (au plus LANE_SHIFT_MAX). Les deux bords touchés : pas un mur (tas, engin), rien n'est décalé.
+ADLoaderJob.LANE_PROBE_BACK = 4
+ADLoaderJob.LANE_PROBE_IN = 4
+ADLoaderJob.LANE_PROBE_HEIGHTS = { 0.15, 0.4, 0.8, 1.4 }
+ADLoaderJob.LANE_PROBE_STEP = 0.2
+
+function LoaderTask:fpLaneProbeSide(e, dx, dz, sgn, half, gy)
+    local nx, nz = -dz * sgn, dx * sgn
+    local x0 = e.x - dx * ADLoaderJob.LANE_PROBE_BACK + nx * half
+    local z0 = e.z - dz * ADLoaderJob.LANE_PROBE_BACK + nz * half
+    local len = ADLoaderJob.LANE_PROBE_BACK + ADLoaderJob.LANE_PROBE_IN
+    local mask = (CollisionFlag.DEFAULT or 0) + (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.BUILDING or 0)
+    local best
+    for _, h in ipairs(ADLoaderJob.LANE_PROBE_HEIGHTS) do
+        local d = self:fpRay(x0, gy + h, z0, dx, dz, len, mask)
+        if d ~= nil and (best == nil or d < best) then
+            best = d
+        end
+    end
+    return best
+end
+
+-- true = couloir changé (la ligne a bougé)
+function LoaderTask:fpLaneProbe()
+    if raycastClosest == nil or CollisionFlag == nil or self.shovel == nil then
+        return false
+    end
+    local t = self:fpLaneShiftTable()
+    local lane = self.shovelOffsetCounter or 0
+    t.probe = t.probe or {}
+    if t.probe[lane] == self.shovel then
+        return false
+    end
+    local m = self:fpMeasureWalls()
+    if m == nil or m.W == nil then
+        return false -- murs pas encore mesurés (outil pas ouvert) : sonde plus tard
+    end
+    t.probe[lane] = self.shovel
+    self.fpLaneShift = t
+    local gy = self:fpWheelGroundY()
+    local half = m.W / 2 + ADLoaderJob.WALL_MARGIN
+    local moved = false
+    for _ = 1, 20 do
+        local e, dx, dz = self:fpLine()
+        if e == nil then
+            break
+        end
+        local y = gy or getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, e.x, 0, e.z)
+        local hl = self:fpLaneProbeSide(e, dx, dz, 1, half, y)
+        local hr = self:fpLaneProbeSide(e, dx, dz, -1, half, y)
+        local cur = t[lane] or 0
+        if hl == nil and hr == nil then
+            log("%s : couloir %d : chemin du godet libre (bords a %.2f m de la ligne, decalage %.1f m)", nameOf(self.vehicle), lane, half, cur)
+            break
+        end
+        if hl ~= nil and hr ~= nil then
+            log("%s : couloir %d : les deux bords du chemin touchent (%.1f / %.1f m), pas un mur, rien de decale", nameOf(self.vehicle), lane, hl, hr)
+            break
+        end
+        if cur + ADLoaderJob.LANE_PROBE_STEP > ADLoaderJob.LANE_SHIFT_MAX + 0.01 then
+            log("%s : couloir %d : bord du chemin touche a %.1f m, deja decale de %.1f m (au plus)", nameOf(self.vehicle), lane, hl or hr, cur)
+            break
+        end
+        t[lane] = cur + ADLoaderJob.LANE_PROBE_STEP
+        moved = true
+        log("%s : couloir %d : bord du chemin du godet touche a %.1f m de la sonde (%.1f m avant l'entree), couloir decale de %.1f m vers le milieu",
+            nameOf(self.vehicle), lane, hl or hr, ADLoaderJob.LANE_PROBE_BACK, t[lane])
+    end
+    return moved
+end
+-- [FP-FIN Chargeur-couloir-sonde 1.5.1.8]
 
 function LoaderTask:fpLaneStuck()
     if (self.shovelFillLevel or 0) > 0.05 then
@@ -2344,6 +2505,9 @@ end
 -- (cap = -atan(LINE_CAP_K x écart d'un point LINE_CAP_AHEAD m devant), borné LINE_CAP_MAX) : la chargeuse arrive face
 -- à la benne, fourche au milieu.
 ADLoaderJob.TRAILER_LINE_START = 14
+ADLoaderJob.TRAILER_SIDE_MOVE = 0.5   -- m : benne déplacée -> côté relu [Chargeur-benne-cote-relu 1.4.9.9]
+ADLoaderJob.TRAILER_SIDE_KEEP = 1.5   -- m de l'axe de la benne : en dessous, flanc gardé [Chargeur-benne-cote-stable 1.5.0.0]
+ADLoaderJob.TRAILER_SIDE_COS = 0.985  -- benne tournée de plus de 10 deg -> côté relu
 
 -- origine (bord de la benne au milieu), direction vers la benne ; nil si illisible
 function LoaderTask:fpTrailerLine()
@@ -2359,17 +2523,35 @@ function LoaderTask:fpTrailerLine()
     local off = (t.size ~= nil and t.size.lengthOffset) or 0
     local cx, _, cz = localToWorld(node, 0, 0, off)
     local sx, _, sz = localDirectionToWorld(node, 1, 0, 0)
-    if self.fpTrailerSideFor ~= t then
+    -- [FP-DEBUT Chargeur-benne-cote-relu 1.4.9.9]
+    -- (30/11 22h36, log 1.4.9.6) « chargeur -10.6 m du bord » puis « -17.4 m » : ligne posée sur le flanc opposé de la
+    -- benne (côté choisi une seule fois par benne, à la 1re vue). La machine a roulé dos à la benne, dans le silo.
+    -- Maintenant : côté relu à chaque départ vers la benne, et dès que la benne a bougé ou tourné depuis le choix.
+    local at = self.fpTrailerSideAt
+    if self.fpTrailerSideFor ~= t or at == nil or MathUtil.vector2Length(cx - at.x, cz - at.z) > ADLoaderJob.TRAILER_SIDE_MOVE
+        or sx * at.sx + sz * at.sz < ADLoaderJob.TRAILER_SIDE_COS then
         local x, _, z = getWorldTranslation(self.vehicle.components[1].node)
-        self.fpTrailerSide = ((x - cx) * sx + (z - cz) * sz) >= 0 and 1 or -1
+        local d = (x - cx) * sx + (z - cz) * sz
+        local side = d >= 0 and 1 or -1
+        -- [Chargeur-benne-cote-stable 1.5.0.0] chargeur presque dans l'axe de la benne : flanc gardé (pas de bascule)
+        if self.fpTrailerSideFor == t and self.fpTrailerSide ~= nil and math.abs(d) < ADLoaderJob.TRAILER_SIDE_KEEP then
+            side = self.fpTrailerSide
+        end
+        if self.fpTrailerSideFor ~= t or side ~= self.fpTrailerSide then
+            log("%s : ligne benne : flanc de la benne choisi (chargeur a %.1f m de l'axe de la benne)", nameOf(self.vehicle), math.abs(d))
+        end
+        self.fpTrailerSide = side
         self.fpTrailerSideFor = t
+        self.fpTrailerSideAt = { x = cx, z = cz, sx = sx, sz = sz }
     end
+    -- [FP-FIN Chargeur-benne-cote-relu 1.4.9.9]
     local side = self.fpTrailerSide
     local e = { x = cx + sx * side * w / 2, z = cz + sz * side * w / 2 }
     return e, -sx * side, -sz * side
 end
 
 function LoaderTask:getDriveStrategyToTrailerInit(dt)
+    self.fpTrailerSideAt = nil -- [Chargeur-benne-cote-relu 1.4.9.9] côté relu à chaque départ vers la benne
     local e, dx, dz = self:fpTrailerLine()
     if e == nil then
         return UnloadBGATask.getDriveStrategyToTrailerInit(self, dt)
@@ -3302,6 +3484,9 @@ function LoaderTask:fpLinePredictOk(s, lat, t, g, forkAhead)
     m = { at = now, y = py, t = pt }
     m.ok = py ~= nil and math.abs(py) <= tol * ADLoaderJob.LINE_PRED_TOL
         and math.abs(math.deg(pt)) <= ADLoaderJob.LINE_HEAD * ADLoaderJob.LINE_PRED_TOL
+    if m.ok and not P.art then -- [Chargeur-silo-rigide 1.5.0.8] rigide : châssis prévu sur la ligne aussi
+        m.ok = math.abs(py - forkAhead * math.sin(pt)) <= (tol + self:fpBodyTol()) * ADLoaderJob.LINE_PRED_TOL
+    end
     self.fpLinePred = m
     return m.ok, py, pt
 end
@@ -3409,3 +3594,218 @@ function LoaderTask:fpSpaceLog(sp)
         sp.AV, sp.AVG, sp.AVD, sp.G, sp.D, sp.ARG, sp.ARD, sp.AR)
 end
 -- [FP-FIN Chargeur-capteurs 1.4.8.2]
+
+-- [FP-DEBUT Chargeur-fin-silo-tas 1.5.2.4]
+-- (1/12 20h18, log 1.5.2.0) couloir vide dans le silo, godet à 0 % sur toute la longueur : la fourche s'arrête 0,8 m
+-- après le fond et repousse le reste dehors ; le tas poussé derrière le fond n'était ni compté ni repris (passes
+-- à vide sans fin). Fond ouvert (rayons libres derrière le fond) : le tas derrière le fond du couloir, sur au plus
+-- TAIL_MAX m, compte dans la rangée et la passe de chargement va jusqu'à lui, TAIL_ROOM m avant tout obstacle.
+-- Fond fermé (mur) : rien ne change.
+ADLoaderJob.TAIL_MAX = 6          -- m après le fond
+ADLoaderJob.TAIL_ROOM = 1.5       -- m gardés avant un obstacle derrière le fond
+ADLoaderJob.TAIL_MIN_L = 100      -- L : en dessous, tas ignoré
+ADLoaderJob.TAIL_HEIGHTS = { 0.5, 1.2 }
+
+-- fond du couloir courant (milieu du couloir) et sens vers le fond
+function LoaderTask:fpLaneEnd()
+    local e, dx, dz = self:fpLine()
+    if e == nil or self.vecH == nil then
+        return nil
+    end
+    local L = MathUtil.vector2Length(self.vecH.x, self.vecH.z)
+    return e.x + dx * L, e.z + dz * L, dx, dz
+end
+
+-- longueur libre derrière le fond du couloir courant (0 : fond fermé), mesurée une fois par couloir et par outil
+function LoaderTask:fpTailRoom()
+    if raycastClosest == nil or CollisionFlag == nil or self.targetBunker == nil then
+        return 0
+    end
+    local t = self:fpLaneShiftTable()
+    local lane = self.shovelOffsetCounter or 0
+    t.tail = t.tail or {}
+    local c = t.tail[lane]
+    if c ~= nil and c.tool == self.shovel then
+        return c.room
+    end
+    local fx, fz, dx, dz = self:fpLaneEnd()
+    if fx == nil then
+        return 0
+    end
+    local m = self:fpMeasureWalls()
+    local half = ((m ~= nil and m.W) or self.shovelWidth or 3) / 2
+    local gy = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, fx, 0, fz)
+    local mask = (CollisionFlag.DEFAULT or 0) + (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.BUILDING or 0)
+    local len = 1 + ADLoaderJob.TAIL_MAX + ADLoaderJob.TAIL_ROOM
+    local hit
+    for _, side in ipairs({ -half, 0, half }) do
+        for _, h in ipairs(ADLoaderJob.TAIL_HEIGHTS) do
+            -- départ 1 m avant le fond : un mur pile au fond est vu
+            local x, z = fx - dx * 1 + (-dz) * side, fz - dz * 1 + dx * side
+            local d = self:fpRay(x, gy + h, z, dx, dz, len, mask)
+            if d ~= nil and (hit == nil or d < hit) then
+                hit = d
+            end
+        end
+    end
+    local room = ADLoaderJob.TAIL_MAX
+    if hit ~= nil then
+        room = math.max(0, math.min(ADLoaderJob.TAIL_MAX, hit - 1 - ADLoaderJob.TAIL_ROOM))
+    end
+    t.tail[lane] = { tool = self.shovel, room = room }
+    log("%s : couloir %d : derriere le fond %s", nameOf(self.vehicle), lane,
+        hit == nil and string.format("libre sur %.0f m", room) or string.format("obstacle a %.1f m du fond, %.1f m utilisables", hit - 1, room))
+    return room
+end
+
+-- tas derrière le fond du couloir courant (L), sur la longueur libre
+function LoaderTask:fpTailLevel(room)
+    if room == nil or room < 0.5 or DensityMapHeightUtil == nil or DensityMapHeightUtil.getFillLevelAtArea == nil then
+        return 0
+    end
+    local fx, fz, dx, dz = self:fpLaneEnd()
+    if fx == nil then
+        return 0
+    end
+    local m = self:fpMeasureWalls()
+    local half = ((m ~= nil and m.W) or self.shovelWidth or 3) / 2
+    local sx, sz = fx - (-dz) * half, fz - dx * half
+    local wx, wz = fx + (-dz) * half, fz + dx * half
+    local hx, hz = sx + dx * room, sz + dz * room
+    local total = 0
+    for _, ft in ipairs(self.fpFillTypes or {}) do
+        local ok, l = FarmPilotCall(DensityMapHeightUtil.getFillLevelAtArea, ft, sx, sz, wx, wz, hx, hz)
+        if ok and type(l) == "number" then
+            total = total + l
+        end
+    end
+    return total >= ADLoaderJob.TAIL_MIN_L and total or 0
+end
+
+local fpRowBeforeTail = LoaderTask.checkForFillLevelInCurrentRow
+function LoaderTask:checkForFillLevelInCurrentRow()
+    local level = fpRowBeforeTail(self)
+    local ok, room = FarmPilotCall(self.fpTailRoom, self)
+    if ok and room ~= nil and room > 0 then
+        local ok2, tail = FarmPilotCall(self.fpTailLevel, self, room)
+        if ok2 and tail ~= nil and tail > 0 then
+            level = level + tail
+        end
+    end
+    return level
+end
+
+-- passe de chargement : décidée au début de la passe (tas derrière le fond -> cible prolongée)
+local fpLoadBeforeTail = LoaderTask.loadFromBGA
+function LoaderTask:loadFromBGA(dt)
+    local now = g_time or 0
+    if self.fpTailAt == nil or now - self.fpTailAt > 500 then
+        self.fpTailUse = 0
+        local ok, room = FarmPilotCall(self.fpTailRoom, self)
+        if ok and room ~= nil and room > 0 then
+            local ok2, tail = FarmPilotCall(self.fpTailLevel, self, room)
+            if ok2 and tail ~= nil and tail > 0 then
+                self.fpTailUse = room
+                log("%s : couloir %d : tas de %s derriere le fond, la passe va %.1f m plus loin", nameOf(self.vehicle),
+                    self.shovelOffsetCounter or 0, ADLoaderJob.litersText(tail), room)
+            end
+        end
+    end
+    self.fpTailAt = now
+    return fpLoadBeforeTail(self, dt)
+end
+
+local fpTargetBeforeTail = LoaderTask.getTargetForShovelOffset
+function LoaderTask:getTargetForShovelOffset(inFront)
+    if self.action == self.ACTION_LOAD and inFront ~= nil and inFront < -1 and (self.fpTailUse or 0) > 0 then
+        inFront = inFront - self.fpTailUse
+    end
+    return fpTargetBeforeTail(self, inFront)
+end
+-- [FP-FIN Chargeur-fin-silo-tas 1.5.2.4]
+
+-- [FP-DEBUT Chargeur-signal-fin 1.5.2.6]
+-- (1/12 20h55, log 1.5.2.0) silo vide (« depart refuse (gui_ad_loader_empty) ») : la benne au point de chargement
+-- attendait 90 % puis 4 min sans changement avant de partir. Chargeur fini (silo vide, quantité atteinte) ou refusé
+-- car la source est vide : signal posé sur chaque engin arrêté avec une benne près de la source. Le chauffeur de la
+-- benne le lit une fois (ADLoaderJob.takeDone) : part vider tout de suite, fin de mission.
+ADLoaderJob.DONE_VALID = 300000 -- ms : signal oublié après 5 min
+
+function ADLoaderJob.signalDone(loader, source, why)
+    if source == nil or source.x == nil then
+        return 0
+    end
+    local n = 0
+    local seen = {}
+    for _, v in pairs(AutoDrive.getAllVehicles()) do
+        if v ~= loader and v.spec_trailer ~= nil and v.spec_fillUnit ~= nil and v.components ~= nil then
+            local root = rootOf(v)
+            if root ~= nil and root ~= loader and root.ad ~= nil and not seen[root] then
+                local tx, _, tz = getWorldTranslation(v.components[1].node)
+                if MathUtil.vector2Length(tx - source.x, tz - source.z) <= ADLoaderJob.TRAILER_RANGE then
+                    seen[root] = true
+                    root.ad.fpLoaderDone = { at = g_time or 0, why = why }
+                    n = n + 1
+                    log("%s : fini (%s) : signal a %s de partir vider", nameOf(loader), tostring(why), nameOf(root))
+                end
+            end
+        end
+    end
+    return n
+end
+
+-- lu une fois par le chauffeur de la benne : raison (texte) ou nil
+function ADLoaderJob.takeDone(vehicle)
+    local d = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.fpLoaderDone or nil
+    if d == nil then
+        return nil
+    end
+    vehicle.ad.fpLoaderDone = nil
+    if (g_time or 0) - (d.at or 0) > ADLoaderJob.DONE_VALID then
+        return nil
+    end
+    return d.why
+end
+
+local fpFinishBeforeSignal = LoaderTask.finishJob
+function LoaderTask:finishJob(key)
+    if not self.fpDone and (key == "gui_ad_loader_doneEmpty" or key == "gui_ad_loader_doneQty") then
+        FarmPilotCall(ADLoaderJob.signalDone, self.vehicle, self.fpSource, key == "gui_ad_loader_doneEmpty" and "source vide" or "quantite atteinte")
+    end
+    return fpFinishBeforeSignal(self, key)
+end
+
+local fpRefusalBeforeSignal = ADLoaderJob.refusal
+function ADLoaderJob.refusal(vehicle, source)
+    local key = fpRefusalBeforeSignal(vehicle, source)
+    if key == "gui_ad_loader_empty" then
+        FarmPilotCall(ADLoaderJob.signalDone, vehicle, source, "source vide au depart")
+    end
+    return key
+end
+-- chargeur qui redémarre une prise : ancien signal de fin effacé sur les bennes autour de la source
+-- (sinon une benne qui recommence à charger dans les 5 min le lisait et repartait tout de suite)
+function ADLoaderJob.clearDone(loader, source)
+    if source == nil or source.x == nil then
+        return
+    end
+    for _, v in pairs(AutoDrive.getAllVehicles()) do
+        if v ~= loader and v.spec_trailer ~= nil and v.components ~= nil then
+            local root = rootOf(v)
+            if root ~= nil and root.ad ~= nil and root.ad.fpLoaderDone ~= nil then
+                local tx, _, tz = getWorldTranslation(v.components[1].node)
+                if MathUtil.vector2Length(tx - source.x, tz - source.z) <= ADLoaderJob.TRAILER_RANGE then
+                    root.ad.fpLoaderDone = nil
+                    log("%s : reprend une prise : ancien signal de fin efface sur %s", nameOf(loader), nameOf(root))
+                end
+            end
+        end
+    end
+end
+
+local fpInitBeforeSignal = LoaderTask.initializeBGA
+function LoaderTask:initializeBGA()
+    FarmPilotCall(ADLoaderJob.clearDone, self.vehicle, self.fpSource)
+    return fpInitBeforeSignal(self)
+end
+-- [FP-FIN Chargeur-signal-fin 1.5.2.6]

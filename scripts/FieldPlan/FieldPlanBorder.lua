@@ -109,8 +109,56 @@ function B.isWater(x, z)
 -- [FP-FIN Eau-profondeur 1.4.4.4]
 end
 
+-- (01/12) pied de vigne (nom de l'objet du jeu, « grape singleton » à la parcelle 249) : en vigne, les rangs sont
+-- connus au centimètre (FPPlanVines.rowTest, rangs = îlots du plan) ; la boîte de sonde de 1 à 2,5 m les touchait à
+-- chaque bout de rang (tous les demi-tours refusés, ligne d'approche à 0 m)
+B.PLANT_NAMES = { "grape" }
+local function plantName(n)
+    if type(n) ~= "string" then
+        return false
+    end
+    n = string.lower(n)
+    for _, p in ipairs(B.PLANT_NAMES) do
+        if string.find(n, p, 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+-- (01/12, 1.5.2.0 : encore « obstacle (grape singleton) » partout) le nom vu au journal est celui de l'objet posé
+-- (la vigne, PlaceableVine : spec_vine), pas celui de la pièce touchée : vigne reconnue par son objet, son nom, ou le
+-- nom de la pièce ; object facultatif (lu ici sinon)
+function B.isPlant(transformId, object)
+    if transformId == nil or transformId == 0 then
+        return false
+    end
+    if object == nil and g_currentMission ~= nil and g_currentMission.getNodeObject ~= nil then
+        local ok, o = call(g_currentMission.getNodeObject, g_currentMission, transformId)
+        object = ok and o or nil
+    end
+    if type(object) == "table" then
+        if object.spec_vine ~= nil then
+            return true
+        end
+        if object.getName ~= nil then
+            local ok, n = call(object.getName, object)
+            if ok and plantName(n) then
+                return true
+            end
+        end
+    end
+    if getName ~= nil then
+        local ok, n = call(getName, transformId)
+        if ok and plantName(n) then
+            return true
+        end
+    end
+    return false
+end
+
 -- obstacle fixe (arbre, haie, clôture, bâtiment) dans le carré de demi-côté half centré en (x, z) ; nom ou nil
-B.hit = { count = 0, name = nil }
+B.hit = { count = 0, name = nil, skipPlants = false }
 function B.hit:overlapCallback(transformId)
     if transformId == nil or transformId == 0 or (g_currentMission ~= nil and transformId == g_currentMission.terrainRootNode) then
         return true
@@ -118,6 +166,9 @@ function B.hit:overlapCallback(transformId)
     local object = g_currentMission ~= nil and g_currentMission.getNodeObject ~= nil and g_currentMission:getNodeObject(transformId) or nil
     if object ~= nil and object.getRootVehicle ~= nil then
         return true -- véhicule : obstacle mobile, vu par les capteurs pendant la conduite
+    end
+    if self.skipPlants and B.isPlant(transformId, object) then
+        return true -- (01/12) pied de vigne : le rang est contrôlé par sa géométrie
     end
     if object == nil then
         local ignored = ADTrafficYieldModule ~= nil and ADTrafficYieldModule.IGNORED_SHAPE_NAMES or nil
@@ -159,8 +210,9 @@ function B.heightOf(vehicle)
     return best
 end
 
--- high (facultatif) : haut de la boîte en m au-dessus du sol (défaut BOX_HIGH)
-function B.obstacleAt(x, z, half, high)
+-- high (facultatif) : haut de la boîte en m au-dessus du sol (défaut BOX_HIGH) ; skipPlants (01/12) : pieds de vigne
+-- ignorés (plan et conduite d'une vigne)
+function B.obstacleAt(x, z, half, high, skipPlants)
     if overlapBox == nil or CollisionFlag == nil then
         return nil
     end
@@ -170,12 +222,23 @@ function B.obstacleAt(x, z, half, high)
     end
     local hy = (math.max(tonumber(high) or B.BOX_HIGH, B.BOX_LOW + 0.2) - B.BOX_LOW) / 2
     local mask = (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.TREE or 0) + (CollisionFlag.BUILDING or 0)
-    B.hit.count, B.hit.name = 0, nil
+    B.hit.count, B.hit.name, B.hit.skipPlants = 0, nil, skipPlants == true
     local ok = call(overlapBox, x, y + B.BOX_LOW + hy, z, 0, 0, 0, half, hy, half, "overlapCallback", B.hit, mask, true, true, true, true)
+    B.hit.skipPlants = false
     if ok and B.hit.count > 0 then
         return tostring(B.hit.name)
     end
     return nil
+end
+
+-- (01/12) sonde d'obstacles d'une vigne : même chose sans les pieds de vigne ; f = sonde de base (x, z, half, high)
+function B.vineProbe(f)
+    if type(f) ~= "function" then
+        return nil
+    end
+    return function(x, z, half, high)
+        return f(x, z, half, high, true)
+    end
 end
 
 -- ------------------------------------------------------------------------------------------------------------

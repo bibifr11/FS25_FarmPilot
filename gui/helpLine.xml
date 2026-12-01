@@ -144,10 +144,12 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_b3_3_title"/>
+                <image filename="help/fp_help_c43.dds" size="1024 1024" uvs="0px 0px 1024px 649px" aspectRatio="0.634"/>
                 <text text="$l10n_fp_help_b3_3_text"/>
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_b3_4_title"/>
+                <image filename="help/fp_help_c44.dds" size="1024 1024" uvs="0px 0px 1024px 655px" aspectRatio="0.640"/>
                 <text text="$l10n_fp_help_b3_4_text"/>
             </paragraph>
             <paragraph>
@@ -157,6 +159,10 @@
             <paragraph>
                 <title text="$l10n_fp_help_b3_6_title"/>
                 <text text="$l10n_fp_help_b3_6_text"/>
+            </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_b3_7_title"/>
+                <text text="$l10n_fp_help_b3_7_text"/>
             </paragraph>
         </page>
         <page title="$l10n_fp_help_b4_title" iconSliceId="ad_gui.input_silomode_4">
@@ -193,6 +199,7 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_b5_7_title"/>
+                <image filename="help/fp_help_c45.dds" size="1024 1024" uvs="0px 0px 1024px 693px" aspectRatio="0.677"/>
                 <text text="$l10n_fp_help_b5_7_text"/>
             </paragraph>
             <paragraph>
@@ -297,6 +304,10 @@
                 <title text="$l10n_fp_help_c1_4_title"/>
                 <text text="$l10n_fp_help_c1_4_text"/>
             </paragraph>
+            <paragraph>
+                <title text="$l10n_fp_help_c1_5_title"/>
+                <text text="$l10n_fp_help_c1_5_text"/>
+            </paragraph>
         </page>
         <page title="$l10n_fp_help_c2_title" iconSliceId="ad_gui.input_silomode_7">
             <paragraph>
@@ -340,6 +351,7 @@
             </paragraph>
             <paragraph>
                 <title text="$l10n_fp_help_c4_2_title"/>
+                <image filename="help/fp_help_c49.dds" size="1024 1024" uvs="0px 0px 1024px 571px" aspectRatio="0.558"/>
                 <text text="$l10n_fp_help_c4_2_text"/>
             </paragraph>
             <paragraph>

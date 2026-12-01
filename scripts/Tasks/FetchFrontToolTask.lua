@@ -197,6 +197,9 @@ function ADFetchFrontToolTask:approach(dt, hitch, joint, maxSpeed, distance)
         local aim = math.max(along - ADFetchToolTask.LOOK_AHEAD, -ADFetchToolTask.AIM_BEHIND)
         target = { x = hitch.x + hitch.dirX * aim, y = hitch.y, z = hitch.z + hitch.dirZ * aim }
     end
+    -- (30/11) géométrie pour la trace de vitesse (ADFetchToolTask.speedTrace)
+    self.fpGeom = string.format("attelage outil (%.1f, %.1f) axe (%.2f, %.2f), attelage tracteur (%.1f, %.1f), vise (%.1f, %.1f), écart %.2f m",
+        hitch.x, hitch.z, hitch.dirX, hitch.dirZ, joint.x, joint.z, target.x, target.z, distance)
     self.vehicle.ad.specialDrivingModule:driveToPoint(dt, target, 1, false, 0.6, maxSpeed, true)
 end
 
@@ -210,9 +213,16 @@ function ADFetchFrontToolTask:updateForward(dt)
     end
     local room = ADFetchToolTask.FORWARD_ROOM
     local away = MathUtil.vector2Length(joint.x - hitch.x, joint.z - hitch.z)
+    -- (30/11, 728 nez dans le talus à 10,18 m de l'attelage de la PAC-1000) déjà à FORWARD_ROOM m de l'attelage : il
+    -- ne reculait pas du tout et repoussait dans le talus. Recul d'au moins FORWARD_MIN m depuis l'endroit du raté.
+    local px, _, pz = getWorldTranslation(self.vehicle.components[1].node)
+    if self.fwdStartX == nil or self.timer <= dt then
+        self.fwdStartX, self.fwdStartZ = px, pz
+    end
+    local moved = MathUtil.vector2Length(px - self.fwdStartX, pz - self.fwdStartZ)
     local sdm = self.vehicle.ad.specialDrivingModule
     sdm.reverseNode = sdm:getReverseNode()
-    if away >= room or self.timer > ADFetchToolTask.FORWARD_TIMEOUT or sdm.reverseNode == nil
+    if (away >= room and moved >= ADFetchToolTask.FORWARD_MIN) or self.timer > ADFetchToolTask.FORWARD_TIMEOUT or sdm.reverseNode == nil
         or self.vehicle.ad.collisionDetectionModule:checkReverseCollision() == true then
         self:setState(ADFetchToolTask.STATE_STOPPING)
         return

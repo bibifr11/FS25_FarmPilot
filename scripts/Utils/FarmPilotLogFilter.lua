@@ -1,7 +1,7 @@
 -- #############################################################################
 -- FarmPilot : filtre du log
--- Les lignes de suivi ([AD-...], [FarmPilot ...], [AutoDriveSync], [carte], [intersection])
--- ne sont écrites que si un canal debug FarmPilot est actif.
+-- Les lignes de suivi ([AD-...], [FP-...], [FarmPilot ...], [AutoDriveSync], [carte], [intersection])
+-- ne sont écrites que si leur catégorie est allumée (FarmPilotLogSwitches.lua).
 -- Les lignes qui signalent une erreur passent toujours.
 -- Traces privées (fichier à part, interrupteur sur le PC) : FarmPilotTraces.lua.
 -- Branché par : register.lua (premier fichier chargé)
@@ -10,7 +10,7 @@
 -- =============================================================================
 -- Réglages
 -- =============================================================================
-local TAGS = { "^%[AD%-", "^%[AD%]", "^%[FarmPilot ", "^%[AutoDriveSync%]", "^AutoDrive : %[carte%]", "^AutoDrive : %[intersection%]" }
+local TAGS = { "^%[AD%-", "^%[AD%]", "^%[FP%-", "^%[FarmPilot ", "^%[AutoDriveSync%]", "^AutoDrive : %[carte%]", "^AutoDrive : %[intersection%]" }
 local ALWAYS = { "erreur", "error", "echec", "échec" }
 
 -- =============================================================================
@@ -37,9 +37,11 @@ local function isErrorLine(s)
     return false
 end
 
+-- canal debug AutoDrive actif : lignes « [AD] » d'AutoDrive d'origine (les lignes FarmPilot suivent leurs propres interrupteurs)
 local function debugActive()
     return AutoDrive ~= nil and (AutoDrive.currentDebugChannelMask or 0) > 0
 end
+FarmPilotDebugActive = debugActive
 
 -- =============================================================================
 -- print du mod
@@ -50,12 +52,23 @@ function print(first, ...)
         if ADAutonomousManager ~= nil and ADAutonomousManager.journalTrace ~= nil then
             ADAutonomousManager.journalTrace(first)
         end
-        -- traces privées : toutes les lignes de suivi dans leur fichier quand l'interrupteur est posé, voir FarmPilotTraces.lua
-        if ADTraces ~= nil then
-            ADTraces.add(first)
+        -- (01/12) interrupteurs par catégorie (page debug d'AutoDrive), voir FarmPilotLogSwitches.lua :
+        -- catégorie coupée = ligne jetée ; allumée = traces privées si leur interrupteur est posé, sinon log.txt
+        local keep = ADLogSwitches == nil or ADLogSwitches.allows(first)
+        if not keep and debugActive() and string.find(first, "^%[AD%] ") then
+            keep = true -- (01/12) lignes debug d'AutoDrive d'origine : bouton « Logs AutoDrive » (canaux AutoDrive)
         end
-        if not debugActive() and not isErrorLine(first) then
+        local isError = isErrorLine(first)
+        if not keep and not isError then
             return
+        end
+        if keep and ADTraces ~= nil and ADTraces.isOn() then
+            ADTraces.add(first)
+            if not isError then
+                return
+            end
+        elseif isError and ADTestLogs ~= nil and ADTestLogs.addTo ~= nil then
+            ADTestLogs.addTo("erreurs", first) -- (01/12) erreur d'une catégorie coupée : gardée quand même dans erreurs.xml
         end
     elseif type(first) == "string" and ADTestLogs ~= nil and ADTestLogs.addTo ~= nil and isErrorLine(first) then
         ADTestLogs.addTo("erreurs", first) -- version de test : erreurs du mod dans logs_test/erreurs.xml

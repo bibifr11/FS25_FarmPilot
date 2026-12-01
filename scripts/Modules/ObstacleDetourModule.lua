@@ -34,7 +34,7 @@ ADObstacleDetourModule = {}
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
-ADObstacleDetourModule.DEBUG = true -- temporary diagnostic logs for the tests
+ADObstacleDetourModule.DEBUG = false -- temporary diagnostic logs for the tests
 
 ADObstacleDetourModule.DETOUR_DELAY_S = 15 -- s blocked by a fixed obstacle before the detour (fixed, no longer a player setting, 24/11)
 ADObstacleDetourModule.DETOUR_REVERSE = 10 -- m backed up before the detour (fixed, 24/11)

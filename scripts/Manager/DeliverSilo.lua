@@ -28,7 +28,7 @@ ADDeliverSilo.QUEUE_DIST = 30      -- m : la benne suivante attend à cette dist
 ADDeliverSilo.AT_POINT = 12        -- m : benne au point
 ADDeliverSilo.FULL_SHARE = 0.97    -- part de remplissage : pleine
 ADDeliverSilo.EMPTY_WAIT = 20000   -- ms sans rien de plus dans la benne, silo vide : elle part
-ADDeliverSilo.FILL_IDLE = 300000   -- (30/11) ms : point à remplir, plus rien depuis 5 min et déjà chargée : part avec ce qu'elle a
+ADDeliverSilo.FILL_IDLE = 300000   -- (30/11) ms ; (01/12) plus utilisé : au point à remplir, la benne attend le niveau choisi
 ADDeliverSilo.MIN_LITERS = 500     -- L : en dessous, le silo est vide (restes que le godet ne prend pas)
 
 local function log(fmt, ...)
@@ -265,6 +265,7 @@ function ADDeliverSilo.onStop(vehicle)
         vehicle.ad.fpSiloPoint = nil
         vehicle.ad.fpSiloAtPoint = nil
         vehicle.ad.fpSiloQueued = nil
+        vehicle.ad.fpLoaderEnd = nil
     end
 end
 
@@ -301,6 +302,17 @@ function DeliverSiloFillTask:update(dt)
     v.ad.specialDrivingModule:update(dt)
     local _, share = ADDeliverJobs.loaded(self.trailers)
     self.share = share
+    -- (01/12) le chargeur a fini (source vide, quantité atteinte) : part tout de suite, fin de mission après la livraison
+    local done = ADLoaderJob ~= nil and ADLoaderJob.takeDone ~= nil and ADLoaderJob.takeDone(v) or nil
+    if done ~= nil then
+        v.ad.fpLoaderEnd = true
+        if share > ADDeliverJobs.LOADED_SHARE then
+            log("%s : chargeur fini (%s), part livrer avec %d %%, puis fin de mission", nameOf(v), tostring(done), math.floor(share * 100))
+        else
+            log("%s : chargeur fini (%s), benne vide (%d %%) : fin de mission", nameOf(v), tostring(done), math.floor(share * 100))
+        end
+        return self:finished()
+    end
     if share >= ADDeliverSilo.goShare(self.job ~= nil and self.job.task or nil) then
         log("%s : benne remplie (%d %%), part livrer", nameOf(v), math.floor(share * 100))
         return self:finished()
@@ -312,10 +324,8 @@ function DeliverSiloFillTask:update(dt)
         self.sinceChange = self.sinceChange + dt
     end
     if self.fill then
-        if self.sinceChange >= ADDeliverSilo.FILL_IDLE and share > ADDeliverJobs.LOADED_SHARE then
-            log("%s : attente au point de chargement : plus rien depuis %d min, part avec %d %%", nameOf(v), ADDeliverSilo.FILL_IDLE / 60000, math.floor(share * 100))
-            return self:finished()
-        end
+        -- (01/12) plus de départ au bout de FILL_IDLE : la moissonneuse peut revenir bien plus tard ; part seulement au
+        -- niveau choisi ou quand le chargeur a fini (signal plus haut)
         return
     end
     if self.sinceChange >= ADDeliverSilo.EMPTY_WAIT then

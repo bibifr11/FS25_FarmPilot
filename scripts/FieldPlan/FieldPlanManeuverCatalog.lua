@@ -140,6 +140,12 @@ local function prepare(ctx)
     P.h1 = atan2(P.d1.z, P.d1.x)
     P.canReverse = ctx.canReverse ~= false
     P.entry = P.m.trailed and P.m.align or M.ENTRY_MIN
+    -- (01/12) vigne : ligne droite dans l'axe du rang avant son début, l'attelage y arrive aligné (sinon le capteur
+    -- voit les piquets) ; ctx.entryMin donné par M.bestAligned
+    if ctx.entryMin ~= nil and ctx.entryMin > P.entry then
+        P.entry = ctx.entryMin
+        P.entryAlign = true
+    end
     P.vRev = P.m.trailed and M.V_REV_TRAILED or M.V_REV
     P.endMargin = P.m.trailed and M.REV_END_MARGIN or 0
     local dev = abs(K.wrap(P.h1 - P.h0))
@@ -155,7 +161,7 @@ end
 -- Évaluation d'un tracé
 -- ------------------------------------------------------------------------------------------------------------
 -- t = { kind, start = { x, z }, segs, startTool, endTool, working, frame, raise, lower (pour le coin) , corner }
-local function evaluate(P, t)
+local function evaluate0(P, t)
     local ctx, m, r = P.ctx, P.m, P.r
     if ctx.tick ~= nil and (ctx.direct or (FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall())) then
         ctx.tick(M.EVAL_TICK) -- (28/11) le catalogue fait 99 % du calcul : pause possible entre deux essais
@@ -235,11 +241,23 @@ local function evaluate(P, t)
     }
 end
 
+-- (30/11 soir) calcul étalé sans coroutine : un essai de tracé = une unité gardée (FPPlan.memoCall), rendue en copie
+local function evaluate(P, t)
+    if FPPlan == nil or FPPlan.rp == nil then
+        return evaluate0(P, t)
+    end
+    local ok, res = FPPlan.memoCall(string.format("ev|%s|%.2f|%.2f|%d", tostring(t.kind), t.start.x, t.start.z, #t.segs), false, evaluate0, P, t)
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Demi-tours
 -- ------------------------------------------------------------------------------------------------------------
 -- place devant le départ : plus courte distance libre le long du rang, sur toute la largeur de la manœuvre
-local function room(P, Sx, ev)
+local function room0(P, Sx, ev)
     local ctx, m = P.ctx, P.m
     local l0 = left(P.d0)
     local hw = m.width / 2
@@ -260,6 +278,18 @@ local function room(P, Sx, ev)
         best = 0
     end
     return best
+end
+
+-- (calcul étalé sans coroutine) mesure gardée comme une unité (FPPlan.memoCall)
+local function room(P, Sx, ev)
+    if FPPlan == nil or FPPlan.rp == nil then
+        return room0(P, Sx, ev)
+    end
+    local ok, res = FPPlan.memoCall(string.format("room|%.2f|%.2f|%.2f", Sx.x, Sx.z, ev), false, room0, P, Sx, ev)
+    if not ok then
+        error(res, 0)
+    end
+    return res
 end
 
 -- alignK (outil traîné, second essai) : fraction de l'avance d'alignement, équerres seulement
@@ -288,6 +318,9 @@ local function uturns(P, list, alignK, slide)
     local bestValid = math.huge
     -- nil si le tracé coûte déjà plus que le meilleur candidat valide (contrôle évité : le temps de calcul)
     local function buildWith(core, a, kind, margin)
+        if P.entryAlign and a - eu < P.entry - 1e-6 then
+            return nil -- (01/12) vigne : pas de ligne droite assez longue dans l'axe avant le rang
+        end
         local segs = S.wrapU(core.segs, a, eu, P.entry, align, margin)
         local fwd, rev, cusps = S.measure(segs, P.r)
         if fwd / M.V_FWD + rev / P.vRev + cusps * M.CUSP_S + rev * M.REV_PEN >= bestValid then
@@ -693,6 +726,23 @@ function M.best(ctx)
     end
     M.log("ATTENTION manoeuvre (%.1f, %.1f) : %s", ctx.from.x, ctx.from.z, why)
     return c, why
+end
+
+-- (01/12) vigne : manœuvre qui finit par une ligne droite d'au moins entryMins[i] m dans l'axe du rang suivant
+-- (le plus long qui passe) ; aucune ne passe : manœuvre habituelle
+function M.bestAligned(ctx, entryMins)
+    if entryMins ~= nil then
+        for _, e in ipairs(entryMins) do
+            ctx.entryMin = e
+            local c, why = M.best(ctx)
+            if c ~= nil and c.valid then
+                c.entryMin = e
+                return c, why
+            end
+        end
+        ctx.entryMin = nil
+    end
+    return M.best(ctx)
 end
 
 -- repli invalide : ses points ne doivent jamais emmener l'attelage hors du sol permis (champ, bordure permise,

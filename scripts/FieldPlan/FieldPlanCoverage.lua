@@ -121,10 +121,10 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 
 -- boundary, islands : polygones ; vehicles = { {width=, waypoints=} ... }
-function C.measure(boundary, islands, vehicles, tick)
+function C.measure(boundary, islands, vehicles, tick, cellSize)
     local x1, z1, x2, z2 = FPPlanGeometry.bbox({ boundary })
     local area = (x2 - x1) * (z2 - z1)
-    local cell = math.max(C.CELL, math.sqrt(area / C.MAX_CELLS))
+    local cell = math.max(tonumber(cellSize) or C.CELL, math.sqrt(area / C.MAX_CELLS)) -- (01/12) cellSize : cases plus fines (vigne)
     local grid = {
         cell = cell,
         -- origine décalée d'une fraction de case : un bord de bande ne tombe pas pile sur une rangée de centres

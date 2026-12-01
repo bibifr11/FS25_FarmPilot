@@ -80,6 +80,7 @@ DeckerMMIV
 -- #############################################################################
 
 source(Utils.getFilename("scripts/Utils/FarmPilotLogFilter.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Utils/FarmPilotLogSwitches.lua", g_currentModDirectory)) -- interrupteurs de logs par catégorie (page debug)
 source(Utils.getFilename("scripts/Utils/FarmPilotTraces.lua", g_currentModDirectory)) -- traces privées : fichier à part, interrupteur sur le PC
 if fileExists(Utils.getFilename("scripts/TestLogs/TestLogs.lua", g_currentModDirectory)) then -- logs de test par section : version de test seulement
     source(Utils.getFilename("scripts/TestLogs/TestLogsFunctions.lua", g_currentModDirectory))
@@ -510,6 +511,7 @@ fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanAutoCorner" -- (18/11) coins « 
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanUnloadSide" -- (18/11) ensileuse : côté de la benne prévu, premier tour
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanDirection" -- (18/11) sens des tours : Auto d'après l'arrivée, horaire, anti-horaire
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanSlit" -- (18/11) contour : petit trou relié au bord (poteau) et fentes de largeur nulle retirés
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanVines" -- (01/12) vigne : lignes du plan = couloirs entre les rangs
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanGround" -- (18/11) contour du champ = sol de champ continu (champs labourés d'un seul tenant), le même pour plan, bordure et chemin
 for _, name in ipairs({"FieldPlanGenerator", "FieldPlanRemainder", "FieldPlanToolProfile", "FieldPlanStore", "FieldPlanPreview", "FieldPlanBorder", "FieldPlanTeamPreview", "FieldPlanWindow", "FieldPlanWindowAhead", "FieldPlanWindowDraw", "FieldPlanShown"}) do -- (17/11) fenêtre « Plan du champ » : FieldPlanWindow, FieldPlanWindowDraw ; (18/11) préparée à l'avance : FieldPlanWindowAhead ; bordure permise : FieldPlanBorder ; plan dessiné = plan conduit : FieldPlanShown
     fieldPlanFiles[#fieldPlanFiles + 1] = name

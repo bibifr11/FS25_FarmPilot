@@ -30,10 +30,20 @@ PathFinderModule.GRID_FINEST_SIZE = 2
 PathFinderModule.GRID_FINE_SIZES = {2, 1, 0.5, 0.5}
 -- (22/11 17h16) le dernier pas refait la grille 0,5 m avec l'emprise réduite (largeur du tracteur, marge 0,2 m)
 PathFinderModule.GRID_STEPS = #PathFinderModule.GRID_SCALES + #PathFinderModule.GRID_FINE_SIZES
+-- (01/12) vigne seulement (pf.fpSkipPlants) : encore un essai en cases de 0,25 m après 0,5 m (couloirs de 3 m)
+PathFinderModule.GRID_VINE_SIZE = 0.25
+
+-- nombre d'essais de grille de cette recherche
+function PathFinderModule:gridSteps()
+    return PathFinderModule.GRID_STEPS + (self.fpSkipPlants and 1 or 0)
+end
 
 function PathFinderModule:getGridScale(step)
     if PathFinderModule.GRID_SCALES[step] ~= nil then
         return PathFinderModule.GRID_SCALES[step]
+    end
+    if step > PathFinderModule.GRID_STEPS and self.fpSkipPlants then
+        return math.min(1, PathFinderModule.GRID_VINE_SIZE / self.realTurnRadius)
     end
     local size = PathFinderModule.GRID_FINE_SIZES[step - #PathFinderModule.GRID_SCALES] or PathFinderModule.GRID_FINEST_SIZE
     return math.min(1, size / self.realTurnRadius)

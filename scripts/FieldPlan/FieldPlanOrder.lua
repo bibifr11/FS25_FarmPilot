@@ -131,6 +131,9 @@ function Builder:point(x, z, kind, opts)
             self.down = false
         end
         if self.down and self.free ~= nil then
+            if self.freePending ~= nil then
+                O.freeSync(self)
+            end
             self.free:stamp(last, { x = x, z = z }, self.width / 2)
         end
     end
@@ -181,14 +184,27 @@ function Builder:snapshot()
     for k, v in pairs(self.stats or {}) do
         st[k] = v
     end
-    local cells = nil
-    if self.free ~= nil then
+    local cells, nFree, freeObj = nil, nil, nil
+    if self.freePending ~= nil then
+        freeObj, nFree = self.freePending[1], self.freePending[2]
+    elseif self.free ~= nil and self.free.journal ~= nil then
+        -- calcul étalé sans coroutine : zone libre tenue par un journal (Free:roll), pas de copie de la grille
+        nFree, freeObj = self.free.len, self.free
+    elseif self.free ~= nil then
         cells = {}
         for k, v in pairs(self.free.cells) do
             cells[k] = v
         end
     end
-    return { wps = wps, stats = st, cells = cells, pass = self.pass, down = self.down, pendingReverse = self.pendingReverse,
+    -- avertissements : la liste entière est gardée (un état remis retrouve les siens, pas ceux d'un autre essai)
+    local warnList = nil
+    if self.warnings ~= nil then
+        warnList = {}
+        for i, w in ipairs(self.warnings) do
+            warnList[i] = w
+        end
+    end
+    return { wps = wps, stats = st, cells = cells, nFree = nFree, freeObj = freeObj, warnList = warnList, pass = self.pass, down = self.down, pendingReverse = self.pendingReverse,
         rowStartIndex = self.rowStartIndex, nWarn = self.warnings ~= nil and #self.warnings or 0 }
 end
 
@@ -200,12 +216,135 @@ function Builder:restore(s)
         self.free.cells = s.cells
     end
     self.pass, self.down, self.pendingReverse, self.rowStartIndex = s.pass, s.down, s.pendingReverse, s.rowStartIndex
-    if self.warnings ~= nil then
+    if self.warnings ~= nil and s.warnList ~= nil then
+        for i = #self.warnings, 1, -1 do
+            self.warnings[i] = nil
+        end
+        for i, w in ipairs(s.warnList) do
+            self.warnings[i] = w
+        end
+    elseif self.warnings ~= nil then
         for i = #self.warnings, s.nWarn + 1, -1 do
             self.warnings[i] = nil
         end
     end
     return snap
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Calcul étalé sans coroutine (FPPlan.memoCall) : morceaux du parcours gardés avec l'état du parcours à leur fin.
+-- Un morceau fini n'est pas refait à l'image suivante : son état est remis (O.sync) juste avant le premier morceau
+-- pas encore fini. Hors calcul étalé : appel direct, rien de gardé.
+-- ------------------------------------------------------------------------------------------------------------
+function O.sync(bld)
+    local s = bld.pendingSnap
+    if s == nil then
+        return
+    end
+    bld.pendingSnap = nil
+    local wps = {}
+    for i, w in ipairs(s.wps) do
+        local c = {}
+        for k, v in pairs(w) do
+            c[k] = v
+        end
+        wps[i] = c
+    end
+    bld.wps = wps
+    local st = {}
+    for k, v in pairs(s.stats) do
+        st[k] = v
+    end
+    bld.stats = st
+    if s.freeObj ~= nil then
+        -- zone libre : remise seulement quand elle sert (O.freeSync), pas à chaque morceau déjà fait
+        bld.free = s.freeObj
+        bld.freePending = { s.freeObj, s.nFree }
+    elseif bld.free ~= nil and s.cells ~= nil then
+        local cells = {}
+        for k, v in pairs(s.cells) do
+            cells[k] = v
+        end
+        bld.free.cells = cells
+    end
+    bld.pass, bld.down, bld.pendingReverse, bld.rowStartIndex = s.pass, s.down, s.pendingReverse, s.rowStartIndex
+    if bld.warnings ~= nil and s.warnList ~= nil then
+        for i = #bld.warnings, 1, -1 do
+            bld.warnings[i] = nil
+        end
+        for i, w in ipairs(s.warnList) do
+            bld.warnings[i] = w
+        end
+    end
+end
+
+-- dernier point du parcours (x, z) sans remettre l'état gardé
+function O.lastPoint(bld)
+    local s = bld.pendingSnap
+    local w
+    if s ~= nil then
+        w = s.wps[#s.wps]
+    else
+        w = bld.wps[#bld.wps]
+    end
+    if w == nil then
+        return nil
+    end
+    return { x = w.x, z = w.z }
+end
+
+-- zone libre remise dans l'état attendu (journal), juste avant de servir
+function O.freeSync(bld)
+    local p = bld.freePending
+    if p ~= nil then
+        bld.freePending = nil
+        bld.free = p[1]
+        p[1]:roll(p[2])
+    end
+end
+
+-- état complet du parcours (avec les avertissements), à remettre par O.sync
+function O.fullSnap(bld)
+    return bld:snapshot()
+end
+
+-- sig : signature du morceau ; fn(a, b, c) : le morceau (4 résultats au plus, jamais modifiés par l'appelant)
+function O.region(bld, sig, fn, a, b, c, container)
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    if rp == nil then
+        return fn(a, b, c)
+    end
+    local function body()
+        if not container then
+            -- (container : morceau fait seulement d'autres morceaux, l'état est remis par le premier qui en a besoin)
+            O.sync(bld)
+            O.freeSync(bld)
+        end
+        local r1, r2, r3, r4 = fn(a, b, c)
+        O.sync(bld)
+        return O.fullSnap(bld), r1, r2, r3, r4
+    end
+    local ok, snap, r1, r2, r3, r4 = FPPlan.memoCall(sig, false, body)
+    if not ok then
+        error(snap, 0)
+    end
+    if rp.lastHit and snap then
+        bld.pendingSnap = snap
+    end
+    return r1, r2, r3, r4
+end
+
+-- suite de morceaux dont seul le dernier état sert (lignes d'un bloc) : l'état gardé du morceau d'avant est libéré
+function O.regionChain(bld, prev)
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    if rp == nil then
+        return nil
+    end
+    local e = rp.lastEntry
+    if prev ~= nil and prev ~= e and prev.res ~= nil then
+        prev.res[2] = false
+    end
+    return e
 end
 
 function Builder:polyline(pts, kind, opts)
@@ -266,6 +405,13 @@ function Free:stamp(a, b, h)
     local n = math.ceil(L / s)
     local m = math.ceil(2 * h / s)
     local cells, x0, z0, c, NX, NZ = self.cells, self.x0, self.z0, self.cell, self.nx, self.nz
+    -- journal (calcul étalé sans coroutine) : cases nouvelles notées dans l'ordre, voir Free:roll
+    local J = self.journal
+    if J ~= nil then
+        for q = #J, self.len + 1, -1 do
+            J[q] = nil
+        end
+    end
     for k = 0, n do
         local t = L * k / n
         local px, pz = a.x + ux * t, a.z + uz * t
@@ -274,13 +420,58 @@ function Free:stamp(a, b, h)
             local i = math.floor((px + nx * o - x0) / c)
             local j = math.floor((pz + nz * o - z0) / c)
             if i >= 0 and j >= 0 and i < NX and j < NZ then
-                cells[j * NX + i + 1] = true
+                local key = j * NX + i + 1
+                if J == nil then
+                    cells[key] = true
+                elseif not cells[key] then
+                    cells[key] = true
+                    J[#J + 1] = key
+                end
             end
         end
+    end
+    if J ~= nil then
+        self.len = #J
     end
     if self.tick ~= nil then
         self.tick((n + 1) * (m + 1) / 8)
     end
+end
+
+-- (calcul étalé sans coroutine) remet la zone libre dans l'état où le journal avait n cases : la grille n'est jamais
+-- copiée, les cases en trop sont retirées (ou remises tant que le journal les a encore)
+function Free:roll(n)
+    local J, cells = self.journal, self.cells
+    if n > #J then
+        error("zone libre : journal plus court que l'état demandé", 0)
+    end
+    for q = self.len, n + 1, -1 do
+        cells[J[q]] = nil
+    end
+    for q = self.len + 1, n do
+        cells[J[q]] = true
+    end
+    self.len = n
+end
+
+-- copie de la zone libre dans son état à n cases (essai d'un autre ordre des blocs)
+function O.forkFree(f, n)
+    local g = O.newFree0(f)
+    g.journal, g.len = {}, n
+    for q = 1, n do
+        local key = f.journal[q]
+        g.journal[q] = key
+        g.cells[key] = true
+    end
+    return g
+end
+
+function O.newFree0(f)
+    local g = setmetatable({ x0 = f.x0, z0 = f.z0, cell = f.cell, nx = f.nx, nz = f.nz, cells = {}, tick = f.tick }, Free)
+    g.fn = function(x, z)
+        return g:isFree(x, z)
+    end
+    return g
 end
 
 function Free:stampLoop(path, h)
@@ -303,6 +494,9 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         return nil, nil, false, nil
     end
     local job = bld.job
+    if bld.freePending ~= nil then
+        O.freeSync(bld)
+    end
     local ctx = {
         from = { x = from.x, z = from.z, dir = unit(h0) },
         to = { x = to.x, z = to.z, dir = unit(h1) },
@@ -328,6 +522,9 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         tick = bld.tick,
         frontCorner = corner == true and job.chopper == true or nil, -- (18/11) ensileuse, voir FieldPlanChopperCorner.lua
     }
+    -- (01/12) vigne : arrivée alignée dans le rang suivant (FPManeuver.bestAligned)
+    local entryMins = job.vine ~= nil and FPPlanVines ~= nil and not corner and FPPlanVines.ENTRY_ALIGN or nil
+    local best = entryMins ~= nil and function(cx) return M.bestAligned(cx, entryMins) end or M.best
     -- (29/11, champ 13 : jeu figé 30 s pendant le calcul) en jeu, pas de pause possible dans un pcall : le catalogue
     -- (99 % du calcul) tournait d'une traite. (30/11) appel protégé avec pauses (FPPlan.pcallYield) : pauses permises,
     -- une erreur du catalogue reste limitée à cette manœuvre.
@@ -335,10 +532,14 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         and FPPlan.canPause ~= nil and FPPlan.canPause()
     ctx.direct = direct or nil
     local ok, c, w
-    if direct then
-        ok, c, w = FPPlan.pcallYield(M.best, ctx)
+    if FPPlan ~= nil and FPPlan.rp ~= nil then
+        -- (30/11 soir) calcul étalé sans coroutine : une manœuvre = une unité gardée (FPPlan.memoCall)
+        ok, c, w = FPPlan.memoCall(string.format("best|%.2f|%.2f|%.2f|%.2f|%.3f|%.3f|%s|%s|%s", from.x, from.z, to.x, to.z, h0, h1,
+            tostring(corner), tostring(ctx.cornerStyle), tostring(FPManeuver ~= nil and FPManeuver.FWD_ENTRY_MAX)) .. (entryMins ~= nil and "|vigneAxe" or ""), true, best, ctx)
+    elseif direct then
+        ok, c, w = FPPlan.pcallYield(best, ctx)
     else
-        ok, c, w = pcall(M.best, ctx)
+        ok, c, w = pcall(best, ctx)
     end
     if bld.tick ~= nil then
         bld.tick(O.MANEUVER_COST)
@@ -567,8 +768,12 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         and G().dist(to, nextEnd) < cand.entryAdvance + (bld.width or 0) and FPManeuver ~= nil then
         local keep = FPManeuver.FWD_ENTRY_MAX
         FPManeuver.FWD_ENTRY_MAX = -1
-        local c2, w2, p2, ctx2 = O.callCatalog(bld, from, h0, to, h1, false)
+        -- appel protégé : le réglage est remis même si le calcul étalé s'arrête ici (FPPlan.PAUSE)
+        local okC, c2, w2, p2, ctx2 = pcall(O.callCatalog, bld, from, h0, to, h1, false)
         FPManeuver.FWD_ENTRY_MAX = keep
+        if not okC then
+            error(c2, 0)
+        end
         if c2 ~= nil then
             plog("bout de ligne (%.1f, %.1f) : passe suivante trop courte pour entrer en avant, %s gardé", from.x, from.z,
                 tostring(c2.kind))
@@ -584,7 +789,12 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         -- du candidat servent seulement à l'aperçu (preview, jamais rangé : FPPlanStore ne garde pas les tables)
         local preview = {}
         if cand ~= nil and ctx ~= nil then
-            local okP, pts = FPPlan.pcallYield(O.candidatePoints, bld, ctx, cand) -- (30/11) candidatePoints fait des pauses (bld.tick) : pas dans un pcall simple
+            local okP, pts
+            if FPPlan.rp ~= nil then
+                okP, pts = FPPlan.memoCall("pts", true, O.candidatePoints, bld, ctx, cand) -- (30/11 soir) unité gardée, calcul étalé sans coroutine
+            else
+                okP, pts = FPPlan.pcallYield(O.candidatePoints, bld, ctx, cand) -- (30/11) candidatePoints fait des pauses (bld.tick) : pas dans un pcall simple
+            end
             if okP and type(pts) == "table" then
                 for _, p in ipairs(pts) do
                     preview[#preview + 1] = { x = p.x, z = p.z, reverse = p.reverse == true }
@@ -1328,6 +1538,20 @@ end
 -- ordre exact des blocs : renvoie { {block, entry} ... }
 -- finishWeight / startWeight (facultatifs, 1 par défaut) : poids des distances fin -> finish et start -> début
 function O.orderBlocks(frame, blocks, start, finish, tick, ring, ringOnly, windrowSide, finishWeight, startWeight)
+    if FPPlan == nil or FPPlan.rp == nil then
+        return O.orderBlocks0(frame, blocks, start, finish, tick, ring, ringOnly, windrowSide, finishWeight, startWeight)
+    end
+    -- (calcul étalé sans coroutine) ordre des blocs gardé comme une unité (FPPlan.memoCall)
+    local ok, order = FPPlan.memoCall(string.format("ordre|%.2f|%.2f|%.2f|%.2f|%s|%s", start.x, start.z, finish.x, finish.z,
+        tostring(finishWeight), tostring(startWeight)), false, O.orderBlocks0, frame, blocks, start, finish, tick, ring, ringOnly,
+        windrowSide, finishWeight, startWeight)
+    if not ok then
+        error(order, 0)
+    end
+    return order
+end
+
+function O.orderBlocks0(frame, blocks, start, finish, tick, ring, ringOnly, windrowSide, finishWeight, startWeight)
     local nB = #blocks
     if nB == 0 then
         return {}
@@ -1966,22 +2190,106 @@ function O.blockJoin(bld, t)
     return { start = start, early = early }
 end
 
+-- (01/12, broyeur traîné champ 76 : tour 1 fini juste avant un coin, la diagonale vers le tour 2 partait à 90° :
+-- braquage à fond, outil à 4,4 m de sa ligne) passage au tour suivant : la diagonale ne doit pas tourner de plus de
+-- RING_LINK_DEG° ni à son départ ni à son arrivée. Sinon le tour fini est prolongé sur son propre tracé (déjà
+-- travaillé : double passage, rien de laissé), par pas de RING_LINK_STEP m et au plus RING_LINK_MAX m, jusqu'à ce
+-- que la diagonale passe (après le coin). Un coin à manœuvre sur le prolongement : pas de prolongement.
+-- Renvoie le point de départ du tour suivant et la liste des points du prolongement (ou nil).
+O.RING_LINK_DEG = 35
+O.RING_LINK_STEP = 2
+O.RING_LINK_MAX = 80
+function O.ringLink(bld, prev, ring, cur, adv)
+    local geo = G()
+    local start = geo.ahead(ring.path, cur.x, cur.z, adv)
+    if prev == nil or type(prev.path) ~= "table" or #prev.path < 3 then
+        return start, nil
+    end
+    local limit = math.rad(O.RING_LINK_DEG)
+    local function turns(e, st)
+        if geo.dist(e, st) < 0.5 then
+            return 0, 0
+        end
+        local e2 = geo.ahead(prev.path, e.x, e.z, 1)
+        local s2 = geo.ahead(ring.path, st.x, st.z, 1)
+        local hl = geo.heading(e, st)
+        return math.abs(geo.wrap(hl - geo.heading(e, e2))), math.abs(geo.wrap(geo.heading(st, s2) - hl))
+    end
+    local a1, a2 = turns(cur, start)
+    if a1 <= limit and a2 <= limit then
+        return start, nil
+    end
+    -- tour suivant avec un coin à manœuvre : son départ fixe l'ordre de ses coins, on n'y touche pas
+    for _, p in ipairs(ring.path) do
+        if p.corner then
+            plog("passage au tour %s : diagonale à %.0f° / %.0f°, tour %s avec coin à manœuvre : laissée telle quelle",
+                tostring(ring.index), math.deg(a1), math.deg(a2), tostring(ring.index))
+            return start, nil
+        end
+    end
+    local cum = geo.cumul(prev.path)
+    local maxExt = math.min(O.RING_LINK_MAX, cum[#prev.path + 1] / 2)
+    local s = O.RING_LINK_STEP
+    while s <= maxExt + 1e-6 do
+        local e = geo.ahead(prev.path, cur.x, cur.z, s)
+        local st = geo.ahead(ring.path, e.x, e.z, adv)
+        local b1, b2 = turns(e, st)
+        if b1 <= limit and b2 <= limit then
+            -- points du tour fini entre cur et e
+            local pts = geo.loopFrom(prev.path, cur.x, cur.z)
+            local ext, done = {}, 0
+            for k = 2, #pts do
+                local l = geo.dist(pts[k - 1], pts[k])
+                if done + l >= s - 0.05 then
+                    break
+                end
+                if pts[k].corner then
+                    plog("passage au tour %s : diagonale à %.0f° / %.0f°, coin à manœuvre sur le prolongement : laissée telle quelle",
+                        tostring(ring.index), math.deg(a1), math.deg(a2))
+                    return start, nil
+                end
+                done = done + l
+                ext[#ext + 1] = pts[k]
+            end
+            ext[#ext + 1] = e
+            plog("passage au tour %s : diagonale à %.0f° / %.0f° (plus de %d°) : tour %s prolongé de %.0f m sur son tracé, diagonale à %.0f° / %.0f°",
+                tostring(ring.index), math.deg(a1), math.deg(a2), O.RING_LINK_DEG, tostring(prev.index), s, math.deg(b1), math.deg(b2))
+            return st, ext
+        end
+        s = s + O.RING_LINK_STEP
+    end
+    plog("passage au tour %s : diagonale à %.0f° / %.0f°, aucun prolongement de moins de %.0f m ne la redresse : laissée telle quelle",
+        tostring(ring.index), math.deg(a1), math.deg(a2), maxExt)
+    return start, nil
+end
+
 -- suite de tours enchaînés outil baissé (diagonale vers le tour suivant, un peu en avant), levée à la fin
 function O.ringSeries(bld, rings, from, advance, down)
     local cur = from
     for i, ring in ipairs(rings) do
-        local start = cur
-        if i > 1 then
-            start = G().ahead(ring.path, cur.x, cur.z, O.ringAdvance(bld, ring, advance))
+        local function oneRing()
+            -- départ du tour et prolongement du tour d'avant : dans le morceau gardé (trace écrite une seule fois)
+            local start, ext = cur, nil
+            if i > 1 then
+                start, ext = O.ringLink(bld, rings[i - 1], ring, cur, O.ringAdvance(bld, ring, advance))
+            end
+            if ext ~= nil then
+                for _, p in ipairs(ext) do
+                    bld:lineTo(p.x, p.z, "headland", { ring = rings[i - 1].index }, O.HEADLAND_STEP)
+                end
+            end
+            bld.ringBounds = ring.bounds
+            O.ring(bld, ring.path, start, ring.index, nil, down or i > 1)
+            bld.ringBounds = nil
+            local l = bld:last()
+            if l ~= nil and i == #rings then
+                l.raise = true
+            end
+            return l ~= nil and { x = l.x, z = l.z } or nil
         end
-        bld.ringBounds = ring.bounds
-        O.ring(bld, ring.path, start, ring.index, nil, down or i > 1)
-        bld.ringBounds = nil
-        cur = bld:last()
-    end
-    local last = bld:last()
-    if last ~= nil and #rings > 0 then
-        last.raise = true
+        -- (calcul étalé sans coroutine) un tour = un morceau gardé (O.region)
+        local at = O.region(bld, string.format("ring|%d|%s", i, tostring(ring.index)), oneRing)
+        cur = at ~= nil and { x = at.x, z = at.z } or nil
     end
 end
 
@@ -1992,47 +2300,59 @@ function O.rows(bld, frame, order, radius, viaRing, islands, width)
     local pending = islands or {}
     local done = {}
     local afterIsland = false
+    local chain = nil
     for bi, item in ipairs(order) do
         local list = O.traverse(frame, item.block, item.entry)
         for i, t in ipairs(list) do
-            local start, lowered = t.a, false
-            local blockTurn = nil
-            if i == 1 and not afterIsland then
-                blockTurn = O.blockJoin(bld, t)
-            end
-            if blockTurn ~= nil then
-                start, lowered = blockTurn.start, blockTurn.early
-            elseif i == 1 or afterIsland then
-                O.link(bld, t.a, (i == 1) and viaRing or nil, "link")
-                afterIsland = false
-            else
-                -- manœuvre de bout de rang : de la fin de la passe précédente au début de celle-ci
-                local prev = list[i - 1]
-                local h0 = G().heading(prev.a, prev.b)
-                local h1 = G().heading(t.a, t.b)
-                local early
-                start, early = O.maneuver(bld, bld:last(), h0, t.a, h1, t.b)
-                lowered = early
-            end
-            bld.pass = bld.pass + 1
-            rowNo = rowNo + 1
-            bld:point(start.x, start.z, "row", { lower = not lowered, block = bi })
-            bld.rowStartIndex = #bld.wps
-            bld:lineTo(t.b.x, t.b.z, "row", { block = bi })
-            bld:last().raise = true
-            for k, isl in ipairs(pending) do
-                if not done[k] then
-                    local _, _, q, d = G().project(isl.path, t.b.x, t.b.z)
-                    if d <= width + 1 then
-                        done[k] = true
-                        O.link(bld, q, nil, "link")
-                        O.ring(bld, isl.path, q, 0, isl.index, false)
-                        bld:last().raise = true
-                        afterIsland = true
-                        break
+            local function oneRow()
+                local doneK = nil
+                local start, lowered = t.a, false
+                local blockTurn = nil
+                if i == 1 and not afterIsland then
+                    blockTurn = O.blockJoin(bld, t)
+                end
+                if blockTurn ~= nil then
+                    start, lowered = blockTurn.start, blockTurn.early
+                elseif i == 1 or afterIsland then
+                    O.link(bld, t.a, (i == 1) and viaRing or nil, "link")
+                    afterIsland = false
+                else
+                    -- manœuvre de bout de rang : de la fin de la passe précédente au début de celle-ci
+                    local prev = list[i - 1]
+                    local h0 = G().heading(prev.a, prev.b)
+                    local h1 = G().heading(t.a, t.b)
+                    local early
+                    start, early = O.maneuver(bld, bld:last(), h0, t.a, h1, t.b)
+                    lowered = early
+                end
+                bld.pass = bld.pass + 1
+                rowNo = rowNo + 1
+                bld:point(start.x, start.z, "row", { lower = not lowered, block = bi })
+                bld.rowStartIndex = #bld.wps
+                bld:lineTo(t.b.x, t.b.z, "row", { block = bi })
+                bld:last().raise = true
+                for k, isl in ipairs(pending) do
+                    if not done[k] then
+                        local _, _, q, d = G().project(isl.path, t.b.x, t.b.z)
+                        if d <= width + 1 then
+                            doneK = k
+                            O.link(bld, q, nil, "link")
+                            O.ring(bld, isl.path, q, 0, isl.index, false)
+                            bld:last().raise = true
+                            afterIsland = true
+                            break
+                        end
                     end
                 end
+                return rowNo, afterIsland, doneK
             end
+            -- (calcul étalé sans coroutine) une ligne et sa manœuvre = un morceau gardé (O.region)
+            local doneK
+            rowNo, afterIsland, doneK = O.region(bld, string.format("row|%d|%d", bi, i), oneRow)
+            if doneK ~= nil then
+                done[doneK] = true
+            end
+            chain = O.regionChain(bld, chain)
         end
     end
     -- îlot qu'aucun rang n'a touché : fait à la fin
@@ -2346,7 +2666,23 @@ function O.assemble(job, v, tick)
     bld.stats = { count = 0, reverse = 0, invalid = 0, warned = 0, shortened = 0 }
     -- récolte avec catalogue de manœuvres : zone déjà récoltée tenue à jour au fil du parcours
     if job.headlandFirst and job.standingCrop ~= false and FPManeuver ~= nil and job.boundary ~= nil then
-        bld.free = O.newFree(job.boundary, tick)
+        local rp = FPPlan ~= nil and FPPlan.rp or nil
+        if rp ~= nil then
+            -- calcul étalé sans coroutine : la même zone libre d'une image à l'autre, tenue par son journal
+            rp.frees = rp.frees or {}
+            local key = tostring(rp.asmKey)
+            local f = rp.frees[key]
+            if f == nil then
+                f = O.newFree(job.boundary, tick)
+                f.journal, f.len = {}, 0
+                rp.frees[key] = f
+            end
+            f.tick = tick
+            bld.free = f
+            bld.freePending = { f, 0 } -- début du parcours : rien de travaillé
+        else
+            bld.free = O.newFree(job.boundary, tick)
+        end
     end
     -- fourrières déjà travaillées (récolte) : les liaisons passent toujours par elles, jamais dans la culture
     bld.ringOnly = job.headlandFirst
@@ -2362,6 +2698,8 @@ function O.assemble(job, v, tick)
     end
 
     local entryStartAt = nil
+    local function entryPart()
+        local entryStartAt = nil
     if v.square then
         -- (21/11, 1.1.9.5) récolte avec recul possible : carré d'entrée en éventail, avance puis recul (pas de spaghetti)
         local fromEntry = job.harvest and not job.chopper and job.headlandFirst and job.startPoint == nil
@@ -2376,20 +2714,34 @@ function O.assemble(job, v, tick)
             entryStartAt = O.entryStart(bld, job.boundary, v.rings[1].path, P0, h0, radius, v.rings[1].index) or false
         end
     end
+        return entryStartAt
+    end
+    -- (calcul étalé sans coroutine) entrée, tours, lignes, îlots : morceaux gardés (O.region)
+    entryStartAt = O.region(bld, "entry", entryPart)
+    if type(entryStartAt) == "table" then
+        local c = {}
+        for k, x in pairs(entryStartAt) do
+            c[k] = x
+        end
+        entryStartAt = c
+    end
 
     local function doIslands(list)
-        for _, isl in ipairs(list) do
-            local from = bld:last() or entry
-            local _, _, q = geo.project(isl.path, from.x, from.z)
-            O.link(bld, q, innerPath, "link")
-            O.ring(bld, isl.path, q, 0, isl.index, false)
-            bld:last().raise = true
+        for k, isl in ipairs(list) do
+            O.region(bld, string.format("isl|%d|%s", k, tostring(isl.index)), function()
+                local from = bld:last() or entry
+                local _, _, q = geo.project(isl.path, from.x, from.z)
+                O.link(bld, q, innerPath, "link")
+                O.ring(bld, isl.path, q, 0, isl.index, false)
+                bld:last().raise = true
+            end)
         end
     end
 
     -- récolte : les tours d'îlots se font au fil des rangs ; sol : après le centre
     local function doCenter(start, withIslands)
         if bld.free ~= nil then
+            O.region(bld, "stamp", function()
             -- toutes les fourrières (de tous les véhicules) sont faites avant les rangs
             for _, r in ipairs(job.allRings or {}) do
                 bld.free:stampLoop(r.path, r.width / 2)
@@ -2399,6 +2751,7 @@ function O.assemble(job, v, tick)
             if not job.harvest and job.boundary ~= nil and #v.rings > 0 and v.rings[1].index == 1 then
                 bld.free:stampLoop(job.boundary, v.rings[1].width / 2)
             end
+            end)
         end
         -- job.finish : point où finir les lignes (reste d'un camarade : à côté de lui), sinon l'entrée
         -- job.endPoint (« Finir ici ») : fin des lignes vers le point choisi (pesée fort quand rien ne vient après)
@@ -2417,6 +2770,50 @@ function O.assemble(job, v, tick)
         if weight == O.FREE_END_WEIGHT and #v.blocks > 0 then
             -- (17/11) deux ordres essayés : départ au plus près (court) et fin près de l'entrée (d'origine) ; le court est
             -- gardé sauf s'il donne plus de manœuvres invalides
+            if FPPlan ~= nil and FPPlan.rp ~= nil then
+                -- calcul étalé sans coroutine : chaque ordre est un morceau gardé ; le second part de l'état d'avant
+                -- avec sa propre zone libre (copie faite une fois)
+                local rp = FPPlan.rp
+                local before = bld.pendingSnap
+                if before == nil then
+                    before = O.fullSnap(bld)
+                    bld.pendingSnap = before
+                end
+                local mainFree = before.freeObj
+                local restA, invA = O.region(bld, "ordreA", function()
+                    local orderA = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, weight, sWeight)
+                    local _, r = O.rows(bld, frame, orderA, radius, innerPath, isles, v.width)
+                    O.sync(bld)
+                    return r, bld.stats.invalid
+                end, nil, nil, nil, true)
+                local snapA = bld.pendingSnap or O.fullSnap(bld)
+                local beforeB = {}
+                for k, x in pairs(before) do
+                    beforeB[k] = x
+                end
+                if mainFree ~= nil then
+                    local key = tostring(rp.asmKey) .. "|B"
+                    local fork = rp.frees[key]
+                    if fork == nil then
+                        fork = O.forkFree(mainFree, before.nFree)
+                        rp.frees[key] = fork
+                    end
+                    beforeB.freeObj = fork
+                end
+                bld.pendingSnap = beforeB
+                local restB, invB = O.region(bld, "ordreB", function()
+                    local orderB = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, nil, sWeight)
+                    local _, r = O.rows(bld, frame, orderB, radius, innerPath, isles, v.width)
+                    O.sync(bld)
+                    return r, bld.stats.invalid
+                end, nil, nil, nil, true)
+                if invA <= invB then
+                    bld.pendingSnap = snapA
+                    bld.freePending = nil
+                    return restA
+                end
+                return restB
+            end
             local before = bld:snapshot()
             local orderA = O.orderBlocks(frame, v.blocks, start, endRows, tick, innerPath, job.headlandFirst, job.windrowSide, weight, sWeight)
             local _, restA = O.rows(bld, frame, orderA, radius, innerPath, isles, v.width)
@@ -2436,8 +2833,12 @@ function O.assemble(job, v, tick)
     end
 
     if job.headlandFirst then
-        local from = bld:last() or entry
+        local from = O.lastPoint(bld) or entry
         if #v.rings > 0 then
+            local down = false
+            -- (calcul étalé sans coroutine) approche du premier tour : un morceau gardé (O.region)
+            from, down = O.region(bld, "approche", function()
+            local from = bld:last() or entry
             local down = false
             if bld:last() == nil and job.startPoint ~= nil and v.rings[1].index == 1 then
                 -- (17/11) « Commencer ici » : premier tour commencé à hauteur du point, sans trajet depuis l'entrée
@@ -2458,18 +2859,29 @@ function O.assemble(job, v, tick)
             else
                 O.link(bld, select(3, geo.project(v.rings[1].path, from.x, from.z)), nil, "link")
             end
+            local c = {}
+            for k, x in pairs(from) do
+                c[k] = x
+            end
+            return c, down
+            end)
+            local c = {}
+            for k, x in pairs(from) do
+                c[k] = x
+            end
+            from = c
             O.ringSeries(bld, v.rings, from, advance, down)
         end
-        doIslands(doCenter(bld:last() or entry, true))
+        doIslands(doCenter(O.lastPoint(bld) or entry, true))
     else
-        doCenter(bld:last() or entry, false)
+        doCenter(O.lastPoint(bld) or entry, false)
         doIslands(v.islands)
         if #v.rings > 0 then
             local inner = {}
             for i = #v.rings, 1, -1 do
                 inner[#inner + 1] = v.rings[i]
             end
-            local from = bld:last() or entry
+            local from = O.lastPoint(bld) or entry
             -- le dernier tour (extérieur) doit finir près de l'entrée (ou du point « Finir ici ») : on commence
             -- chaque tour à sa hauteur
             local target = job.endPoint or entry
@@ -2486,11 +2898,15 @@ function O.assemble(job, v, tick)
                 end
                 q = geo.ahead(inner[1].path, q.x, q.z, -back)
             end
-            O.link(bld, q, innerPath, "link")
+            O.region(bld, "vers-tours", function()
+                O.link(bld, q, innerPath, "link")
+            end)
             O.ringSeries(bld, inner, q, advance)
         end
     end
 
+    O.sync(bld)
+    O.freeSync(bld)
     if job.finishAtEntry and #bld.wps > 0 then
         -- le dernier passage continue outil baissé jusqu'à l'entrée
         local last = bld:last()

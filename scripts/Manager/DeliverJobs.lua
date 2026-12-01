@@ -813,6 +813,8 @@ function ADDeliverJobs.nextTask(mode)
         local _, share = ADDeliverJobs.loaded(AutoDrive.getAllUnits(vehicle))
         if ADDeliverSilo.filled(mode, share) then
             phase = "load"
+        elseif vehicle.ad.fpLoaderEnd then
+            phase = "deliver" -- (01/12) chargeur fini, benne vide : fin de mission tout de suite
         else
             phase = nil
         end
@@ -826,10 +828,28 @@ function ADDeliverJobs.nextTask(mode)
         vehicle.ad.isCpFull = false
         return UnloadAtDestinationTask:new(vehicle, mode.fpJob.deliverId)
     end
+    if phase == "endDrive" then
+        mode.fpPhase = "end"
+        return StopAndDisableADTask:new(vehicle)
+    end
     if phase == "deliver" then
-        ADDeliverJobs.log("%s : livraison faite (%s)", nameOf(vehicle), mode.fpJob ~= nil and mode.fpJob.task.ft or "?")
+        if mode.fpJob ~= nil then
+            ADDeliverJobs.log("%s : livraison faite (%s)", nameOf(vehicle), mode.fpJob.task.ft)
+        end
         ADDeliverJobs.release(vehicle)
         mode.fpJob = nil
+        -- (01/12) chargeur fini (DeliverSilo.lua) : fin de mission, au point d'attente (ou de stationnement) s'il y en a un
+        if vehicle.ad.fpLoaderEnd then
+            vehicle.ad.fpLoaderEnd = nil
+            mode.fpPhase = "endDrive"
+            local wp = waitWp(vehicle, cfg)
+            ADDeliverJobs.log("%s : chargeur fini : fin de mission%s", nameOf(vehicle), wp ~= nil and " (va au point d'attente)" or "")
+            if wp ~= nil then
+                return DriveToDestinationTask:new(vehicle, wp)
+            end
+            mode.fpPhase = "end"
+            return StopAndDisableADTask:new(vehicle)
+        end
     end
     if phase == "dropDrive" and mode.fpDrop ~= nil then
         mode.fpPhase = "drop"

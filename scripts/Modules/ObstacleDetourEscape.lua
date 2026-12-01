@@ -177,6 +177,7 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Au pas (après le dernier contournement raté)
 -- ------------------------------------------------------------------------------------------------------------
+ADObstacleDetourEscape.MASS_ZONE_TRIP = 45 -- m (30/11) : fin du trajet à moins de ça du point d'une zone des masses
 local function samePlace(pos, x, z)
     return pos ~= nil and dist(pos.x, pos.z, x, z) < ADObstacleDetourEscape.SAME_PLACE
 end
@@ -219,6 +220,22 @@ function ADObstacleDetourEscape.startCreep(odm)
         return false
     end
     local ox, oz, what = obstaclePoint(odm)
+    -- (30/11) jamais au pas dans une zone des masses quand le trajet finit à cette zone (aller prendre / poser une
+    -- masse) : le 570 poussait la masse de la place du milieu. Un engin qui ne fait que passer garde l'avance au pas.
+    local dpm = odm.vehicle.ad ~= nil and odm.vehicle.ad.drivePathModule or nil
+    local wpts = dpm ~= nil and dpm.wayPoints or nil
+    local last = wpts ~= nil and wpts[#wpts] or nil
+    if last ~= nil and last.x ~= nil and ADMassZone ~= nil and ADMassZone.list ~= nil and ADMassZone.contains ~= nil then
+        for _, g in ipairs(ADMassZone.list()) do
+            if ADMassZone.contains(g, ox, oz) and g.wp ~= nil and dist(last.x, last.z, g.wp.x, g.wp.z) <= ADObstacleDetourEscape.MASS_ZONE_TRIP then
+                if not samePlace(odm.noCreepLogPos, x, z) then
+                    odm.noCreepLogPos = {x = x, z = z}
+                    log("%s : obstacle '%s' dans la zone des masses « %s » : pas d'avance au pas", nameOf(odm.vehicle), tostring(what), tostring(g.name))
+                end
+                return false
+            end
+        end
+    end
     odm.creepPos = {x = x, z = z}
     odm.escapeObstacle = {x = ox, z = oz, name = what}
     -- passé : l'obstacle derrière le tracteur, ou CREEP_DISTANCE m plus loin que lui

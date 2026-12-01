@@ -297,6 +297,7 @@ function AutonomousMode:monitorTasks(dt)
     if ADAutonomousManager.journalDirty then
         ADAutonomousManager.journalFlush(false)
     end
+    if self.driveToDestinationTask ~= nil and self.fieldWorkStage == nil and ADFieldWorkMode ~= nil and ADFieldWorkMode.roadPrepare ~= nil then FarmPilotCall(ADFieldWorkMode.roadPrepare, self) end -- (1/12) plan du champ calculé pendant la route, voir AutonomousFieldWorkTeam.lua
     if self.fetchStage == "route" then
         local ok, err = FarmPilotCall(self.monitorFetchRoute, self, dt)
         if not ok then

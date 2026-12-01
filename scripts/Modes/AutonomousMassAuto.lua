@@ -711,9 +711,46 @@ local function wayDir(from, to)
     return dx / l, dz / l
 end
 
+-- (30/11) la route s'arrête nez à ZONE_STOP_NOSE m du point de la zone (ligne des masses), puis nouveau calcul vers
+-- l'avant de la masse. Jusqu'au point lui-même, le 570 avait le nez contre la masse de la place du milieu (« B2500 à
+-- 0 m »), avançait au pas dedans, et le calcul suivant ne trouvait plus aucune case libre autour de lui.
+ADMassAuto.ZONE_STOP_NOSE = 5          -- m
+function ADMassAuto.zoneStopPoint(zone, vehicle)
+    local wp = zone.wp
+    local len = (vehicle ~= nil and vehicle.size ~= nil and vehicle.size.length) or 6
+    -- nez à ZONE_STOP_NOSE m du bord du carré (le carré commence FRONT_MARGIN m avant le point de la zone)
+    local need = ADMassAuto.ZONE_STOP_NOSE + len / 2 + math.max(0, -(zone.near or 0))
+    local cur = wp
+    local seen = { [wp.id] = true }
+    for _ = 1, 60 do
+        local inc = cur.incoming ~= nil and cur.incoming[1] or nil
+        local p = inc ~= nil and ADGraphManager:getWayPointById(inc) or nil
+        if p == nil or p.x == nil or seen[p.id] then
+            return nil
+        end
+        seen[p.id] = true
+        cur = p
+        local d = MathUtil.vector2Length(wp.x - p.x, wp.z - p.z)
+        if d > ADMassAuto.ROUTE_END_BACK then
+            return nil
+        end
+        if d >= need then
+            local px, pz = wayDir(p, wp)
+            if vehicle == nil or ADMassAuto.routeEndClear(vehicle, p, px, pz) then
+                return p
+            end
+        end
+    end
+    return nil
+end
+
 function ADMassAuto.zoneApproach(zone, vehicle)
     local wp = zone.wp
     if ADMassAuto.ZONE_ROUTE_TO_END then
+        local stop = ADMassAuto.zoneStopPoint(zone, vehicle)
+        if stop ~= nil then
+            return stop
+        end
         local inc0 = wp.incoming ~= nil and wp.incoming[1] ~= nil and ADGraphManager:getWayPointById(wp.incoming[1]) or nil
         local ex, ez = nil, nil
         if inc0 ~= nil and inc0.x ~= nil then

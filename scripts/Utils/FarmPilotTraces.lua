@@ -105,6 +105,9 @@ function ADTraces.add(text)
     if type(text) ~= "string" or not ADTraces.isOn() then
         return
     end
+    if ADLogSwitches ~= nil and not ADLogSwitches.allows(text) then
+        return -- (01/12) catégorie coupée, voir FarmPilotLogSwitches.lua
+    end
     if ADTestLogs ~= nil and ADTestLogs.add ~= nil then
         ADTestLogs.add(text) -- version de test : un fichier par section dans logs_test/ (tout.xml remplace FILE)
         return

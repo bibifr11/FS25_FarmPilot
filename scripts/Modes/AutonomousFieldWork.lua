@@ -114,6 +114,14 @@ end
 -- (18/11) contour = sol de champ continu autour de ce champ (ADFieldWorkMode.boundaryOf) ;
 -- renvoie field, numéro, contour {{x,z}} ou nil, raison
 function ADFieldWorkMode.fieldOf(vehicle)
+    -- (01/12) vigne sans champ du jeu près du véhicule : le plan se fait sur la vigne (AutonomousFieldWork : vineFieldOf)
+    local okV, vf = FarmPilotCall(ADFieldWorkMode.vineFieldOf, vehicle)
+    if okV and vf ~= nil then
+        local vb = ADFieldWorkMode.boundaryOf(vf)
+        if vb ~= nil and #vb >= 3 then
+            return vf, vf.fieldId, vb
+        end
+    end
     local field = nil
     if ADAutonomousManager ~= nil and ADAutonomousManager.nearField ~= nil and FieldPointGenerator ~= nil then
         local ok, f = FarmPilotCall(ADAutonomousManager.nearField, vehicle)
@@ -128,6 +136,51 @@ function ADFieldWorkMode.fieldOf(vehicle)
         return FPPlanPreview.fieldUnder(vehicle)
     end
     return field, num, boundary
+end
+
+-- (01/12, vigne de la parcelle 249 : « pas de champ 249 à 100 m, champ le plus proche », plan calculé sur le champ 117
+-- à 70 m) marqueur portant un numéro dont le champ du jeu n'est pas trouvé, véhicule hors de tout champ du jeu et
+-- vigne à FPPlanVines.FIELD_RANGE m au plus : champ de remplacement de cette vigne (numéro du marqueur). Sinon nil.
+ADFieldWorkMode.vineSeen = {}
+function ADFieldWorkMode.vineFieldOf(vehicle)
+    if FPPlanVines == nil or FPPlanVines.fieldNear == nil or ADAutonomousManager == nil or ADAutonomousManager.markerFieldNumbers == nil then
+        return nil
+    end
+    local wanted = ADAutonomousManager.markerFieldNumbers(vehicle)
+    if wanted == nil then
+        return nil
+    end
+    local x, _, z = getWorldTranslation(vehicle.components[1].node)
+    local okM, mf = FarmPilotCall(ADAutonomousManager.markerField, vehicle, x, z)
+    if okM and mf ~= nil then
+        return nil
+    end
+    local under = ADAutonomousManager.fieldAt(x, z)
+    -- ce que le jeu donne ici (une fois par numéro) : pour savoir pourquoi le champ du marqueur n'est pas trouvé
+    if not ADFieldWorkMode.vineSeen[wanted[1]] then
+        ADFieldWorkMode.vineSeen[wanted[1]] = true
+        local land, landId = nil, nil
+        if g_farmlandManager ~= nil and g_farmlandManager.getFarmlandAtWorldPosition ~= nil then
+            local okL, fl = FarmPilotCall(g_farmlandManager.getFarmlandAtWorldPosition, g_farmlandManager, x, z)
+            land = okL and fl or nil
+            landId = land ~= nil and land.id or nil
+        end
+        local byId = FPFieldGround ~= nil and FPFieldGround.fieldById ~= nil and FPFieldGround.fieldById(wanted[1]) or nil
+        local d = nil
+        if byId ~= nil then
+            local okD, dd = FarmPilotCall(FPFieldGround.distanceTo, byId, x, z)
+            d = okD and dd or nil
+        end
+        trace("%s : marqueur du champ %s sans champ trouvé en (%.0f, %.0f) : parcelle du jeu %s, champ de cette parcelle %s, champ du jeu sous le véhicule %s, champ du jeu numéro %s %s",
+            nameOf(vehicle), tostring(wanted[1]), x, z, tostring(landId or "aucune"),
+            tostring(land ~= nil and land.field ~= nil and ADAutonomousManager.fieldNumber(land.field) or "aucun"),
+            tostring(under ~= nil and ADAutonomousManager.fieldNumber(under) or "aucun"), tostring(wanted[1]),
+            byId == nil and "inconnu du jeu" or (d ~= nil and string.format("à %.0f m", d) or "au sol illisible"))
+    end
+    if under ~= nil then
+        return nil
+    end
+    return FPPlanVines.fieldNear(x, z, wanted[1])
 end
 
 -- (18/11) contour du travail : sol de champ continu autour du champ du jeu (FPFieldGround), sinon contour du jeu ;
@@ -188,6 +241,7 @@ function ADFieldWorkMode.onArrival(mode, opts)
     if not ADFieldWorkMode.available() then
         return false
     end
+    mode.fpRoad = nil -- (1/12) calcul pendant la route : fini ou repris ici (placeInPlan)
     if ADFieldWorkMode.waitContour(mode, opts) then
         return true
     end
@@ -444,6 +498,9 @@ function ADFieldWorkMode.startPlan(mode)
     trace("%s : champ %s : calcul du plan « %s » (%d véhicule(s))", nameOf(vehicle), ctx.fieldId, ctx.key, ctx.teamSize or 1)
     message(vehicle, "INFO", "AD_fpField_planning", ctx.fieldId)
     mode.fieldWorkStage = "plan"
+    if ADFieldWorkMode.jobs[ctx.key] ~= nil then
+        ADFieldWorkMode.jobs[ctx.key].road = nil -- (1/12) calcul commencé pendant la route : repris par ce tracteur arrêté
+    end
     mode.fieldWorkTask = ADFieldPlanTask:new(vehicle, ctx.key)
     vehicle.ad.taskModule:addTask(mode.fieldWorkTask)
 end
@@ -620,6 +677,14 @@ function ADFieldWorkMode.startWork(mode)
         -- champ quand « Point le plus proche » fait partir plus loin (Lexion champ 56, point 722, après un recalcul)
         startClear = (ctx.startIndex or 1) <= 1 and index <= from,
         islands = type(plan.islands) == "table" and plan.islands or {},
+        -- (01/12, vigne 249 : chemin de reprise et ligne d'approche en biais à travers un rang) rangs interdits à la conduite
+        vineRows = (function()
+            if FPPlanVines == nil or FPPlanVines.rowTestFor == nil then
+                return nil
+            end
+            local okR, test = FarmPilotCall(FPPlanVines.rowTestFor, plan)
+            return okR and type(test) == "function" and test or nil
+        end)(),
         outside = ctx.field ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field, nil, vehicle) or nil -- (28/11) Strict : aucune bordure
     }
     local ok, task = FarmPilotCall(FieldWorkTask.new, FieldWorkTask, vehicle, taskPlan, ctx.vid, index, opts)

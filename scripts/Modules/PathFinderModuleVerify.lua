@@ -285,7 +285,7 @@ function PathFinderModule:checkSmoothedPath()
         local badIndex, reason = self:findBlockedStretch()
         if badIndex ~= nil then
             local p = self.wayPoints[badIndex]
-            if self.gridScaleStep < PathFinderModule.GRID_STEPS then
+            if self.gridScaleStep < self:gridSteps() then
                 print(string.format("[AD-Fin] %s: trajet en cases de %.1f m refuse (%s vers %.0f,%.0f), recalcul plus fin", self:getLogName(), self.minTurnRadius, tostring(reason), p.x, p.z))
                 self.isFinished = false
                 self:shrinkGrid()
@@ -364,7 +364,7 @@ function PathFinderModule:checkSmoothedPath()
             self.firstSharpIndex = first
         end
         -- a corner too sharp for the train cannot be driven: finer grid, and on the finest one no route (strict)
-        if sharp > 0 and self.gridScaleStep < PathFinderModule.GRID_STEPS then
+        if sharp > 0 and self.gridScaleStep < self:gridSteps() then
             print(string.format("[AD-Fin] %s: %d virage(s) trop serre(s) en cases de %.1f m, recalcul plus fin", self:getLogName(), sharp, self.minTurnRadius))
             self.isFinished = false
             self:shrinkGrid()
@@ -388,7 +388,7 @@ function PathFinderModule:checkSmoothedPath()
             return true
         end
         -- zigzag: the points of a coarse grid fall badly in the free strip, a finer grid follows it
-        if kept > PathFinderModule.ZIGZAG_MAX_KEPT and self.gridScaleStep < PathFinderModule.GRID_STEPS then
+        if kept > PathFinderModule.ZIGZAG_MAX_KEPT and self.gridScaleStep < self:gridSteps() then
             print(string.format("[AD-Fin] %s: zigzag en cases de %.1f m (%d angles), recalcul plus fin", self:getLogName(), self.minTurnRadius, kept))
             self.isFinished = false
             self:shrinkGrid()

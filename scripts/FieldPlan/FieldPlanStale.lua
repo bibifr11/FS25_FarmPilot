@@ -329,12 +329,25 @@ function FPPlanStale.reusable(key, plan, settings, fieldId, boundary)
 end
 
 -- (hook placeInPlan) plan rangé du bon champ et du même contour : toujours rejoué tel quel (19/11), jamais refait
--- parce que l'entrée du calcul d'aujourd'hui (arrivée, sens des tours AUTO, réglages) a changé ; renvoie toujours true
+-- parce que l'entrée du calcul d'aujourd'hui (arrivée, sens des tours AUTO, réglages) a changé ; renvoie true, sauf
+-- vigne dans le champ avec un plan rangé de champ normal (01/12)
 function FPPlanStale.sameInput(key, plan, settings, input)
     local h = nil
     if plan ~= nil and plan.hash ~= nil and input ~= nil and FPPlan ~= nil and FPPlan.hashInput ~= nil then
         local ok, v = call(FPPlan.hashInput, input)
         h = ok and v or nil
+    end
+    -- (01/12) vigne dans le contour et plan rangé fait comme un champ normal (avec fourrières) : refait en plan de vigne
+    if input ~= nil and input.vine ~= nil and plan ~= nil and plan.vine ~= true and type(plan.headlands) == "table" and #plan.headlands > 0 then
+        trace("plan en mémoire « %s » jeté : vigne dans le champ et plan rangé avec fourrières, refait en plan de vigne", tostring(key))
+        return false
+    end
+    -- (01/12) plan de vigne rangé d'une version des plans de vigne plus ancienne (bouts de rangs longs) : refait
+    if plan ~= nil and plan.vine == true and FPPlanVines ~= nil and FPPlanVines.PLAN_VERSION ~= nil
+        and (tonumber(plan.vineGen) or 1) < FPPlanVines.PLAN_VERSION then
+        trace("plan en mémoire « %s » jeté : plan de vigne version %s, version actuelle %s, refait",
+            tostring(key), tostring(plan.vineGen or 1), tostring(FPPlanVines.PLAN_VERSION))
+        return false
     end
     if h ~= nil and tostring(h) ~= tostring(plan.hash) then
         trace("plan en mémoire rejoué : « %s » (empreinte %s) gardé tel quel ; entrée d'aujourd'hui (arrivée, sens des tours, réglages) %s ignorée",

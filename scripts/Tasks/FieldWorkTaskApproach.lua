@@ -58,7 +58,12 @@ function T:approachObstacle(x, z)
     if FPPlanBorder == nil or FPPlanBorder.obstacleAt == nil then
         return false
     end
-    local ok, what = pcall(FPPlanBorder.obstacleAt, x, z, T.APPROACH_OBST_HALF)
+    -- (01/12) vigne : pieds de vigne ignorés (les rangs sont contrôlés par pointAllowed, au centimètre)
+    local vine = self.opts ~= nil and self.opts.vineRows ~= nil
+    -- (01/12) vigne : sonde à la largeur du tracteur (END_PROBE_HALF), pas 2,5 m : les piquets des rangs voisins,
+    -- à 1,25 m de l'axe du couloir, ramenaient la ligne d'approche à 0 m et le tracteur arrivait de travers
+    local half = vine and FPPlanVines ~= nil and FPPlanVines.END_PROBE_HALF or T.APPROACH_OBST_HALF
+    local ok, what = pcall(FPPlanBorder.obstacleAt, x, z, half, nil, vine)
     return ok and what ~= nil
 end
 
@@ -187,6 +192,7 @@ function T:directPath(ax, az, dx, dz, zones)
     table.insert(pts, 1, { x = x, z = z })
     local back = g.trailed and ((g.h or 0) + (g.L or 0)) or (g.behind or 0)
     local onField = self.io.onField
+    local vine = self.opts ~= nil and self.opts.vineRows ~= nil
     for k = 2, #pts do
         local p, q = pts[k], pts[k - 1]
         for _, zn in ipairs(zones or {}) do
@@ -200,6 +206,13 @@ function T:directPath(ax, az, dx, dz, zones)
             return nil
         end
         if onField ~= nil and not onField(self.io, bx, bz) then
+            return nil
+        end
+        -- (01/12, vigne 249 : demi-tour impossible côté muret, chemin direct de secours monté sur le muret bas)
+        -- vigne : muret, poteaux, arbres sur le chemin direct (tracteur et outil) : refusé, le chercheur de chemin prend le relais
+        if vine and (self:approachObstacle(p.x, p.z) or self:approachObstacle(bx, bz)
+            or self:approachObstacle((p.x + q.x) / 2, (p.z + q.z) / 2)) then
+            log("%s : chemin direct refusé : obstacle fixe vers (%.0f, %.0f)", self:name(), p.x, p.z)
             return nil
         end
     end

@@ -40,6 +40,8 @@
                 <Button profile="buttonActivate" id="validateButton" text="$l10n_button_ok" onClick="onClickValidate" />
                 <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
                 <Button profile="buttonBack" text="$l10n_button_back" onClick="onClickBack" />
+                <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
+                <Button profile="buttonExtra1" id="searchButton" text="$l10n_gui_fp_deliver_search" onClick="onClickSearch" />
             </BoxLayout>
         </BoxLayout>
     </GuiElement>

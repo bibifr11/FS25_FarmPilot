@@ -476,6 +476,10 @@ end
 
 -- sur le champ ou sur sa bordure permise (sans regarder la culture) : contrôle des manœuvres du plan
 function GM:onField(x, z)
+    -- (01/12) vigne : un rang n'est jamais un passage (FPPlanVines.rowTest)
+    if self.opts.vineRows ~= nil and safe(self.opts.vineRows, x, z) == true then
+        return false
+    end
     local field = self.opts.field or (self.opts.plan ~= nil and self.opts.plan.boundary) or self.boundary
     if field == nil or FPPlanGeometry == nil or FPPlanGeometry.inside(field, x, z) then
         return true
@@ -487,6 +491,9 @@ end
 -- culture debout ne compte que pour la récolte (17/11, champ 7 : l'épandeur travaille SUR la culture, la refuser
 -- repoussait le début de la ligne d'approche dehors)
 function GM:pointAllowed(x, z)
+    if self.opts.vineRows ~= nil and safe(self.opts.vineRows, x, z) == true then
+        return false -- (01/12) vigne : jamais sur un rang
+    end
     local field = self.opts.field or (self.opts.plan ~= nil and self.opts.plan.boundary) or self.boundary
     local inside = field == nil or FPPlanGeometry == nil or FPPlanGeometry.inside(field, x, z)
     if not inside then
@@ -505,10 +512,40 @@ function GM:pointAllowed(x, z)
     return true
 end
 
--- zone du chercheur de chemin pendant le travail : le champ et sa bordure permise (onField), rien d'autre
-function GM.pathArea(io)
+-- zone du chercheur de chemin pendant le travail : le champ et sa bordure permise (onField), rien d'autre ;
+-- (01/12) vigne : aussi le passage du tracteur à la vigne (GM.vineCorridor)
+function GM.pathArea(io, sx, sz, ax, az)
+    local corridor = GM.vineCorridor(io, sx, sz, ax, az)
     return function(x, z)
-        return GM.onField(io, x, z) == true
+        if GM.onField(io, x, z) == true then
+            return true
+        end
+        return corridor ~= nil and corridor(x, z) == true
+    end
+end
+
+-- (01/12, parcelle 249 : marqueur posé de l'autre côté du chemin, tracteur arrivé à 6 m de la vigne, « aucun chemin
+-- vers le point de départ » 8 fois, même en cases de 0,5 m : seules les cases à 3 m du départ étaient permises)
+-- vigne (pas de champ du jeu) : le tracteur rejoint la vigne par l'herbe ou le chemin, dans une ellipse entre lui et le
+-- point visé (somme des distances au plus CORRIDOR_K x leur écart + CORRIDOR_EXTRA m, jamais plus de CORRIDOR_MAX m
+-- d'écart), jamais sur un rang ; obstacles et cultures restent refusés par le chercheur de chemin ; nil hors vigne
+GM.CORRIDOR_K = 1.2
+GM.CORRIDOR_EXTRA = 12
+GM.CORRIDOR_MAX = 80
+function GM.vineCorridor(io, sx, sz, ax, az)
+    if io == nil or io.opts == nil or io.opts.vineRows == nil or sx == nil or ax == nil then
+        return nil
+    end
+    local d = math.sqrt((ax - sx) ^ 2 + (az - sz) ^ 2)
+    if d > GM.CORRIDOR_MAX then
+        return nil
+    end
+    local lim = d * GM.CORRIDOR_K + GM.CORRIDOR_EXTRA
+    return function(x, z)
+        if math.sqrt((x - sx) ^ 2 + (z - sz) ^ 2) + math.sqrt((x - ax) ^ 2 + (z - az) ^ 2) > lim then
+            return false
+        end
+        return safe(io.opts.vineRows, x, z) ~= true
     end
 end
 
@@ -659,6 +696,9 @@ function GM:obstacle(reverse)
         if hit then
             local ox, oz, ux, uz = self:toolPose()
             local back = (self.geo ~= nil and self.geo.toolLen or 2) / 2 + GM.OBSTACLE_AHEAD
+            if self:vinePlantsOnly(ox - ux * back, oz - uz * back, "arrière") then
+                return nil
+            end
             return { x = ox - ux * back, z = oz - uz * back, r = GM.OBSTACLE_RADIUS, what = "derrière" }
         end
         return nil
@@ -695,7 +735,74 @@ function GM:obstacle(reverse)
             return { x = ox, z = oz, r = r, what = "véhicule" }
         end
     end
+    if other == nil then
+        local plants, crosswise = self:vinePlantsOnly(x + hx * front, z + hz * front, "avant")
+        if plants then
+            return nil
+        end
+        if crosswise then
+            return { x = x + hx * front, z = z + hz * front, r = GM.OBSTACLE_RADIUS, what = "pieds de vigne", vinePlants = true }
+        end
+    end
     return { x = x + hx * front, z = z + hz * front, r = GM.OBSTACLE_RADIUS, what = "devant" }
+end
+
+-- (01/12, parcelle 249, 1.5.1.8 : demi-tour-recul vers le rang 3, « obstacle devant » toutes les 2 s en entrant dans
+-- le couloir) vigne : le capteur du jeu voit les pieds de vigne au bout du rang ; true si, au point supposé de
+-- l'obstacle, la sonde des obstacles fixes sans les pieds de vigne (FPPlanBorder.obstacleAt) ne trouve rien. Les rangs
+-- sont tenus par le tracé (au centimètre) ; muret, poteau, arbre et véhicules restent des obstacles.
+GM.VINE_PROBE_HALF = 1.5
+GM.VINE_VEHICLE_MARGIN = 2.5 -- m de plus autour du point pour un autre véhicule
+
+-- true si un point de l'emprise d'un autre véhicule (pas de son propre attelage) est à moins de r de (px, pz)
+function GM:otherVehicleNear(px, pz, r)
+    if g_currentMission == nil or g_currentMission.vehicleSystem == nil then
+        return false
+    end
+    local v = self.vehicle
+    local myRoot = v.getRootVehicle ~= nil and safe(v.getRootVehicle, v) or v
+    for _, o in pairs(g_currentMission.vehicleSystem.vehicles or {}) do
+        local root = o.getRootVehicle ~= nil and safe(o.getRootVehicle, o) or o
+        if o ~= v and root ~= myRoot and o.isDeleted ~= true then
+            for _, p in ipairs(footprint(o) or {}) do
+                if (p.x - px) ^ 2 + (p.z - pz) ^ 2 <= r * r then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+function GM:vinePlantsOnly(px, pz, side)
+    if self.opts == nil or self.opts.vineRows == nil or FPPlanBorder == nil or FPPlanBorder.obstacleAt == nil then
+        return false
+    end
+    -- (01/12, vigne 249 : reprise en travers des bouts de rang, « rien d'autre que des pieds de vigne : pas un
+    -- obstacle », tracteur planté dans le rang) pieds de vigne ignorés SEULEMENT tracteur dans l'axe d'un couloir ;
+    -- en travers ou hors couloir, un pied de vigne reste un obstacle
+    if FPPlanVines == nil or FPPlanVines.inLane == nil then
+        return false
+    end
+    local ok, what = pcall(FPPlanBorder.obstacleAt, px, pz, GM.VINE_PROBE_HALF, nil, true)
+    if not ok or what ~= nil then
+        return false
+    end
+    -- la sonde ne voit pas les véhicules : un engin (hors son propre attelage) près du point reste un obstacle
+    if self:otherVehicleNear(px, pz, GM.VINE_PROBE_HALF + GM.VINE_VEHICLE_MARGIN) then
+        return false
+    end
+    -- seulement des pieds de vigne, tracteur pas dans l'axe : 2e retour true = il doit se repositionner
+    local tx, tz, thx, thz = self:tractorPose()
+    if not self.vineGateArmed and not FPPlanVines.inLane(self.opts.vineRows, tx, tz, thx, thz) then
+        return false, true
+    end
+    local now = g_time or 0
+    if self.vineLogAt == nil or now - self.vineLogAt > 10000 then
+        self.vineLogAt = now
+        print(string.format("[FP-Plan] %s : capteur %s : rien d'autre que des pieds de vigne en (%.1f, %.1f) : pas un obstacle",
+            tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), tostring(side), px, pz))
+    end
+    return true
 end
 
 -- arrêté sans raison connue : obstacle supposé devant (ou derrière)
@@ -733,8 +840,9 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
         list[#list + 1] = { x = zn.x, z = zn.z, radius = zn.radius }
     end
     pf.blockedZones = #list > 0 and list or nil
-    pf.fpArea = GM.pathArea(self) -- (17/11) champ + bordure permise seulement, Strict, voir PathFinderModuleArea.lua
-    local _, y = getWorldTranslation(self.node)
+    local sx, y, sz = getWorldTranslation(self.node)
+    pf.fpArea = GM.pathArea(self, sx, sz, ax, az) -- (17/11) champ + bordure permise seulement, Strict, voir PathFinderModuleArea.lua
+    pf.fpSkipPlants = self.opts.vineRows ~= nil or nil -- (01/12) vigne : pieds de vigne ignorés, les rangs sont dans fpArea
     pf:startPathPlanningTo({ x = ax, y = y, z = az }, { x = dx, z = dz })
     io.pfActive = true
     function h.update(_, dt)
@@ -744,6 +852,7 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
         end
         pf.blockedZones = nil
         pf.fpArea = nil
+        pf.fpSkipPlants = nil
         io.pfActive = false
         local path = pf:getPath()
         if path == nil or #path < 2 then

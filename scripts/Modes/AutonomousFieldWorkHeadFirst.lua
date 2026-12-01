@@ -182,7 +182,11 @@ function ADFieldWorkMode.skipAlreadyHarvested(mode, ctx, skip)
     local v = mode ~= nil and mode.vehicle or nil
     local harvester = v ~= nil and v.ad ~= nil and (v.ad.isChopper == true or v.ad.isHarvester == true)
     if not harvester then
-        return false
+        -- (01/12) règle : arrivé à la fin du chemin du plan, le champ est fini, pour toute machine : les fourrières
+        -- sautées au départ (départ au point le plus proche, début de ligne décalé) ne sont pas refaites
+        trace("%s : plan « %s », part %s : fin du chemin du plan : champ fini, fourrières sautées au départ (points %d à %d) pas refaites",
+            nameOf(v), tostring(ctx.key), tostring(ctx.vid), skip.from, skip.to)
+        return true
     end
     trace("%s : plan « %s », part %s : fin du parcours, machine de récolte : arrêt, fourrières sautées (points %d à %d) pas refaites",
         nameOf(v), tostring(ctx.key), tostring(ctx.vid), skip.from, skip.to)

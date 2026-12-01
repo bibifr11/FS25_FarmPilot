@@ -356,15 +356,22 @@ function Job:step(budget)
     end
     self.budget = budget or M.DEFAULT_BUDGET
     self.used = 0
-    if self.co == nil then
-        self.co = coroutine.create(self.fn)
-        if FPPlan ~= nil and FPPlan.ownThreads ~= nil then
-            FPPlan.ownThreads[self.co] = true
-        end
-    end
-    local ok, err = coroutine.resume(self.co)
-    if coroutine.status(self.co) == "dead" then
+    local ok, err
+    if coroutine == nil then
+        -- (30/11 soir) pas de coroutine dans le jeu : calcul du reste fait d'un coup (court : un morceau de champ)
+        ok, err = pcall(self.fn)
         self.done = true
+    else
+        if self.co == nil then
+            self.co = coroutine.create(self.fn)
+            if FPPlan ~= nil and FPPlan.ownThreads ~= nil then
+                FPPlan.ownThreads[self.co] = true
+            end
+        end
+        ok, err = coroutine.resume(self.co)
+        if coroutine.status(self.co) == "dead" then
+            self.done = true
+        end
     end
     if not ok then
         self.done = true

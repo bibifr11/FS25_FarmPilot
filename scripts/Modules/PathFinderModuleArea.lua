@@ -37,6 +37,7 @@ local baseReset = PathFinderModule.reset
 function PathFinderModule:reset(...)
     self.fpArea = nil
     self.fpNoLoop = nil
+    self.fpSkipPlants = nil -- (01/12) vigne : pieds de vigne ignorés (collisionTestCallback)
     return baseReset(self, ...)
 end
 

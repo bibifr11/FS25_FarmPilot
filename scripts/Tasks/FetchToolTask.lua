@@ -76,6 +76,8 @@ ADFetchToolTask.CONNECT_TIME = 500        -- ms après l'attelage : flexibles et
 ADFetchToolTask.RETRIES = 2               -- attelage raté : on avance dans l'axe et on recommence, au plus ce nombre de fois
 ADFetchToolTask.FORWARD_ROOM = 10         -- m d'avance (en plus de la longueur du tracteur) pour reprendre l'axe
 ADFetchToolTask.FORWARD_TIMEOUT = 30000   -- ms
+ADFetchToolTask.PLANNING_TIMEOUT = 20000  -- ms (30/11) : calcul du chemin vers l'outil, au plus
+ADFetchToolTask.FORWARD_MIN = 6           -- m (30/11) : recul d'un nouvel essai, au moins, depuis l'endroit du raté
 ADFetchToolTask.ROOM_DISTANCE = 10        -- m tout droit quand il n'y a pas de chemin, avant un nouveau calcul
 ADFetchToolTask.ROOM_MIN = 3              -- m (30/11) libres au moins d'un côté pour bouger, sinon « pas de chemin »
 ADFetchToolTask.ROOM_MOVES = 2            -- fois au plus
@@ -377,7 +379,7 @@ end
 
 function ADFetchToolTask:update(dt)
     self.timer = self.timer + dt
-    ADFetchToolTask.speedTrace(self.vehicle, "prise d'outil, état " .. tostring(self.state))
+    ADFetchToolTask.speedTrace(self.vehicle, "prise d'outil, état " .. tostring(self.state) .. (self.state == ADFetchToolTask.STATE_REVERSE and self.fpGeom ~= nil and (", " .. self.fpGeom) or ""))
     if self.tool == nil or self.tool.isDeleted then
         self:finish("gone")
         return
@@ -477,8 +479,14 @@ function ADFetchToolTask:update(dt)
         self:setState(ADFetchToolTask.STATE_PLANNING)
     elseif self.state == ADFetchToolTask.STATE_PLANNING then
         local pf = self.vehicle.ad.pathFinderModule
-        if pf:hasFinished() then
-            local path = pf:getPath()
+        -- (30/11) calcul qui ne finit pas (570 collé à une masse : cases de 0,5 m, plus de 50 s, tracteur figé) :
+        -- au-delà de PLANNING_TIMEOUT, compté comme « pas de chemin » (place d'abord, puis nouveau calcul)
+        local timedOut = not pf:hasFinished() and self.timer > ADFetchToolTask.PLANNING_TIMEOUT
+        if timedOut then
+            ADAutonomousManager.log("%s : calcul du chemin vers l'outil trop long (%.0f s), compté sans chemin", tostring(self.vehicle.ad.stateModule:getName()), self.timer / 1000)
+        end
+        if pf:hasFinished() or timedOut then
+            local path = not timedOut and pf:getPath() or nil
             if path == nil or #path == 0 then
                 -- (27/11) outil avant posé sur un porteur : créneau calculé à part (Tasks/FetchFrontToolShunt.lua)
                 if self:shuntStart() then

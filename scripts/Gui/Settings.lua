@@ -64,7 +64,7 @@ function ADSettings:setupPages()
         {self.autoDriveUserSettings, alwaysEnabled, "gui.wardrobe_character", {btnBack, btnApply, btnReset}},
         {self.autoDriveGlobalSettings, alwaysEnabled, "gui.icon_options_generalSettings2", {btnBack, btnApply, btnReset}},
         {self.autoDriveEnvironmentSettings, vehicleEnabled, "gui.icon_weather_partiallyCloudy", {btnBack, btnApply, btnReset}},
-        {self.autoDriveDebugSettings, developmentControlsEnabled, "ad_gui.settings_debug", {btnBack}},
+        {self.autoDriveDebugSettings, alwaysEnabled, "ad_gui.settings_debug", {btnBack}}, -- (01/12) toujours visible : boutons des logs FarmPilot pour tous les joueurs
     }
 
     for i, pageDef in ipairs(orderedPages) do

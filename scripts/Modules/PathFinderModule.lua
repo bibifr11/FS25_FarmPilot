@@ -786,7 +786,7 @@ function PathFinderModule:update(dt)
         -- Only allow auto restart when planning path to network and we can adjust target wayPoint
         local retryAllowed = self.destinationId ~= nil and self.retryCounter < self.PATHFINDER_MAX_RETRIES
         -- 27/10 20:46: the follower must refine the grid too
-        local smallerGridAllowed = (not self.chasingVehicle or self.followingTrack) and (not self.isSecondChasingVehicle or self.followingTrack) and self.gridScaleStep ~= nil and self.gridScaleStep < PathFinderModule.GRID_STEPS
+        local smallerGridAllowed = (not self.chasingVehicle or self.followingTrack) and (not self.isSecondChasingVehicle or self.followingTrack) and self.gridScaleStep ~= nil and self.gridScaleStep < self:gridSteps()
         -- 17/11: target walled in by obstacles or out of the allowed area: smaller cells would only lag (PathFinderModuleGrid.lua)
         if smallerGridAllowed and self:isTargetWalledIn() then
             smallerGridAllowed = false
@@ -3160,6 +3160,10 @@ end
 function PathFinderModule:collisionTestCallback(transformId)
     -- (18/11) objets déjà au contact du train au départ (branches au-dessus du tracteur) : pas comptés au début du trajet
     if self.ignoreHitIds ~= nil and self.ignoreHitIds[transformId] then
+        return true
+    end
+    -- (01/12) trajet dans une vigne : pied de vigne pas compté, les rangs sont exclus de la zone (fpArea, au centimètre)
+    if self.fpSkipPlants and FPPlanBorder ~= nil and FPPlanBorder.isPlant ~= nil and FPPlanBorder.isPlant(transformId) then
         return true
     end
     if transformId ~= 0 and transformId ~= g_currentMission.terrainRootNode then

@@ -305,6 +305,26 @@ function ADDeliverTaskGui:refreshItems()
         end
         add(self.rows, { kind = "prio", text = t("gui_fp_deliver_prio"), value = prioText(tk.prio) })
     end
+    -- (01/12) recherche : seules les lignes dont le nom contient le texte (la ligne Auto reste) ; effacée en changeant de liste
+    local listKey = self.mode .. ":" .. tostring(self.markerFor)
+    if self.searchFor ~= listKey then
+        self.search, self.searchFor = nil, listKey
+    end
+    local isList = self.mode == "products" or self.mode == "trailers" or self.mode == "markers"
+    if isList and self.search ~= nil and self.search ~= "" then
+        local kept = {}
+        for _, r in ipairs(self.rows) do
+            local auto = r.kind == "trailerAuto" or r.kind == "trailerKeep" or ((r.kind == "markerPick" or r.kind == "pointPick") and r.name == "")
+            if auto or string.find(string.lower(tostring(r.text or "")), self.search, 1, true) then
+                kept[#kept + 1] = r
+            end
+        end
+        self.rows = kept
+        info = string.format(t("gui_fp_deliver_searchInfo"), self.searchRaw or self.search, #kept)
+    end
+    if self.searchButton ~= nil then
+        self.searchButton:setVisible(isList)
+    end
     self.infoText:setText(info or "")
     if self.changeButton ~= nil then
         self.changeButton:setText(t((self.mode == "products" or self.mode == "levels" or self.mode == "markers") and "gui_ad_seeder_choose" or "gui_ad_autonomous_change"))
@@ -451,6 +471,59 @@ function ADDeliverTaskGui:act(row)
     end
     self:refreshItems()
     self:select(keep)
+end
+
+-- (01/12) Rechercher : fenêtre de saisie d'AutoDrive (filtre des destinations), sans la modifier. Le texte en cours
+-- est mis dans le filtre du véhicule pour l'ouverture ; à la fermeture (OK, Entrée ou Retour), le texte saisi filtre
+-- la liste et l'ancien filtre du véhicule est remis. Fermeture vue par l'update du mod (SEARCH_WAIT ms au plus pour
+-- l'ouverture).
+local SEARCH_WAIT = 2000
+
+function ADDeliverTaskGui:applySearch(text)
+    text = tostring(text or "")
+    self.searchRaw = text ~= "" and text or nil
+    self.search = text ~= "" and string.lower(text) or nil
+    self:refreshItems()
+    self:select(1)
+end
+
+local function searchPoll()
+    local s = ADDeliverTaskGui.fpSearch
+    if s == nil then
+        return
+    end
+    local G = AutoDrive.gui ~= nil and AutoDrive.gui.ADEnterDestinationFilterGui or nil
+    if G ~= nil and G.isOpen then
+        s.seen = true
+        return
+    end
+    if not s.seen and (g_time or 0) - s.at < SEARCH_WAIT then
+        return
+    end
+    ADDeliverTaskGui.fpSearch = nil
+    local ad = s.vehicle.ad
+    local text = ad ~= nil and ad.destinationFilterText or ""
+    if ad ~= nil then
+        ad.destinationFilterText = s.old
+    end
+    if s.seen and s.gui.isOpen then
+        s.gui:applySearch(text)
+    end
+end
+
+if addModEventListener ~= nil then
+    addModEventListener({ update = function() if ADDeliverTaskGui.fpSearch ~= nil then FarmPilotCall(searchPoll) end end })
+end
+
+function ADDeliverTaskGui:onClickSearch()
+    local G = AutoDrive.gui ~= nil and AutoDrive.gui.ADEnterDestinationFilterGui or nil
+    local v = AutoDrive.getControlledVehicle ~= nil and AutoDrive.getControlledVehicle() or nil
+    if G == nil or G.isOpen or ADDeliverTaskGui.fpSearch ~= nil or v == nil or v.ad == nil then
+        return
+    end
+    ADDeliverTaskGui.fpSearch = { gui = self, vehicle = v, old = v.ad.destinationFilterText, at = g_time or 0 }
+    v.ad.destinationFilterText = self.searchRaw or ""
+    g_gui:showDialog("ADEnterDestinationFilterGui")
 end
 
 function ADDeliverTaskGui:onDoubleClick(list, section, index, cell)

@@ -49,7 +49,7 @@ ADTrafficYieldModule = {}
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglages : journal
 -- ------------------------------------------------------------------------------------------------------------
-ADTrafficYieldModule.DEBUG = true -- temporary diagnostic logs for the tests
+ADTrafficYieldModule.DEBUG = false -- temporary diagnostic logs for the tests
 
 -- ------------------------------------------------------------------------------------------------------------
 -- États du plan

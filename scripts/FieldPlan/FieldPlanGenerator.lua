@@ -68,7 +68,7 @@ FPPlan = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FPPlan.VERSION = 1
-FPPlan.GEN_VERSION = 51          -- (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
+FPPlan.GEN_VERSION = 52          -- (01/12 : passage au tour de fourrière suivant sans angle droit) (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
 FPPlan.DEFAULT_BUDGET = 3000     -- opérations par appel de step sans budget
 FPPlan.MAX_OPS_STEP = 4000       -- (28/11) opérations au plus par image même avec horloge : en jeu l'horloge ne bouge
                                  -- pas pendant une image, tout le plan se calculait d'un bloc (jeu figé, « prêt en 1 images »)
@@ -81,6 +81,13 @@ FPPlan.DEFAULT_OVERLAP = 0.1     -- m : chevauchement par défaut (passes et fou
 -- Outils
 -- ------------------------------------------------------------------------------------------------------------
 function FPPlan.log(fmt, ...)
+    -- calcul étalé sans coroutine : lignes gardées par unité, écrites une seule fois à la fin (voir FPPlan.memoCall)
+    local rp = FPPlan.rp
+    if rp ~= nil and rp.buf ~= nil then
+        local ok, line = pcall(string.format, fmt, ...)
+        rp.buf[#rp.buf + 1] = ok and line or tostring(fmt)
+        return
+    end
     if ADTraces ~= nil and ADTraces.log ~= nil then
         ADTraces.log("[FP-Plan] " .. fmt, ...)
     end
@@ -139,10 +146,30 @@ local function hitchText(h)
 end
 
 -- empreinte de l'entrée (deux FNV-1a 32 bits)
+-- (01/12) sonde d'obstacles fixes du plan ; vigne : les pieds de vigne ne comptent pas (rangs = îlots du plan, au
+-- centimètre), sinon la sonde de 1,1 m les touchait au bout de chaque rang (parcelle 249 : tous les demi-tours refusés,
+-- « obstacle (grape singleton) »)
+function FPPlan.obstacleProbe(input, d)
+    local f = type(input.obstacleAt) == "function" and input.obstacleAt or nil
+    if f ~= nil and d ~= nil and d.vine ~= nil then
+        return function(x, z, half, high)
+            return f(x, z, half, high, true)
+        end
+    end
+    return f
+end
+
 function FPPlan.hashInput(input)
     local parts = { "v" .. FPPlan.VERSION }
     local function add(s)
         parts[#parts + 1] = s
+    end
+    -- (01/12) vigne dans le contour : plan de vigne (FieldPlanVines.lua) ; rien d'ajouté sans elle
+    if FPPlanVines ~= nil then
+        FPPlanVines.attach(input)
+        if input.vine ~= nil then
+            add("vigne2" .. FPPlanVines.hashText(input.vine)) -- (01/12) 2 : bouts de rangs courts, tracteur à sa largeur
+        end
     end
     add("b")
     for _, p in ipairs(input.boundary or {}) do
@@ -349,6 +376,7 @@ local function prepare(input)
         harvest = input.harvest == true or input.entrySquare == true or (FPPlanHarvest ~= nil and FPPlanHarvest.side(input) ~= nil),
         chopper = input.chopper == true, -- (18/11) ensileuse : coins à elle, voir FieldPlanChopperCorner.lua
         noCornerFan = narrowHarvest, -- (29/11) récolte de moins de 5 m : coins sans éventail (carré d'entrée en éventail gardé)
+        vine = FPPlanVines ~= nil and input.vine or nil, -- (01/12) vigne : lignes = couloirs entre les rangs (FieldPlanVines.lua)
         noFan = input.noFan == true, -- (28/11) presse traînée sur le plan de moissonneuse : pas de coin ni d'entrée en éventail (reculs longs)
     }
 end
@@ -356,6 +384,126 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Calcul (exécuté par étapes dans une coroutine)
 -- ------------------------------------------------------------------------------------------------------------
+-- ------------------------------------------------------------------------------------------------------------
+-- (30/11 soir) Calcul étalé SANS coroutine (le jeu n'en a pas : « pas de coroutine dans le jeu », plan calculé d'un
+-- coup, jeu figé 17 à 21 s). Principe : le calcul est fait d'unités (un essai de tracé du catalogue, une manœuvre,
+-- le parcours d'un véhicule). Une unité finie est gardée avec son résultat. Quand le temps de l'image est passé, le
+-- calcul s'arrête (erreur FPPlan.PAUSE) ; à l'image suivante il est rejoué depuis le début de sa suite et les unités
+-- déjà faites rendent leur résultat gardé sans être refaites. Une signature par unité : si le déroulement a changé
+-- (obstacle mobile sondé entre deux images), la suite gardée est jetée et refaite.
+-- Hors calcul étalé (FPPlan.rp nil) : appel protégé simple, rien de gardé.
+-- ------------------------------------------------------------------------------------------------------------
+FPPlan.PAUSE = { pause = true }
+FPPlan.rp = nil
+FPPlan.REPLAY_UNITS = 2 -- unités nouvelles au plus par image quand l'horloge ne bouge pas pendant l'image
+FPPlan.REPLAY_BUDGET_MS = 10 -- ms de calcul par image au moins (rejouer la suite coûte : un budget plus court n'avance pas)
+
+local unpackR = unpack or table.unpack
+local function packR(...)
+    return select("#", ...), { ... }
+end
+
+local function deepCopy(v, seen)
+    if type(v) ~= "table" then
+        return v
+    end
+    local c = seen[v]
+    if c ~= nil then
+        return c
+    end
+    c = {}
+    seen[v] = c
+    for k, x in pairs(v) do
+        c[k] = deepCopy(x, seen)
+    end
+    return c
+end
+
+-- temps de l'image dépassé ? (horloge ; ou nombre d'unités nouvelles si l'horloge ne bouge pas ou manque)
+local function replayOver(rp)
+    if rp.clock ~= nil then
+        local dt = (rp.clock() - rp.t0) * 1000
+        if dt > 0 then
+            return dt >= rp.budget
+        end
+    end
+    return rp.fresh >= FPPlan.REPLAY_UNITS
+end
+
+-- sig : signature de l'unité ; copy : true = résultat rendu en copie (l'appelant peut le modifier)
+-- renvoie ok, résultats... comme pcall
+function FPPlan.memoCall(sig, copy, fn, ...)
+    local rp = FPPlan.rp
+    if rp == nil then
+        return pcall(fn, ...)
+    end
+    local lvl = rp.level
+    lvl.seq = lvl.seq + 1
+    local seq = lvl.seq
+    local e = lvl.memo[seq]
+    if e ~= nil and e.sig ~= sig then
+        for i = #lvl.memo, seq, -1 do
+            lvl.memo[i] = nil
+        end
+        e = nil
+        rp.diverged = (rp.diverged or 0) + 1
+    end
+    if e ~= nil and e.done then
+        local buf = rp.buf
+        if buf ~= nil and e.logs ~= nil then
+            for _, l in ipairs(e.logs) do
+                buf[#buf + 1] = l
+            end
+        end
+        rp.lastHit, rp.lastEntry = true, e
+        if copy then
+            return unpackR(deepCopy(e.res, {}), 1, e.n)
+        end
+        return unpackR(e.res, 1, e.n)
+    end
+    if e == nil then
+        if rp.fresh > 0 and replayOver(rp) then
+            lvl.seq = seq - 1
+            error(FPPlan.PAUSE, 0)
+        end
+        e = { sig = sig, done = false, child = { seq = 0, memo = {} } }
+        lvl.memo[seq] = e
+    end
+    e.child.seq = 0
+    rp.level = e.child
+    local outer = rp.buf
+    if outer ~= nil then
+        rp.buf = {}
+    end
+    local n, r = packR(pcall(fn, ...))
+    rp.level = lvl
+    local logs = rp.buf
+    rp.buf = outer
+    if not r[1] and r[2] == FPPlan.PAUSE then
+        error(FPPlan.PAUSE, 0)
+    end
+    if outer ~= nil and logs ~= nil and #logs > 0 then
+        e.logs = logs
+        for _, l in ipairs(logs) do
+            outer[#outer + 1] = l
+        end
+    end
+    e.done, e.child = true, nil
+    e.n = n
+    e.res = copy and deepCopy(r, {}) or r
+    rp.fresh = rp.fresh + 1
+    rp.units = (rp.units or 0) + 1
+    rp.lastHit, rp.lastEntry = false, e
+    return unpackR(r, 1, n)
+end
+
+-- écrit les lignes gardées pendant un pas fini du calcul étalé
+function FPPlan.flushLogs(buf)
+    for _, l in ipairs(buf or {}) do
+        FPPlan.log("%s", l)
+    end
+end
+
 local function run(job, tick)
     local input = job.input
     local d, why = prepare(input)
@@ -366,6 +514,19 @@ local function run(job, tick)
     local rowsM = FPPlanRows
     local warnings = d.warnings
     local nV = #d.vehicles
+    local vineLanes = nil
+    if d.vine ~= nil then
+        -- (01/12) vigne : aucune fourrière, lignes dans le sens des rangs, demi-tours au bout des rangs
+        d.headlandCount, d.headlandFirst, d.angle = 0, false, d.vine.angle
+        FPPlan.log("vigne dans le champ : %d rangs, plan de vigne (aucune fourrière, lignes entre les rangs)", #d.vine.rows)
+        -- (01/12, vigne 249 : demi-tours tous « dans un ilot » au bord du couloir) les manœuvres comptaient un tracteur
+        -- de 2,8 m (largeur par défaut) dans un couloir de 3 m : tracteur compté à la place libre du couloir
+        local v1 = d.vehicles[1]
+        if v1.tractor == nil then
+            v1.tractor = { width = d.vine.spacing - 2 * FPPlanVines.ROW_HALF - 0.3 }
+            FPPlan.log("vigne : tracteur compté %.1f m de large pour les demi-tours (place du couloir)", v1.tractor.width)
+        end
+    end
     FPPlan.log("début : %d points de contour, %d îlot(s), %d véhicule(s), %d fourrière(s), rayon %.1f m, coins %s, chevauchement %.1f m",
         #d.boundary, #d.islands, nV, d.headlandCount, d.radius, d.cornerStyle, d.vehicles[1].overlap)
     tick(#d.boundary)
@@ -429,7 +590,9 @@ local function run(job, tick)
         end
     else
         centerLoops = { d.boundary }
-        warnings[#warnings + 1] = "aucune fourrière : les demi-tours sortiront du champ"
+        if d.vine == nil then
+            warnings[#warnings + 1] = "aucune fourrière : les demi-tours sortiront du champ"
+        end
     end
     local function holesFor(widthOf)
         local holes = {}
@@ -511,7 +674,16 @@ local function run(job, tick)
     for i, v in ipairs(d.vehicles) do
         local blocks = {}
         local b = bands[i]
-        if b ~= nil and b.n > 0 and b.hi > b.lo then
+        if d.vine ~= nil then
+            if i == 1 then
+                local why
+                blocks, why, vineLanes = FPPlanVines.blocks(d.vine, v.width, d.radius, d.boundary, v.backMarker,
+                    FPPlan.obstacleProbe(input, d)) -- (01/12) bouts de rangs : muret, poteaux
+                if blocks == nil then
+                    error({ reason = why })
+                end
+            end
+        elseif b ~= nil and b.n > 0 and b.hi > b.lo then
             local rows
             if nV == 1 then
                 local flipped
@@ -558,6 +730,11 @@ local function run(job, tick)
             end
         end
     end
+    if d.vine ~= nil then
+        for _, poly in ipairs(FPPlanVines.rowPolys(d.vine)) do
+            islandPolys[#islandPolys + 1] = poly -- rangs : interdits aux manœuvres
+        end
+    end
     local allRings = {}
     for _, r in ipairs(rings) do
         allRings[#allRings + 1] = { path = r.path, width = r.width }
@@ -570,7 +747,7 @@ local function run(job, tick)
         allRings = allRings,
         cornerStyle = d.cornerStyle,
         outside = type(input.outside) == "function" and input.outside or nil,
-        obstacleAt = type(input.obstacleAt) == "function" and input.obstacleAt or nil, -- (21/11, 1.1.9.7) manœuvres : poteaux, arbres (FieldPlanManeuverCheck.sweep)
+        obstacleAt = FPPlan.obstacleProbe(input, d), -- (21/11, 1.1.9.7) manœuvres : poteaux, arbres (FieldPlanManeuverCheck.sweep) ; (01/12) vigne : sans les pieds de vigne
         obstacleCache = {},
         warnings = warnings,
         entry = d.entry,
@@ -588,6 +765,7 @@ local function run(job, tick)
         chopper = d.chopper,
         noFan = d.noFan,
         noCornerFan = d.noCornerFan,
+        vine = d.vine, -- (01/12) vigne : demi-tours finis dans l'axe du rang (FieldPlanOrder.callCatalog)
     }
     -- (24/11) direction d'arrivée au champ : départ du 1er tour aligné (FieldPlanOrder.startAligned)
     if FPPlanDirection ~= nil and FPPlanDirection.arrival ~= nil and d.entry ~= nil then
@@ -641,12 +819,36 @@ local function run(job, tick)
                     p.islands[#p.islands + 1] = ir
                 end
             end
-            local wps, st = FPPlanOrder.assemble(sh, p, tick)
+            -- (30/11 soir) une unité de calcul par véhicule et par sens : ses avertissements à part, rendus avec elle
+            -- (calcul étalé sans coroutine : une unité finie n'est pas refaite, voir FPPlan.memoCall)
+            local function unitFn()
+                sh.warnings = {}
+                local wps, st = FPPlanOrder.assemble(sh, p, tick)
+                return wps, st, sh.warnings
+            end
+            local asmSig = string.format("asm|%s|%d", tostring(cw), i)
+            if FPPlan.rp ~= nil then
+                FPPlan.rp.asmKey = asmSig
+            end
+            local okU, wps, st, added = FPPlan.memoCall(asmSig, false, unitFn)
+            if FPPlan.rp ~= nil and FPPlan.rp.frees ~= nil then
+                FPPlan.rp.frees[asmSig], FPPlan.rp.frees[asmSig .. "|B"] = nil, nil
+            end
+            sh.warnings = warn
+            if not okU then
+                error(wps, 0)
+            end
+            for _, w in ipairs(added or {}) do
+                warn[#warn + 1] = w
+            end
             out[i] = { pv = pv, wps = wps, maneuvers = st }
         end
         out.rings, out.islands = ringsCw, islandsCw
         return out
     end
+    -- (30/11 soir) suite du calcul (ordre, demi-tours, couverture) : rejouée à chaque image par le calcul étalé sans
+    -- coroutine ; le début (fourrières, angle, lignes) n'est fait qu'une fois
+    local function finish()
     -- (18/11) sens des tours : Auto = les deux sens assemblés, le départ le plus naturel gardé (FieldPlanDirection.lua)
     local clockwise = d.clockwise
     local assembled
@@ -699,9 +901,23 @@ local function run(job, tick)
     job.progress = 0.8
 
     -- 6. couverture
-    local cov = FPPlanCoverage.measure(d.boundary, islandPolys, covInput, tick)
+    local cov
+    if d.vine ~= nil and vineLanes ~= nil and #vineLanes > 0 then
+        local outer, holes = FPPlanVines.coverArea(d.vine, vineLanes, d.vehicles[1].width)
+        cov = FPPlanCoverage.measure(outer, holes, covInput, tick, 0.5) -- couloirs seulement, cases fines
+    else
+        cov = FPPlanCoverage.measure(d.boundary, islandPolys, covInput, tick)
+    end
     FPPlan.log("couverture : champ %.0f m², travaillé %.0f, manqué %.0f, double %.0f, hors champ %.0f",
         cov.field, cov.worked, cov.missed, cov.overlap, cov.outside)
+    -- (01/12) vigne : outil baissé LOWER_BEFORE m avant le premier piquet (FPPlanVines.lateLower)
+    if d.vine ~= nil and vineLanes ~= nil then
+        local nLate = 0
+        for _, pv in pairs(perVehicle) do
+            nLate = nLate + FPPlanVines.lateLower(pv.waypoints, d.vine, vineLanes)
+        end
+        FPPlan.log("vigne : %d baisse(s) d'outil avancée(s) à %.1f m avant le premier piquet", nLate, FPPlanVines.LOWER_BEFORE)
+    end
 
     local headlands = {}
     for k, r in ipairs(assembled.rings) do
@@ -731,9 +947,17 @@ local function run(job, tick)
         blocks = nBlocks,
         boundary = d.boundary,
         clockwise = clockwise, -- (18/11) sens des tours retenu
+        vine = d.vine ~= nil or nil, -- (01/12) plan de vigne (FieldPlanVines.lua)
+        vineGen = d.vine ~= nil and FPPlanVines.PLAN_VERSION or nil, -- (01/12) version du plan de vigne (FieldPlanStale.sameInput)
         direction = dirInfo, -- (18/11) { mode, clockwise, name, reason, pipeToCrop, windrowOut } (FieldPlanDirection.lua)
     }
     job.progress = 1
+    end
+    if job.replay ~= nil then
+        job.cont = finish
+        return
+    end
+    finish()
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -778,11 +1002,8 @@ function FPPlan.canPause()
 end
 
 -- journal (une fois) : ce que le jeu permet pour le calcul étalé
+-- (30/11 soir) écrite à chaque calcul : la ligne unique pouvait partir avant l'ouverture du journal
 function FPPlan.logPauseSupport()
-    if FPPlan.pauseLogged then
-        return
-    end
-    FPPlan.pauseLogged = true
     local isy = "absent"
     if coroutine ~= nil and coroutine.isyieldable ~= nil then
         local ok, y = pcall(coroutine.isyieldable)
@@ -819,6 +1040,9 @@ function FPPlan.newJob(input)
         run(job, tick)
         FPPlan.retryIfMissed(job, tick)
     end
+    job.runFn = function()
+        run(job, tick)
+    end
     return job
 end
 
@@ -838,16 +1062,14 @@ local function missedShare(plan)
     return (tonumber(cov.missed) or 0) / field
 end
 
-function FPPlan.retryIfMissed(job, tick)
-    local best = job.plan
-    local share = missedShare(best)
-    if best == nil or share <= FPPlan.MISSED_MAX_SHARE then
-        return
-    end
-    local input = job.input
+-- autres essais possibles pour ce calcul (voir FPPlan.retryIfMissed)
+function FPPlan.retryList(input)
     -- autres essais, dans l'ordre : coins droits (réglage « auto » seulement), un tour de fourrière de moins (petit
     -- champ où les tours ajoutés pour le demi-tour mangent le centre)
     local tries = {}
+    if input.vine ~= nil then
+        return tries -- (01/12) vigne : ni coin ni fourrière à changer
+    end
     if input.cornerStyle == nil or input.cornerStyle == "auto" then
         tries[#tries + 1] = { what = "coins de fourrière droits", set = function(t) t.cornerStyle = "droit" end }
     end
@@ -868,6 +1090,17 @@ function FPPlan.retryIfMissed(job, tick)
                 set = function(t) t.cornerStyle = "droit"; t.headlandCount = hc - 1 end }
         end
     end
+    return tries
+end
+
+function FPPlan.retryIfMissed(job, tick)
+    local best = job.plan
+    local share = missedShare(best)
+    if best == nil or share <= FPPlan.MISSED_MAX_SHARE then
+        return
+    end
+    local input = job.input
+    local tries = FPPlan.retryList(input)
     if #tries == 0 or not FPPlan.canYieldProtected() then -- (30/11) en jeu aussi (FPPlan.pcallYield)
         FPPlan.log("ATTENTION plan : %.1f %% du champ non fait (plus de %d %%) : pas d'autre essai possible",
             share * 100, FPPlan.MISSED_MAX_SHARE * 100)
@@ -954,7 +1187,9 @@ function Job:step(budget, clock)
         self.t0 = clock()
     end
     local ok, err
-    if coroutine == nil then
+    if coroutine == nil and not self.oneShot then
+        return self:stepReplay(clock) -- (30/11 soir) calcul étalé sans coroutine
+    elseif coroutine == nil then
         ok, err = pcall(self.fn)
         self.done = true
     else
@@ -981,6 +1216,161 @@ function Job:step(budget, clock)
         end
     end
     return self.done
+end
+
+-- (30/11 soir) calcul étalé sans coroutine : un pas par image (voir FPPlan.memoCall)
+-- étapes : « debut » (fourrières, angle, lignes : une image), « suite » (ordre et demi-tours, rejouée), puis les
+-- autres essais d'un plan à plus de 5 % non fait (FPPlan.retryList), chacun avec son début et sa suite
+function Job:stepReplay(clock)
+    local t0 = clock ~= nil and clock() or nil
+    local done = self:stepReplay0(clock)
+    local st = self.replay
+    if t0 ~= nil and st ~= nil then
+        local ms = (clock() - t0) * 1000
+        st.sumMs = (st.sumMs or 0) + ms
+        if ms > (st.maxMs or 0) then
+            st.maxMs = ms
+        end
+        if done then
+            FPPlan.log("calcul étalé : %.1f s de calcul en tout, image la plus longue %.0f ms", st.sumMs / 1000, st.maxMs or 0)
+        end
+    end
+    return done
+end
+
+function Job:stepReplay0(clock)
+    local st = self.replay
+    if st == nil then
+        st = { phase = "debut", frames = 0, input0 = self.input }
+        self.replay = st
+        FPPlan.log("calcul étalé : pas de coroutine dans le jeu, calcul par unités rejouées")
+    end
+    st.frames = st.frames + 1
+    local function fail(err)
+        FPPlan.rp = nil
+        self.done = true
+        self.plan = nil
+        if type(err) == "table" and err.reason ~= nil then
+            self.reason = err.reason
+        else
+            self.reason = "erreur de calcul : " .. tostring(err)
+            FPPlan.log("erreur de calcul : %s", tostring(err))
+        end
+        return true
+    end
+    local function finishAll(best, share)
+        self.input = st.input0
+        self.plan = best
+        if st.tries ~= nil then
+            if share > FPPlan.MISSED_TOLERANCE then
+                FPPlan.log("ATTENTION plan : %.1f %% du champ non fait malgré les autres essais (au-delà de la tolérance de %.1f %%)", share * 100,
+                    FPPlan.MISSED_TOLERANCE * 100)
+            elseif share > FPPlan.MISSED_MAX_SHARE then
+                FPPlan.log("plan : %.1f %% du champ non fait, dans la tolérance de %.1f %%", share * 100, FPPlan.MISSED_TOLERANCE * 100)
+            end
+        end
+        FPPlan.log("calcul étalé : fini en %d image(s), %d unité(s)%s", st.frames, st.units or 0,
+            (st.diverged or 0) > 0 and string.format(", %d reprise(s) de déroulement", st.diverged) or "")
+        self.done = true
+        return true
+    end
+    -- essai suivant de la liste (ou fin) ; best/share : meilleur plan jusqu'ici
+    local function nextTry()
+        while true do
+            st.tryIndex = (st.tryIndex or 0) + 1
+            local try = st.tries[st.tryIndex]
+            if try == nil or st.share <= FPPlan.MISSED_MAX_SHARE or (try.last and st.share <= FPPlan.MISSED_TOLERANCE) then
+                return finishAll(st.best, st.share)
+            end
+            FPPlan.log("plan : %.1f %% du champ non fait (plus de %d %%) : nouvel essai, %s", st.share * 100, FPPlan.MISSED_MAX_SHARE * 100, try.what)
+            local again = {}
+            for k, v in pairs(st.input0) do
+                again[k] = v
+            end
+            try.set(again)
+            self.input = again
+            self.plan = nil
+            st.try = try
+            st.phase = "debut"
+            return false
+        end
+    end
+    -- un run (début + suite) vient de finir (plan ou échec d'un autre essai)
+    local function runDone(ok)
+        if st.tries == nil then
+            -- premier calcul
+            local best = self.plan
+            local share = missedShare(best)
+            if best == nil or share <= FPPlan.MISSED_MAX_SHARE then
+                return finishAll(best, share)
+            end
+            local tries = FPPlan.retryList(st.input0)
+            if #tries == 0 then
+                FPPlan.log("ATTENTION plan : %.1f %% du champ non fait (plus de %d %%) : pas d'autre essai possible",
+                    share * 100, FPPlan.MISSED_MAX_SHARE * 100)
+                return finishAll(best, share)
+            end
+            st.tries, st.best, st.share = tries, best, share
+            return nextTry()
+        end
+        local other = ok and self.plan or nil
+        local share2 = missedShare(other)
+        if other ~= nil and share2 < st.share then
+            FPPlan.log("plan : %s gardé : %.1f %% non fait (au lieu de %.1f %%)", st.try.what, share2 * 100, st.share * 100)
+            st.best, st.share = other, share2
+        else
+            FPPlan.log("plan : %s pas mieux (%s)", st.try.what, other ~= nil and string.format("%.1f %%", share2 * 100) or "échec")
+        end
+        return nextTry()
+    end
+
+    if st.phase == "debut" then
+        self.cont = nil
+        st.rp = { level = { seq = 0, memo = {} }, fresh = 0 }
+        local ok, err = pcall(self.runFn)
+        if not ok then
+            if st.tries == nil then
+                return fail(err)
+            end
+            return runDone(false)
+        end
+        if self.cont == nil then
+            return runDone(true) -- fini sans suite
+        end
+        st.phase = "suite"
+        return false
+    end
+    -- suite : rejouée, les unités finies gardées
+    local rp = st.rp
+    rp.level.seq = 0
+    rp.fresh = 0
+    rp.clock = clock
+    rp.t0 = clock ~= nil and clock() or 0
+    rp.budget = math.max(self.budget or 0, FPPlan.REPLAY_BUDGET_MS)
+    rp.buf = {}
+    FPPlan.rp = rp
+    local ok, err = pcall(self.cont)
+    FPPlan.rp = nil
+    if not (not ok and err == FPPlan.PAUSE) then
+        FPPlan.flushLogs(rp.buf)
+    end
+    rp.buf = nil
+    st.units = (st.units or 0) + (rp.units or 0)
+    rp.units = 0
+    st.diverged = (st.diverged or 0) + (rp.diverged or 0)
+    rp.diverged = 0
+    if not ok and err == FPPlan.PAUSE then
+        return false
+    end
+    self.cont = nil
+    st.rp = nil
+    if not ok then
+        if st.tries == nil then
+            return fail(err)
+        end
+        return runDone(false)
+    end
+    return runDone(true)
 end
 
 function Job:result()
@@ -1013,6 +1403,7 @@ end
 -- raccourci : tout le calcul d'un coup (tests, petits champs)
 function FPPlan.generate(input)
     local job = FPPlan.newJob(input)
+    job.oneShot = true
     local guard = 0
     while not job:step(100000) and guard < 100000 do
         guard = guard + 1

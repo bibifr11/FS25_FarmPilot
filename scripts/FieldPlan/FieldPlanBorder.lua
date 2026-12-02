@@ -33,7 +33,7 @@ B.BOX_LOW = 0.6       -- m : bas de la boîte d'obstacle au-dessus du sol (les b
 B.BOX_HIGH = 3.2      -- m : haut de la boîte
 B.WATER_MARGIN = 0.2  -- m : eau à moins de ça sous le sol = eau
 -- [FP-DEBUT Eau-profondeur 1.4.4.4]
--- (29/11, champ 13, Fabien : flaque de boue à l'entrée prise pour de l'eau, la benne ne sortait plus) eau qui compte : au
+-- (29/11, champ 13 : flaque de boue à l'entrée prise pour de l'eau, la benne ne sortait plus) eau qui compte : au
 -- moins WATER_DEPTH m de fond (comme le chercheur de chemin, PathFinderModule : 0,5 m) ; flaques et boue : roulables
 B.WATER_DEPTH = 0.5
 -- [FP-FIN Eau-profondeur 1.4.4.4]

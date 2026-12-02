@@ -48,6 +48,15 @@ FH.FULL_LOG_GAP = 60000     -- ms entre deux lignes « attend une benne »
 FH.RATE_MIN_M = 5           -- m récoltés au moins entre deux mesures du remplissage (part de trémie par mètre)
 FH.RATE_KEEP = 0.7          -- poids de l'ancienne mesure (moyenne glissante)
 FH.ROW_MARGIN = 1.05        -- remplissage prévu du rang suivant x ça (marge)
+-- (02/12) rang plus long que toute la trémie : arrêt avant lui seulement si la trémie a déjà au moins ça (sinon
+-- attente sans fin d'une benne qui n'a rien à prendre) ; vendangeuse : vidée en bout de rang (FH.vineDrain)
+FH.LONG_ROW_FILL = 0.15
+-- (02/12) vendangeuse arrêtée pour vider (entrée du rang, dans l'axe) : la benne se met en travers au bout de la vigne,
+-- derrière elle (CombineUnloaderModeVine.lua, ADVineUnload.readyPlace) ; la vendangeuse recule tout droit jusqu'à ce
+-- que son arrière passe VINE_DUMP_OVER m au-dessus du bord de la benne (écart mesuré à chaque image), au plus
+-- VINE_DUMP_MAX m, vide, puis rejoint l'entrée du rang en avant
+FH.VINE_DUMP_OVER = 0.5
+FH.VINE_DUMP_MAX = 6
 
 local function PK()
     return FieldWorkTaskPocket
@@ -73,7 +82,7 @@ function FH.new(task)
 end
 
 -- [FP-DEBUT Vidage-arret 1.4.3.6]
--- (29/11, Fabien : récolteuse à épinards (Oxbo MKB-4TR) « vidée uniquement à l'arrêt, donc à 100 %, ou moins si elle
+-- (29/11 : récolteuse à épinards (Oxbo MKB-4TR) « vidée uniquement à l'arrêt, donc à 100 %, ou moins si elle
 -- est dans le bon sens et qu'elle sera pleine en bout de ligne » ; « la récolteuse à épinards c'est spécifique »)
 -- récolteuse à épinards seulement (catégorie de la boutique ou coupe qui récolte SPINACH) : jamais de vidage en
 -- roulant ; pas de reprise tant que ça coule ; arrêt anticipé en bout de rang seulement dans le bon sens (goulotte
@@ -248,7 +257,7 @@ end
 function FH.update(task, h, dt)
     local st = task.state
 -- [FP-DEBUT Moteur-vidage 1.4.4.3]
-    -- (29/11, Oxbo MKB-4TR, Fabien : « le moteur était éteint alors rien ne se lançait ») machine arrêtée qui attend une
+    -- (29/11, Oxbo MKB-4TR : « le moteur était éteint alors rien ne se lançait ») machine arrêtée qui attend une
     -- benne (pleine ou à la place du recul / dans la poche) : moteur jamais coupé par l'arrêt prolongé (le bac basculant
     -- ne vide pas moteur éteint), remis en marche s'il l'a été ; rendu comme avant dès qu'elle repart
     FarmPilotCall(FH.keepMotor, task, h, st)
@@ -282,6 +291,10 @@ function FH.update(task, h, dt)
     end
 
     -- trémie pleine : attente au point, reprise quand une benne l'a vidée
+    if h.waiting and FH.vineDumpStep(task, h, dt) then
+        h.stats.waitMs = h.stats.waitMs + (dt or 0)
+        return true
+    end
     if h.waiting then
         local stay = h.fill ~= nil and h.fill >= FH.RESUME
         if h.anticipated then
@@ -325,6 +338,13 @@ function FH.update(task, h, dt)
         task:setState(h.savedState or "rang")
         log("%s : trémie à %d %% après %.0f s d'attente : reprise exacte au point %d", task:name(), math.floor((h.fill or 0) * 100 + 0.5),
             (now - h.waitStart) / 1000, task.idx)
+        if h.vineDump ~= nil then
+            -- vendangeuse reculée vers la benne : retour en avant dans l'axe jusqu'à l'entrée du rang
+            h.vineDump = nil
+            task.leg = nil
+            task:startJoin(task.idx, nil, "vendangeuse vidée : retour à l'entrée du rang")
+            return true
+        end
         if task.toolCmd == "down" then
             -- le jeu relève la coupe quand la trémie est pleine : rebaissée avant de repartir
             io:lowerTool()
@@ -354,6 +374,14 @@ function FH.update(task, h, dt)
 
     -- trémie pleine sans grain qui coule : arrêt hors manœuvre
     local full = h.fill ~= nil and h.fill >= FH.FULL and not io:isDischarging()
+    -- (02/12) vendangeuse : pleine dans le rang = coupe levée, fin du rang, vidage en sortie, reste du rang refait plus tard
+    if FH.vineDrain(task, h, full, dt) then
+        return true
+    end
+    FH.vineRestStep(task, h)
+    if h.draining then
+        return false
+    end
     if full then
         if task:inManeuver() then
             if not h.pending then
@@ -467,6 +495,149 @@ function FH.learnRate(task, h)
     end
 end
 
+-- (02/12) vendangeuse (enjambeur) : trémie pleine au milieu d'un rang : on ne s'arrête pas dans le rang (la benne ne
+-- peut pas y venir) ; coupe levée, le rang est fini coupe levée, demi-tour, arrêt et vidage à l'entrée du rang suivant
+-- (dans l'axe, avant de baisser), puis le plan reprend ; reste du rang au tour suivant (FH.vineRestStep) : elle fait le rang suivant du plan, revient
+-- finir celui-ci (entrée par son début déjà récolté, coupe baissée au point laissé), repasse coupe levée dans le rang
+-- qu'elle vient de faire, puis reprend le plan ; sans rang suivant (ou reste déjà en cours) : noté pour la fin de la
+-- part (opts.onVineLeft) ; true si l'image est prise (arrêt)
+function FH.vineDrain(task, h, full, dt)
+    if task.opts == nil or task.opts.vineStraddle ~= true then
+        return false
+    end
+    local io = task.io
+    if h.draining then
+        if not task:inManeuver() then
+            return false -- encore dans le rang, coupe levée
+        end
+        -- sortie du rang : le demi-tour se fait coupe levée, arrêt à l'entrée du rang suivant, dans l'axe, avant de
+        -- baisser (la benne se met au bout de la vigne derrière elle) : arrêt « trémie pleine pendant une manœuvre »
+        h.draining = false
+        h.pending = true
+        log("%s : vendangeuse : sortie du rang au point %d, trémie %d %% : demi-tour, arrêt à l'entrée du rang suivant pour vider", task:name(),
+            task.idx, math.floor((h.fill or 0) * 100 + 0.5))
+        return false
+    end
+    if not full or task:inManeuver() or task.toolCmd ~= "down" or task.an == nil or task.an.down == nil then
+        return false
+    end
+    local from = math.max(1, task.idx - 1)
+    local k = from
+    while task.an.down[k + 1] do
+        k = k + 1
+    end
+    h.draining = true
+    h.savedEmptyPending = task.emptyPending
+    task.emptyPending = true -- pas de baisse jusqu'à la fin de l'attente
+    task:toolUp("vendangeuse pleine dans le rang", task.idx)
+    -- pleine aussi dans le rang suivant (le « 6 ») : son reste se fait au passage du retour, coupe baissée là où il a
+    -- été laissé
+    local R = h.vineRest
+    if R ~= nil and R.phase == "suivant" and from >= R.r6s and from < R.r6e and R.r6from == nil then
+        R.r6from = from
+        log("%s : vendangeuse pleine (%d %%) dans le rang suivant au point %d : coupe levée, vidage à l'entrée du rang suivant ; ce reste (points %d à %d) fait au retour",
+            task:name(), math.floor((h.fill or 0) * 100 + 0.5), task.idx, from, R.r6e)
+        return false
+    end
+    -- rang suivant du plan (le « 6 ») : sa baisse, son dernier point travaillé, la baisse d'après
+    local L2 = h.vineRest == nil and task.an.nextLower ~= nil and task.an.nextLower[k + 1] or nil
+    local e = L2
+    while e ~= nil and task.an.down[e + 1] do
+        e = e + 1
+    end
+    if L2 ~= nil and task.an.down[L2] then
+        h.vineRest = { from = from, to = k + 1, r6s = L2, r6e = e + 1, phase = "suivant" }
+        log("%s : vendangeuse pleine (%d %%) dans le rang au point %d : coupe levée, fin du rang sans récolter, vidage à l'entrée du rang suivant ; reste du rang (points %d à %d) fait après le rang suivant (points %d à %d)",
+            task:name(), math.floor((h.fill or 0) * 100 + 0.5), task.idx, from, k + 1, L2, e + 1)
+        return false
+    end
+    log("%s : vendangeuse pleine (%d %%) dans le rang au point %d : coupe levée, fin du rang sans récolter, vidage à l'entrée du rang suivant ; reste du rang (points %d à %d) noté pour la fin",
+        task:name(), math.floor((h.fill or 0) * 100 + 0.5), task.idx, from, k + 1)
+    if task.opts.onVineLeft ~= nil then
+        pcall(task.opts.onVineLeft, task.vehicle, from, k + 1)
+    end
+    return false
+end
+
+-- vendangeuse arrêtée pour vider : recul tout droit vers la benne arrêtée derrière elle (FH.VINE_DUMP_OVER) ; true si
+-- l'image est prise (recul en cours) ; à l'arrêt (reculée), l'attente « trémie pleine » habituelle continue
+function FH.vineDumpStep(task, h, dt)
+    if task.opts == nil or task.opts.vineStraddle ~= true or ADVineUnload == nil or ADVineUnload.readyPlace == nil then
+        return false
+    end
+    local io = task.io
+    local machine = io.harvester ~= nil and io:harvester() or task.vehicle
+    local okP, place = pcall(ADVineUnload.readyPlace, machine)
+    place = okP and type(place) == "table" and type(place.gap) == "number" and place or nil
+    local D = h.vineDump
+    local x, z, hx, hz = io:tractorPose()
+    if D == nil then
+        if place == nil then
+            return false
+        end
+        D = { x0 = x, z0 = z, hx = hx, hz = hz, phase = "recul" }
+        h.vineDump = D
+        log("%s : vendangeuse : benne arrêtée derrière à %.1f m : recul de %.1f m pour vider", task:name(), place.gap, place.gap + FH.VINE_DUMP_OVER)
+    end
+    if D.phase ~= "recul" then
+        return false
+    end
+    local back = (D.x0 - x) * D.hx + (D.z0 - z) * D.hz
+    if place ~= nil then
+        D.target = math.min(FH.VINE_DUMP_MAX, back + place.gap + FH.VINE_DUMP_OVER)
+    end
+    if D.target ~= nil and back < D.target - 0.05 then
+        if task.leg == nil or task.leg.label ~= "recul vers la benne" then
+            local L = FH.VINE_DUMP_MAX + 2
+            task.leg = task:virtualLeg({ { x = D.x0, z = D.z0 }, { x = D.x0 - D.hx * L, z = D.z0 - D.hz * L } }, true, "tractor", "recul vers la benne",
+                FieldWorkTaskFollow.REVERSE_SPEED, true)
+        end
+        task:driveLeg(dt)
+        return true
+    end
+    D.phase = "vide"
+    task.leg = nil
+    io:hold(dt)
+    log("%s : vendangeuse : reculée de %.1f m au-dessus de la benne : vidage", task:name(), back)
+    return false
+end
+
+-- reste d'un rang au tour suivant (voir FH.vineDrain) : étapes « suivant » (le rang suivant se fait), « reste » (retour
+-- au point laissé, récolte jusqu'au bout), « retour » (rang suivant repassé coupe levée, ou coupe baissée à partir du
+-- point où il a été laissé s'il n'est pas fini), puis reprise du plan
+function FH.vineRestStep(task, h)
+    local R = h.vineRest
+    if R == nil or h.waiting or h.draining or h.pending then
+        return
+    end
+    local at = task.idx - 1
+    if R.phase == "suivant" and at >= R.r6e then
+        R.phase = "reste"
+        log("%s : vendangeuse : rang suivant fait, retour au rang laissé : entrée par son début déjà récolté, coupe baissée au point %d", task:name(), R.from)
+        task:startJoin(R.from + 1, nil, "vendangeuse : reste du rang")
+    elseif R.phase == "reste" and at >= R.to and at < R.r6s then
+        R.phase = "retour"
+        R.savedEmptyPending = task.emptyPending
+        if R.r6from ~= nil then
+            -- rang suivant pas fini : coupe baissée là où il a été laissé
+            log("%s : vendangeuse : reste du rang fait (points %d à %d), retour par le rang %d à %d, coupe baissée au point %d (pas fini)",
+                task:name(), R.from, R.to, R.r6s, R.r6e, R.r6from)
+            task:startJoin(R.r6from + 1, nil, "vendangeuse : retour par le rang pas fini")
+        else
+            task.emptyPending = true -- coupe levée dans le rang déjà fait
+            log("%s : vendangeuse : reste du rang fait (points %d à %d), retour par le rang %d à %d coupe levée", task:name(), R.from, R.to, R.r6s, R.r6e)
+            task:startJoin(R.r6s + 1, nil, "vendangeuse : retour par le rang fait")
+        end
+    elseif R.phase == "retour" and at >= R.r6e then
+        h.vineRest = nil
+        task.emptyPending = R.savedEmptyPending
+        task.forceLower = nil
+        local L3 = task.an.nextLower ~= nil and task.an.nextLower[R.r6e] or nil
+        log("%s : vendangeuse : de retour au bout du rang %d, le plan reprend%s", task:name(), R.r6e, L3 ~= nil and (" au point " .. L3) or " (plus rien après)")
+        task:startJoin(L3 ~= nil and (L3 + 1) or nil, nil, "vendangeuse : reprise du plan")
+    end
+end
+
 -- dans une manœuvre de bout de rang : le rang suivant (coupe baissée jusqu'à sa levée) remplirait la trémie
 function FH.rowTooLong(task, h)
     if h.fhRate == nil or h.fhRate <= 0 or h.fill == nil or not task:inManeuver() or task.wps == nil or task.an == nil then
@@ -490,6 +661,11 @@ function FH.rowTooLong(task, h)
     end
     local need = h.fhRate * len * FH.ROW_MARGIN
     if h.fill + need <= FH.FULL then
+        return false
+    end
+    if need > FH.FULL and h.fill < FH.LONG_ROW_FILL then
+        log("%s : bout de rang, trémie %d %% : le rang suivant (%.0f m, ≈ %d %%) est plus long que la trémie : il y va, vidage quand elle sera pleine",
+            task:name(), math.floor(h.fill * 100 + 0.5), len, math.floor(need * 100 + 0.5))
         return false
     end
     h.need = need

@@ -284,7 +284,7 @@ function P.build(task, h, kind)
     local R = turnRadius(task)
     local shift = min(L, G - L / 2 + P.SHIFT_MARGIN)
 -- [FP-DEBUT Recul-cote-etroit 1.4.4.2]
-    -- (29/11, Oxbo MKB-4TR 3,5 m, Fabien : « elle vide côté culture, elle devrait se décaler comme la moissonneuse ») coupe
+    -- (29/11, Oxbo MKB-4TR 3,5 m : « elle vide côté culture, elle devrait se décaler comme la moissonneuse ») coupe
     -- étroite : un décalage d'une largeur laissait le couloir de la benne sur la culture (« couloir de la benne : culture
     -- debout » à chaque essai, puis pleine sans benne). Recul de côté : décalage assez grand pour que tout le couloir soit
     -- sur le récolté. Les coupes larges (moissonneuses) gardent exactement leur décalage

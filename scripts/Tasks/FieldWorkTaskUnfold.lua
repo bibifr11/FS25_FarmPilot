@@ -84,6 +84,7 @@ function T:updateUnfold(dt)
         local g = self.geo
         log("%s : outil déplié en %.1f s : géométrie relue%s : décalage %.1f -> %.1f m, outil à %.1f -> %.1f m derrière, largeur %.1f m", self:name(),
             elapsed / 1000, profileFolded(p) and " (encore vue repliée)" or "", old.gx or 0, g.gx or 0, old.behind or 0, g.behind or 0, g.width or 0)
+        if self.vineCenterTractor ~= nil then self:vineCenterTractor("après dépli") end
     else
         log("%s : outil déplié en %.1f s : géométrie de départ gardée (fiche de l'outil illisible)", self:name(), elapsed / 1000)
     end

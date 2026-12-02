@@ -29,7 +29,8 @@
 ADFieldWorkMode.KINDS.herbe = true
 ADFieldWorkMode.KINDS.rouleau = true
 ADFieldWorkMode.KINDS.broyeur = true
-ADFieldWorkMode.NO_TANK = { sol = true, herbe = true, rouleau = true, broyeur = true } -- outils sans cuve surveillée
+ADFieldWorkMode.KINDS.taille = true -- (02/12) prétailleuse de vigne
+ADFieldWorkMode.NO_TANK = { sol = true, herbe = true, rouleau = true, broyeur = true, taille = true } -- outils sans cuve surveillée
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonctions principales : côté de l'andain dans les réglages et l'entrée du plan

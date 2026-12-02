@@ -663,7 +663,7 @@ end
 -- la ligne des masses, au milieu de la rangée ; y aller amenait le nez du tracteur dans la zone, entre deux places,
 -- sans place pour se mettre dans l'axe de la bonne. De là, chemin en face de la place (comme pour un outil).
 -- Route plus courte : le point le plus loin trouvé ; aucune route : le point de la zone.
--- (27/11, 1.3.5.3) Fabien : « pourquoi je me fais chier à faire un chemin jusqu'à la zone de masse si il décide de faire
+-- (27/11, 1.3.5.3) joueur : « pourquoi je me fais chier à faire un chemin jusqu'à la zone de masse si il décide de faire
 -- autre chose ». Le chemin du réseau jusqu'au point de la zone est suivi jusqu'au bout (ZONE_ROUTE_TO_END) ; l'arrêt
 -- APPROACH_BACK m avant (24/11) n'est plus pris (essai 21:06 : arrêté 22 m avant, courbe calculée vers l'entrée, bloqué
 -- contre le hangar et la coupe à maïs).

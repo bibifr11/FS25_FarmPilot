@@ -239,6 +239,211 @@ function T:directJoin(ax, az, pose, zones, why, back)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
+-- (01/12, vigne 249 : bout du rang du bord, muret à 6-8 m : demi-tour refusé hors du champ, chemin direct refusé
+-- par le muret, chercheur de chemin sans issue, « Obstacle au demi-tour ») vigne, outil porté : manœuvre en Y. Le
+-- tracteur avance dans l'herbe au bout des rangs au-delà du couloir visé, recule en biais vers l'espace libre, puis
+-- entre en avant dans l'axe du couloir. Chaque morceau est contrôlé comme le chemin direct (sol permis : rangs,
+-- champ, Strict ; muret, poteaux, arbres ; tracteur, avant et arrière de l'outil). Le plus court gardé, essais
+-- comptés (jamais de gel).
+-- ------------------------------------------------------------------------------------------------------------
+T.VINE_Y_FWD_ANG = { 30, 45, 60, 75, 90 } -- degrés tournés en marche avant, au rayon de braquage
+T.VINE_Y_FWD_STRAIGHT = { 0, 2, 4, 8 } -- m tout droit ensuite
+T.VINE_Y_FWD_PRE = { 0, 1.5, 3 }      -- m tout droit avant l'arc (sortie du rang)
+T.VINE_Y_BACK_ANG = { 0, 15, 30, 45, 60, 75, 90 } -- degrés entre le tracteur à la fin du recul et l'axe du couloir
+T.VINE_Y_BACK_STRAIGHT = { 0, 1.5, 3, 5 } -- m tout droit avant l'arc d'entrée
+T.VINE_Y_REV_K = 1.5                  -- m de recul comptés 1,5 fois
+T.VINE_Y_TRIES = 40                   -- reculs contrôlés au plus
+T.VINE_Y_REV_TURN = math.rad(150)     -- recul : tourne au plus de ça
+T.VINE_Y_DUBINS = 250                 -- reculs de Dubins calculés au plus
+
+-- longueur d'une suite de points
+local function ptsLen(pts)
+    local len = 0
+    for i = 2, #pts do
+        len = len + sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].z - pts[i - 1].z) ^ 2)
+    end
+    return len
+end
+
+-- points d'un tracé tout droit (pre m), arc (côté sd, rayon r, angle a rad), tout droit (l m) depuis (x, z, h) ;
+-- dir = 1 en avant, -1 tracé à l'envers (le tracteur garde son cap, il recule) ; renvoie points (départ compris), fin, cap
+local function arcPath(x, z, h, pre, sd, r, a, l, dir)
+    local pts = { { x = x, z = z } }
+    local function straight(len)
+        local n = math.ceil(len / T.DIRECT_STEP)
+        for _ = 1, n do
+            x, z = x + dir * math.cos(h) * len / n, z + dir * math.sin(h) * len / n
+            pts[#pts + 1] = { x = x, z = z }
+        end
+    end
+    straight(pre)
+    local arc = r * a
+    local n = math.ceil(arc / 0.5)
+    for _ = 1, n do
+        h = h + dir * sd * (arc / n) / r
+        x, z = x + dir * math.cos(h) * arc / n, z + dir * math.sin(h) * arc / n
+        pts[#pts + 1] = { x = x, z = z }
+    end
+    straight(l)
+    return pts, x, z, h
+end
+
+-- points de Dubins (départ compris) parcourus en avant ; le tracteur regarde dans le sens des points ; true si
+-- tracteur, avant et arrière de l'attelage restent permis et loin des obstacles
+function T:vineCurveOk(pts, zones)
+    local g = self.geo
+    local back = (g.behind or 0) + (g.toolLen or 2) / 2
+    local front = g.front or 0
+    local onField = self.io.onField
+    for k = 2, #pts do
+        local p, q = pts[k], pts[k - 1]
+        for _, zn in ipairs(zones or {}) do
+            if sqrt((p.x - zn.x) ^ 2 + (p.z - zn.z) ^ 2) < (zn.radius or 2) + T.ZONE_CLEAR then
+                return false
+            end
+        end
+        local ux, uz = F.norm(p.x - q.x, p.z - q.z)
+        local bx, bz = p.x - ux * back, p.z - uz * back
+        local fx, fz = p.x + ux * front, p.z + uz * front
+        if not self.io:pointAllowed(p.x, p.z) or not self.io:pointAllowed(bx, bz) or not self.io:pointAllowed(fx, fz) then
+            return false
+        end
+        if onField ~= nil and not onField(self.io, bx, bz) then
+            return false
+        end
+        if self:approachObstacle(p.x, p.z) or self:approachObstacle(bx, bz) or self:approachObstacle(fx, fz)
+            or self:approachObstacle((p.x + q.x) / 2, (p.z + q.z) / 2) then
+            return false
+        end
+    end
+    return true
+end
+
+-- tracteur posé en (x, z) au cap h : tracteur, avant et arrière de l'outil permis et loin des obstacles (tri rapide)
+function T:vinePoseOk(x, z, h)
+    local g = self.geo
+    local ux, uz = math.cos(h), math.sin(h)
+    local back = (g.behind or 0) + (g.toolLen or 2) / 2
+    local front = g.front or 0
+    for _, k in ipairs({ 0, -back, front }) do
+        local px, pz = x + ux * k, z + uz * k
+        if not self.io:pointAllowed(px, pz) or self:approachObstacle(px, pz) then
+            return false
+        end
+    end
+    return true
+end
+
+-- true si la manœuvre en Y est mise dans la file
+function T:vineYJoin(ax, az, pose, zones, why, back)
+    local G = FPPlanGeometry
+    local g = self.geo
+    if G == nil or G.dubins == nil or g.trailed or self.opts == nil or self.opts.vineRows == nil then
+        return false
+    end
+    local x, z, hx, hz = self.io:tractorPose()
+    local r = (g.profile ~= nil and tonumber(g.profile.turnRadius)) or 6
+    local dx, dz = pose.dx, pose.dz
+    local ex, ez = F.left(dx, dz)
+    local hd = math.atan2(dz, dx)
+    local h0 = math.atan2(hz, hx)
+    -- fin de la marche avant : tout droit (sortie du rang), arc au rayon de braquage d'un côté ou de l'autre, tout droit
+    local w1 = {}
+    for _, pre in ipairs(T.VINE_Y_FWD_PRE) do
+        for _, sd in ipairs({ 1, -1 }) do
+            for _, ang in ipairs(T.VINE_Y_FWD_ANG) do
+                for _, l in ipairs(T.VINE_Y_FWD_STRAIGHT) do
+                    local pts, px, pz, h = arcPath(x, z, h0, pre, sd, r, math.rad(ang), l, 1)
+                    if self:vinePoseOk(px, pz, h) then
+                        w1[#w1 + 1] = { x = px, z = pz, h = h, pts = pts, len = pre + r * math.rad(ang) + l }
+                    end
+                end
+            end
+        end
+    end
+    -- fin du recul : tracée à l'envers depuis le début de la ligne d'approche (arc au rayon de braquage, puis tout
+    -- droit), tracteur tourné vers le couloir ; la marche avant suivante refait ce tracé à l'endroit
+    local w2 = {}
+    for _, sd in ipairs({ 1, -1 }) do
+        for _, ang in ipairs(T.VINE_Y_BACK_ANG) do
+            for _, l in ipairs(T.VINE_Y_BACK_STRAIGHT) do
+                local pts, px, pz, h = arcPath(ax, az, hd, 0, sd, r, math.rad(ang), l, -1)
+                if self:vinePoseOk(px, pz, h) then
+                    local fwd = {}
+                    for i = #pts, 1, -1 do
+                        fwd[#fwd + 1] = pts[i]
+                    end
+                    w2[#w2 + 1] = { x = px, z = pz, h = h, pts = fwd, len = r * math.rad(ang) + l }
+                end
+            end
+        end
+    end
+    -- couples : la fin du recul derrière la fin de la marche avant (il recule vers elle) et la fin de la marche
+    -- avant devant la fin du recul ; triés sur une estimation (distance), recul de Dubins calculé seulement pour
+    -- les couples essayés (VINE_Y_DUBINS au plus, VINE_Y_TRIES reculs contrôlés au plus : jamais d'à-coup)
+    local pairs_ = {}
+    for i, a in ipairs(w1) do
+        local ux, uz = math.cos(a.h), math.sin(a.h)
+        for k, b in ipairs(w2) do
+            local vx, vz = a.x - b.x, a.z - b.z
+            if vx * ux + vz * uz > 0.5 and vx * math.cos(b.h) + vz * math.sin(b.h) > 0.5 then
+                pairs_[#pairs_ + 1] = { a = a, b = b, i = i, k = k, est = a.len + T.VINE_Y_REV_K * sqrt(vx * vx + vz * vz) + b.len }
+            end
+        end
+    end
+    table.sort(pairs_, function(p, q) return p.est < q.est end)
+    local okW1, okW2 = {}, {}
+    local tries, dubins, best = 0, 0, nil
+    for _, pr in ipairs(pairs_) do
+        if tries >= T.VINE_Y_TRIES or dubins >= T.VINE_Y_DUBINS then
+            break
+        end
+        dubins = dubins + 1
+        local rp, rl = G.dubins({ x = pr.b.x, z = pr.b.z }, pr.b.h, { x = pr.a.x, z = pr.a.z }, pr.a.h, r, T.DIRECT_STEP)
+        table.insert(rp, 1, { x = pr.b.x, z = pr.b.z })
+        if T.totalTurn(rp) <= T.VINE_Y_REV_TURN then
+            if okW1[pr.i] == nil then
+                okW1[pr.i] = self:vineCurveOk(pr.a.pts, zones)
+            end
+            if okW1[pr.i] then
+                if okW2[pr.k] == nil then
+                    okW2[pr.k] = self:vineCurveOk(pr.b.pts, zones)
+                end
+                if okW2[pr.k] then
+                    tries = tries + 1
+                    if self:vineCurveOk(rp, zones) then
+                        best = { a = pr.a, b = pr.b, rev = rp, revLen = rl }
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if best == nil then
+        log("%s : %s : vigne : aucune manœuvre en Y vers le point %d (%d essais)", self:name(), tostring(why), self.idx - 1, tries)
+        return false
+    end
+    local rev = {}
+    for i = #best.rev, 1, -1 do
+        rev[#rev + 1] = best.rev[i]
+    end
+    log("%s : %s : vigne : manœuvre en Y vers le point %d : avance %.0f m dans l'herbe, recule %.0f m, entre %.0f m dans l'axe du couloir, puis ligne d'approche de %.0f m",
+        self:name(), tostring(why), self.idx - 1, best.a.len, best.revLen, best.b.len, back)
+    if best.a.len > 0.5 then
+        self:queueLeg(self:virtualLeg(best.a.pts, false, "tractor", "chemin", F.TRANSIT_SPEED, true))
+    end
+    if best.revLen > 0.5 then
+        self:queueLeg(self:virtualLeg(rev, true, "tractor", "recul en Y", F.REVERSE_SPEED, true))
+    end
+    if best.b.len > 0.5 then
+        self:queueLeg(self:virtualLeg(best.b.pts, false, "tractor", "chemin", F.TRANSIT_SPEED, false))
+    end
+    self:queueLeg(self:virtualLeg({ { x = ax, z = az }, { x = pose.tx, z = pose.tz } }, false, "tractor", "approche", F.APPROACH_SPEED, false))
+    self:setState(best.a.len > 0.5 and "chemin" or "approche")
+    return true
+end
+
+-- ------------------------------------------------------------------------------------------------------------
 -- (22/11, 1.2.1.7) Jonction en avant : outil porté, le chemin direct vers la ligne d'approche boucle (machine de biais
 -- près de la ligne) : la ligne est rejointe plus loin, en avançant, au rayon de braquage, sans demi-tour, même si un
 -- bout de la ligne reste non travaillé (22/11).

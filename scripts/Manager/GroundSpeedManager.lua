@@ -258,6 +258,24 @@ function ADGroundSpeeds.kindAt(x, z)
     return g ~= nil and g.kind or "hard"
 end
 
+-- (02/12, Le Mechet : route goudronnée lue « gravelPebblesMossPatchyRoad », 18 km/h) : le goudron est un objet
+-- posé sur le terrain, la couche dessous est une couche « …Road… » (sous-couche de route, jamais vue sur les
+-- chemins dans les traces). Dur seulement si le point du réseau est une route (principale ou secondaire, ni
+-- tertiaire ni accès) ET que la couche lue dessous est une couche de route ; sinon la texture décide comme avant
+-- (réseau sans drapeaux : chemins, cours et champs gardent leur sol)
+function ADGroundSpeeds.isMainRoadPoint(p)
+    if p == nil or p.id == nil or p.x == nil then return false end
+    if ADAccessRoads ~= nil and ADAccessRoads.isAccess ~= nil and ADAccessRoads.isAccess(p) then return false end
+    if ADDirtRoads ~= nil and ADDirtRoads.isDirt(p) then return false end
+    local g = ADGroundSpeeds.groundAt(p.x, p.z)
+    return g ~= nil and g.layer ~= nil and string.find(string.upper(g.layer), "ROAD", 1, true) ~= nil
+end
+
+function ADGroundSpeeds.kindAtPoint(p)
+    if ADGroundSpeeds.isMainRoadPoint(p) then return "hard" end
+    return ADGroundSpeeds.kindAt(p.x, p.z)
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Roues
 -- ------------------------------------------------------------------------------------------------------------
@@ -365,9 +383,9 @@ function ADGroundSpeeds.typeSpeedFunc(vehicle, routeSpeed)
         gravel = ADGroundSpeeds.speedOnGround("gravel", routeSpeed, factor),
         soft = ADGroundSpeeds.speedOnGround("soft", routeSpeed, factor)
     }
-    local kindAt = ADGroundSpeeds.kindAt
+    local kindAtPoint = ADGroundSpeeds.kindAtPoint
     return function(a, b)
-        return math.min(speeds[kindAt(a.x, a.z)], speeds[kindAt(b.x, b.z)])
+        return math.min(speeds[kindAtPoint(a)], speeds[kindAtPoint(b)])
     end
 end
 
@@ -408,8 +426,12 @@ function ADGroundSpeeds.getSpeedLimit(drivePathModule, x, y, z)
     local factor = ADGroundSpeeds.wheelFactor(info ~= nil and info.diameter or nil)
 
     -- sol sous le véhicule, puis devant
-    local limit = ADGroundSpeeds.speedOnGround(here.kind, base, factor)
     local index = drivePathModule:getCurrentWayPointIndex()
+    local hereKind = here.kind
+    if ADGroundSpeeds.isMainRoadPoint(wayPoints[index - 1]) and ADGroundSpeeds.isMainRoadPoint(wayPoints[index]) then
+        hereKind = "hard"
+    end
+    local limit = ADGroundSpeeds.speedOnGround(hereKind, base, factor)
     local last = { x = x, z = z }
     local distance = 0
     local k = index
@@ -418,7 +440,7 @@ function ADGroundSpeeds.getSpeedLimit(drivePathModule, x, y, z)
         if wp.x ~= nil then
             distance = distance + MathUtil.vector2Length(wp.x - last.x, wp.z - last.z)
             if distance <= ADGroundSpeeds.LOOK_AHEAD then
-                limit = math.min(limit, ADGroundSpeeds.speedOnGround(ADGroundSpeeds.kindAt(wp.x, wp.z), base, factor))
+                limit = math.min(limit, ADGroundSpeeds.speedOnGround(ADGroundSpeeds.kindAtPoint(wp), base, factor))
             end
             last = wp
         end
@@ -435,7 +457,7 @@ function ADGroundSpeeds.getSpeedLimit(drivePathModule, x, y, z)
             if ADRoadSpeeds ~= nil then roadLimit = math.min(roadLimit, ADRoadSpeeds.getSpeedLimit(drivePathModule, true)) end
             if ADDirtRoads ~= nil then roadLimit = math.min(roadLimit, ADDirtRoads.getSpeedLimit(drivePathModule, true)) end
             ADGroundSpeeds.trace("[FP-Sol] %s (%.0f %.0f) | sol %s, couche « %s » %.2f | route %s | roue mini %s | facteur %.2f | mode %s | base %.0f, limite sol %.0f, limite routes %s | roule %.0f km/h | attelage : %s",
-                vehicleName(vehicle), x, z, KIND_TEXT[here.kind], here.layer, here.weight or 0, road,
+                vehicleName(vehicle), x, z, KIND_TEXT[hereKind] .. (hereKind ~= here.kind and " (couche de route sous le goudron)" or ""), here.layer, here.weight or 0, road,
                 info ~= nil and info.diameter ~= nil and string.format("%.2f m (%s, %s)", info.diameter, info.name, info.crawler and "chenilles" or "roue") or "inconnue",
                 factor, MODE_TEXT[mode] or "?", base, limit, roadLimit == math.huge and "aucune" or string.format("%.0f", roadLimit),
                 speed, info ~= nil and table.concat(info.detail, " ; ") or "?")

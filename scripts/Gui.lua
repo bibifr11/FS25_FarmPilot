@@ -84,6 +84,7 @@ function AutoDrive:loadGUI()
 	if ADDeliverTaskGui ~= nil then ADDeliverTaskGui.load() end -- fenêtre d'une tâche « Charger et livrer », voir DeliverTaskGUI.lua
 	if ADDeliverLevelGui ~= nil then ADDeliverLevelGui.load() end -- fenêtre « Niveau souhaité » d'une tâche, voir DeliverLevelGUI.lua
 	if ADHeaderTractorGui ~= nil then ADHeaderTractorGui.load() end -- fenêtre « Transport de la barre », voir HeaderTractorGUI.lua
+	if ADUnloaderPickGui ~= nil then ADUnloaderPickGui.load() end -- (02/12) fenêtre « Bennes de la machine », voir UnloaderPickGUI.lua
 	if ADSiloCompactGui ~= nil then ADSiloCompactGui.load() end -- (16/11) fenêtre « Tassage du silo », voir SiloCompactGUI.lua
 	if ADRoadTypesGui ~= nil then ADRoadTypesGui.load() end -- fenêtre « types de véhicules » des routes, voir RoadTypesGUI.lua
 	if ADFieldPlanGui ~= nil then ADFieldPlanGui.load() end -- (17/11) fenêtre « Plan du champ » (roue dentée du mode Autonome), voir FieldPlanGUI.lua

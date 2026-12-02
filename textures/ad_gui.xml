@@ -64,6 +64,8 @@
         <slice id="input_silomode_16" uvs="1452px 1188px 128px 128px"/>
         <slice id="input_silomode_17" uvs="1584px 1188px 128px 128px"/>
         <slice id="input_silomode_18" uvs="1716px 1188px 128px 128px"/>
+        <slice id="input_silomode_19" uvs="1848px 1188px 128px 128px"/>
+        <slice id="input_silomode_20" uvs="264px 1320px 128px 128px"/>
         <slice id="input_fpSeederSettings_1" uvs="396px 1188px 128px 128px"/>
         <slice id="input_fpSeederSettings_2" uvs="1848px 396px 128px 128px"/>
         <slice id="input_fpPlanSettings_1" uvs="1848px 396px 128px 128px"/>
@@ -107,8 +109,8 @@
         <slice id="speedmeter_field" uvs="924px 924px 128px 128px"/>
         <slice id="tipper_load" uvs="1056px 924px 128px 128px"/>
         <slice id="tipper_overlay" uvs="1188px 924px 128px 128px"/>
-        <slice id="autoCallUnloaders_1" uvs="1056px 924px 128px 128px"/>
-        <slice id="autoCallUnloaders_2" uvs="1056px 924px 128px 128px"/>
+        <slice id="autoCallUnloaders_1" uvs="396px 1320px 128px 128px"/>
+        <slice id="autoCallUnloaders_2" uvs="528px 1320px 128px 128px"/>
         <slice id="zoom" uvs="1320px 924px 128px 128px"/>
         <slice id="arrowDown" uvs="1930px 0px 64px 64px"/>
         <slice id="arrowRight" uvs="1944px 68px 64px 64px"/>

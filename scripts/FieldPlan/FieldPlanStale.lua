@@ -342,6 +342,12 @@ function FPPlanStale.sameInput(key, plan, settings, input)
         trace("plan en mémoire « %s » jeté : vigne dans le champ et plan rangé avec fourrières, refait en plan de vigne", tostring(key))
         return false
     end
+    -- (02/12) vigne : plan rangé pour l'autre sorte de machine (vendangeuse sur les rangs / outil entre les rangs) : refait
+    if input ~= nil and input.vine ~= nil and plan ~= nil and plan.vine == true and (plan.vineStraddle == true) ~= (input.vine.straddle == true) then
+        trace("plan en mémoire « %s » jeté : plan de vigne fait pour %s, refait", tostring(key),
+            plan.vineStraddle == true and "la vendangeuse" or "un outil entre les rangs")
+        return false
+    end
     -- (01/12) plan de vigne rangé d'une version des plans de vigne plus ancienne (bouts de rangs longs) : refait
     if plan ~= nil and plan.vine == true and FPPlanVines ~= nil and FPPlanVines.PLAN_VERSION ~= nil
         and (tonumber(plan.vineGen) or 1) < FPPlanVines.PLAN_VERSION then

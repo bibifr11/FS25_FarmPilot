@@ -454,6 +454,22 @@ function ADFieldBusyTask:getI18nInfo()
     return "$l10n_AD_task_fpField_busyWait;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
 end
 
+-- (01/12) texte du HUD pendant le calcul du plan : avancement en % (job.progress, 0 à 1, donné par le calcul ;
+-- jamais 100 % avant la fin) ; calcul qui ne le donne pas : secondes écoulées, comme avant
+function ADFieldWorkMode.planInfo(job, timer, task)
+    local p = job ~= nil and tonumber(job.progress) or nil
+    if p == nil then
+        return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d s)", math.floor((timer or 0) / 1000))
+    end
+    p = math.max(0, math.min(99, math.floor(p * 100)))
+    if task ~= nil then
+        -- un autre essai du plan repart du début : le % affiché ne recule pas
+        p = math.max(p, task.fpPct or 0)
+        task.fpPct = p
+    end
+    return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d %%)", p)
+end
+
 ADFieldContourTask = ADInheritsFrom(AbstractTask)
 
 function ADFieldContourTask:new(vehicle, field)
@@ -487,7 +503,7 @@ function ADFieldContourTask:update(dt)
 end
 
 function ADFieldContourTask:getI18nInfo()
-    return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
+    return "$l10n_AD_task_fpField_plan;" .. " (0 %)" -- (01/12) contour pas encore prêt : calcul pas commencé
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -587,7 +603,8 @@ function ADFieldPlanTask:update(dt)
 end
 
 function ADFieldPlanTask:getI18nInfo()
-    return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
+    local entry = ADFieldWorkMode.jobs[self.key]
+    return ADFieldWorkMode.planInfo(entry ~= nil and entry.job or nil, self.timer, self)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -669,6 +686,8 @@ function ADFieldWorkMode.startWork(mode)
         onFuelLow = function(v) ADFieldWorkMode.onFuelLow(mode, ctx) end,
         onEmpty = function(v) ADFieldWorkMode.onEmpty(mode, ctx) end, -- cuve vide (demandé à la tâche ; sinon surveillé ici)
         onShiftSkip = function(v, a, b) if ADFieldWorkMode.noteShiftSkip ~= nil then ADFieldWorkMode.noteShiftSkip(ctx, a, b) end end, -- (24/11) début de ligne décalé : bout fait à la fin, voir AutonomousFieldWorkHeadFirst.lua
+        onVineLeft = function(v, a, b) if ADFieldWorkMode.noteVineLeft ~= nil then ADFieldWorkMode.noteVineLeft(ctx, a, b) end end, -- (02/12) vendangeuse : reste d'un rang fait à la fin, voir AutonomousFieldWorkHarvest.lua
+        vineStraddle = plan.vineStraddle == true or nil, -- (02/12) vendangeuse : lignes sur les rangs (FieldPlanVines.straddle)
         -- facultatifs de la tâche : profil de l'outil, îlots du plan, bordure praticable Strict (comme l'entrée du plan)
         profile = ctx.profile,
         -- (21/11) premier départ de la part (aucune progression notée) : nettoyage de la zone de départ avant les

@@ -28,7 +28,8 @@ ADAutonomousManager.WORK_SPECS = {
     "spec_plow", "spec_plowPacker", "spec_cultivator", "spec_roller", "spec_weeder", "spec_mulcher", "spec_stonePicker", "spec_ridgeFormer",
     "spec_sowingMachine", "spec_treePlanter", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower", "spec_baler",
     "spec_baleLoader", -- remorque à balles (09/11), voir BaleLoaderManager.lua
-    "spec_baleWrapper" -- enrubanneuse (15/11), voir BaleWrapperManager.lua
+    "spec_baleWrapper", -- enrubanneuse (15/11), voir BaleWrapperManager.lua
+    "spec_vinePrepruner" -- (02/12) prétailleuse de vigne
 }
 
 -- (07/11) la fonction de l'outil à la place de son nom, plus courte :

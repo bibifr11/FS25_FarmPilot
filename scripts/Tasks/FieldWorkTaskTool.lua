@@ -35,7 +35,8 @@ local TT = FieldWorkTaskTool
 -- ------------------------------------------------------------------------------------------------------------
 TT.EMPTY_SHARE = 0.002 -- part de la cuve : en dessous, vide
 TT.WORK_SPECS = { "spec_plow", "spec_plowPacker", "spec_cultivator", "spec_roller", "spec_weeder", "spec_mulcher", "spec_stonePicker",
-    "spec_ridgeFormer", "spec_sowingMachine", "spec_treePlanter", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower" }
+    "spec_ridgeFormer", "spec_sowingMachine", "spec_treePlanter", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower",
+    "spec_vinePrepruner" } -- (02/12) prétailleuse de vigne
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Outils
@@ -109,6 +110,13 @@ local function ploughTurning(o)
     return safe(o.getIsAnimationPlaying, o, p.rotationPart.turnAnimation) == true
 end
 
+-- outil qui travaille relevé (attelage needsLowering="false", ex. prétailleuse) : jamais baissé, seulement mis en route
+local function noLowering(o)
+    local j = o.getActiveInputAttacherJoint ~= nil and safe(o.getActiveInputAttacherJoint, o) or nil
+    return type(j) == "table" and j.needsLowering == false
+end
+TT.noLowering = noLowering
+
 local function needsTurnOn(o)
     return o.getIsTurnedOn ~= nil and o.setIsTurnedOn ~= nil and o.getCanBeTurnedOn ~= nil and o.spec_turnOnVehicle ~= nil
 end
@@ -145,13 +153,14 @@ function TT.lower(tools)
             safe(o.setFoldMiddleState, o, true)
         end
         local attacher, index = jointOf(o)
-        if attacher ~= nil and index ~= nil and attacher.setJointMoveDown ~= nil then
+        if attacher ~= nil and index ~= nil and attacher.setJointMoveDown ~= nil and not noLowering(o) then
             safe(attacher.setJointMoveDown, attacher, index, true)
         end
     end
 end
 
-TT.STOP_WITH_RAISE = { "spec_sowingMachine", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower", "spec_mulcher" }
+TT.STOP_WITH_RAISE = { "spec_sowingMachine", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower", "spec_mulcher",
+    "spec_vinePrepruner" }
 
 local function stopsWithRaise(o)
     for _, name in ipairs(TT.STOP_WITH_RAISE) do
@@ -194,7 +203,7 @@ function TT.isLowered(tools)
         return true
     end
     for _, o in ipairs(tools) do
-        if o.getIsLowered ~= nil and safe(o.getIsLowered, o, true) ~= true then
+        if o.getIsLowered ~= nil and not noLowering(o) and safe(o.getIsLowered, o, true) ~= true then
             return false
         end
         local _, _, desc = jointOf(o)

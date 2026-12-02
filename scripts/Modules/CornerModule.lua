@@ -214,7 +214,7 @@ function ADCornerModule:readTrain()
     self.trailerLength = trailerLength
     -- turning radius: the vehicle file value (AutoDrive.getDriverRadius) is sometimes far too small
     -- (Patriot 4450: 3.9 m). The steering geometry of the wheels gives a second estimate: the larger one wins.
-    self.fileRadius = AutoDrive.getDriverRadius(self.vehicle)
+    self.fileRadius = ADCornerModule.getFileRadius(self.vehicle)
     self.wheelRadius = ADCornerModule.getWheelRadius(self.vehicle)
     self.radius = math.max(self.fileRadius or 0, self.wheelRadius or 0)
     if self.radius < 3 then
@@ -292,6 +292,26 @@ end
 
 -- turning radius from the wheels: wheelbase / tan(max steering angle) + half track (bicycle model),
 -- nil when the wheel data is not available. All wheels steered (4WS): half the wheelbase counts.
+-- (02/12, REX 4-070 + broyeur porté, sortie du magasin : virage redessiné à 10,3 m pour un tracteur qui tourne à
+-- 4,3 m) : AutoDrive.getDriverRadius met 9 m (PathFinderModule.PP_CELL_X) dès qu'un outil est attelé et que rien ne
+-- donne plus de 5 m ; ce n'est pas un rayon du véhicule. Ici : rayon des outils et du véhicule déclarés, sans ce
+-- remplissage ; sans aucune valeur, 0 : le rayon des roues décide (jamais un rayon fixe de 9 m)
+function ADCornerModule.getFileRadius(vehicle)
+    local radius = 0
+    if AIVehicleUtil ~= nil and AIVehicleUtil.getAttachedImplementsMaxTurnRadius ~= nil then
+        radius = math.max(radius, AIVehicleUtil.getAttachedImplementsMaxTurnRadius(vehicle) or 0)
+    end
+    if vehicle.getAttachedImplements ~= nil and AIVehicleUtil ~= nil and AIVehicleUtil.getMaxToolRadius ~= nil then
+        for _, implement in pairs(vehicle:getAttachedImplements()) do
+            radius = math.max(radius, AIVehicleUtil.getMaxToolRadius(implement) or 0)
+        end
+    end
+    if vehicle.maxTurningRadius ~= nil then
+        radius = math.max(radius, vehicle.maxTurningRadius)
+    end
+    return radius
+end
+
 function ADCornerModule.getWheelRadius(vehicle)
     local spec = vehicle.spec_wheels
     if spec == nil or spec.wheels == nil or vehicle.components == nil or vehicle.components[1] == nil then

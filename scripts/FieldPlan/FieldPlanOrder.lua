@@ -331,6 +331,14 @@ function O.region(bld, sig, fn, a, b, c, container)
     if rp.lastHit and snap then
         bld.pendingSnap = snap
     end
+    -- (01/12) avancement du calcul (HUD « Calcul du plan… x % ») : un morceau de plus fait pour de vrai
+    if not rp.lastHit and not container and rp.job ~= nil and rp.job.progressUnits ~= nil then
+        rp.regionsDone = (rp.regionsDone or 0) + 1
+        local p = 0.08 + 0.89 * math.min(1, rp.regionsDone / rp.job.progressUnits)
+        if p > (rp.job.progress or 0) then
+            rp.job.progress = p
+        end
+    end
     return r1, r2, r3, r4
 end
 
@@ -1494,6 +1502,21 @@ function O.traverse(frame, block, entry)
         end
         local ax, az = R.toXZ(frame, ua, r.v)
         local bx, bz = R.toXZ(frame, ub, r.v)
+        -- (02/12) vigne, prétailleuse (FieldPlanVines : r.row, r.side, r.alt) : le couloir de l'autre côté du rang si,
+        -- dans ce sens, le rang n'est pas du côté de l'outil (droite du véhicule = (-dz, dx) dans le repère x, z du jeu)
+        if r.alt ~= nil and r.row ~= nil and r.side ~= nil then
+            local px, pz = R.toXZ(frame, ua, r.row)
+            local s = -(px - ax) * (bz - az) + (pz - az) * (bx - ax)
+            if (s > 0) ~= (r.side == "right") then
+                local o = r.alt
+                ua, ub = o.u1, o.u2
+                if not low then
+                    ua, ub = o.u2, o.u1
+                end
+                ax, az = R.toXZ(frame, ua, o.v)
+                bx, bz = R.toXZ(frame, ub, o.v)
+            end
+        end
         list[i] = { a = { x = ax, z = az }, b = { x = bx, z = bz } }
     end
     return list

@@ -145,6 +145,9 @@ function ADAutonomousManager.markerField(vehicle, x, z)
     return nil
 end
 
+ADAutonomousManager.noFieldSeen = {}
+ADAutonomousManager.NO_NUMBER_RANGE = 15 -- (02/12) m : marqueur sans numéro de champ, champ cherché jusque-là seulement
+
 -- champ du marqueur de destination (« Champ 56 »), sinon champ sous le véhicule, sinon le plus proche
 -- (anneaux de 15 m jusqu'à 150 m) ; renvoie aussi un point du champ
 function ADAutonomousManager.nearField(vehicle)
@@ -157,7 +160,17 @@ function ADAutonomousManager.nearField(vehicle)
     if f ~= nil then
         return f, x, z
     end
-    for r = 15, 150, 15 do
+    -- (02/12, REX envoyé au « Magasin » en mode Autonome : plan fait sur le champ 16 voisin, à une quarantaine de mètres)
+    -- marqueur de destination sans numéro de champ : seulement un champ tout près (entrée juste hors du contour, 1er
+    -- anneau de 15 m), jamais un champ plus loin
+    local sm = vehicle.ad ~= nil and vehicle.ad.stateModule or nil
+    local marker = sm ~= nil and sm.getFirstMarker ~= nil and sm:getFirstMarker() or nil
+    local mname = marker ~= nil and marker.name or nil
+    local maxR = 150
+    if type(mname) == "string" and mname:find("%d") == nil then
+        maxR = ADAutonomousManager.NO_NUMBER_RANGE
+    end
+    for r = 15, maxR, 15 do
         for k = 0, 15 do
             local a = k / 16 * 2 * math.pi
             local px, pz = x + math.cos(a) * r, z + math.sin(a) * r
@@ -166,6 +179,10 @@ function ADAutonomousManager.nearField(vehicle)
                 return f, px, pz
             end
         end
+    end
+    if maxR < 150 and ADAutonomousManager.noFieldSeen[mname] == nil then
+        ADAutonomousManager.noFieldSeen[mname] = true
+        log("marqueur « %s » sans numéro de champ : aucun champ à %d m, pas de travail de champ", mname, maxR)
     end
     return nil
 end

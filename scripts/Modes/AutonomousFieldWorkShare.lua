@@ -534,7 +534,7 @@ function ADFieldRestTask:update(dt)
 end
 
 function ADFieldRestTask:getI18nInfo()
-    return "$l10n_AD_task_fpField_plan;" .. string.format(" (%d s)", math.floor((self.timer or 0) / 1000))
+    return ADFieldWorkMode.planInfo(self.job, self.timer, self) -- (01/12) avancement en %
 end
 
 -- lance le calcul : kind « rows » (lignes du reste du morceau sid) ou « rings » (fourrières sid à sa largeur)

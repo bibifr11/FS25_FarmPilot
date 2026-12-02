@@ -61,9 +61,10 @@ end
 -- (19/11) Bouton « Appel auto des bennes » (Oui/Non) à gauche de la ligne « Barre suivante »
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglage de la machine autoCallUnloaders (Settings.lua), le même que dans les paramètres « Décharger moissonneuse ».
--- Clic : Oui <-> Non (ADHudSettingsButton, événement réseau des réglages). Icône de la benne (tipper_load, slices
--- autoCallUnloaders_1/2 de textures/ad_gui.xml) : blanche sur Oui, grisée sur Non ; l'info-bulle donne la valeur.
-ADHarvesterHud.OFF_COLOR = {0.35, 0.35, 0.35, 0.9}
+-- Clic : Oui <-> Non (ADHudSettingsButton, événement réseau des réglages). Icône de la benne (slices
+-- autoCallUnloaders_1/2 de textures/ad_gui.xml) : (02/12) blanche avec la roue dentée sur Oui, rouge sur Non ;
+-- l'info-bulle donne la valeur. Clic droit : fenêtre « Bennes de la machine » (Gui/UnloaderPickGUI.lua).
+ADHarvesterHud.OFF_COLOR = {1, 1, 1, 1} -- (02/12) l'image rouge porte déjà la couleur
 ADHarvesterHud.ON_COLOR = {1, 1, 1, 1}
 function ADHarvesterHud.addAutoCallButton(hud, row)
     if ADHudSettingsButton == nil or AutoDrive.settings.autoCallUnloaders == nil then
@@ -77,6 +78,15 @@ function ADHarvesterHud.addAutoCallButton(hud, row)
         if self.ov ~= nil and self.ov.setColor ~= nil then
             self.ov:setColor(c[1], c[2], c[3], c[4])
         end
+    end
+    -- (02/12) clic droit : fenêtre « Bennes de la machine » (tracteurs et remorques choisis), voir UnloaderPickGUI.lua
+    local baseAct = button.act
+    button.act = function(self, vehicle, posX, posY, isDown, isUp, mouseButton)
+        if self.isVisible and (mouseButton == 3 or mouseButton == 2) and isUp and ADUnloaderPickGui ~= nil then
+            ADUnloaderPickGui.open(vehicle)
+            return false
+        end
+        return baseAct(self, vehicle, posX, posY, isDown, isUp, mouseButton)
     end
     table.insert(hud.hudElements, button)
 end

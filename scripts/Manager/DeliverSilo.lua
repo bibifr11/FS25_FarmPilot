@@ -10,6 +10,9 @@
 -- - Pleine : elle livre (Livrer à, comme les autres tâches), puis revient tant que le silo n'est pas vide.
 -- - Plusieurs bennes : une seule au point ; les autres s'arrêtent à QUEUE_DIST m du point et attendent qu'il se
 --   libère (le chargeur ne les prend pas : fpSiloQueued, LoaderTask.lua).
+-- - (02/12) « Attente si occupé » de la tâche (t.queue, un marqueur) : point occupé, la benne va à ce marqueur au lieu
+--   de s'arrêter à QUEUE_DIST m (route, sortie du véhicule qui charge), y attend que le point soit libre, puis y va.
+--   Étapes dans vehicle.ad.fpSiloStep : « toQueue » (route vers le marqueur), « atQueue » (attente).
 -- - Silo vide (ou fermé) : plus de besoin, la tâche est finie ; une benne au point part avec ce qu'elle a (plus
 --   rien depuis EMPTY_WAIT ms), ou va attendre si elle est presque vide.
 -- - Benne arrivée au point : le chargeur réglé sur ce silo (Vider = Benne) qui est arrêté démarre tout seul.
@@ -174,6 +177,13 @@ if DriveToDestinationTask ~= nil and DriveToDestinationTask.update ~= nil then
             local v = self.vehicle
             local wp = ADGraphManager:getWayPointById(pid)
             local other = ADDeliverSilo.occupiedBy(pid, v)
+            -- (02/12) point occupé et marqueur d'attente choisi : la benne va l'y attendre (ADDeliverSilo.arrived)
+            if other ~= nil and v.ad.fpSiloQueueId ~= nil and v.ad.fpSiloQueueId ~= pid and v.ad.fpSiloStep == nil then
+                log("%s : %s est au point de chargement, va attendre à « %s »", nameOf(v), nameOf(other), tostring(v.ad.fpSiloQueueName))
+                v.ad.fpSiloGoQueue = true
+                self.fpSiloPoint = nil
+                return self:finished()
+            end
             if wp ~= nil and other ~= nil then
                 local x, z = posOf(v)
                 if dist(x, z, wp.x, wp.z) < ADDeliverSilo.QUEUE_DIST then
@@ -235,13 +245,54 @@ function ADDeliverSilo.startJob(mode, job)
     mode.fpPhase = "siloDrive"
     vehicle.ad.fpSiloPoint = job.loadId
     log("%s : silo : va au point de chargement %s", nameOf(vehicle), tostring(job.loadName))
+    -- (02/12) attente si occupé : marqueur de la tâche
+    vehicle.ad.fpSiloStep, vehicle.ad.fpSiloGoQueue = nil, nil
+    vehicle.ad.fpSiloQueueId, vehicle.ad.fpSiloQueueName = ADDeliverSilo.queueId(job.task)
     local task = DriveToDestinationTask:new(vehicle, job.loadId)
     task.fpSiloPoint = job.loadId
     return task
 end
 
--- nextTask, phase « siloDrive » : arrivé au point, attend d'être remplie
+-- (02/12) marqueur « Attente si occupé » de la tâche : id du point du réseau, nom ; nil (Auto : QUEUE_DIST m avant)
+function ADDeliverSilo.queueId(t)
+    if t == nil or t.queue == nil or t.queue == "" then
+        return nil
+    end
+    local m = ADGraphManager:getMapMarkerByName(t.queue)
+    if m == nil then
+        log("marqueur d'attente « %s » introuvable : attente à %d m du point", tostring(t.queue), ADDeliverSilo.QUEUE_DIST)
+        return nil
+    end
+    return m.id, t.queue
+end
+
+-- nextTask, phase « siloDrive » : arrivé au point, attend d'être remplie ; (02/12) ou étape de l'attente si occupé
 function ADDeliverSilo.arrived(mode)
+    local v = mode.vehicle
+    local job = mode.fpJob
+    if job == nil then
+        v.ad.fpSiloStep, v.ad.fpSiloGoQueue, v.ad.fpSiloQueued = nil, nil, nil -- plus de tâche (DeliverJobs.nextTask ne vient pas ici sans)
+        return nil
+    end
+    if v.ad.fpSiloGoQueue and v.ad.fpSiloQueueId ~= nil then
+        v.ad.fpSiloGoQueue = nil
+        v.ad.fpSiloStep = "toQueue"
+        v.ad.fpSiloQueued = true -- le chargeur ne la prend pas
+        return DriveToDestinationTask:new(v, v.ad.fpSiloQueueId)
+    end
+    if v.ad.fpSiloStep == "toQueue" then
+        v.ad.fpSiloStep = "atQueue"
+        log("%s : attend à « %s » que le point de chargement se libère", nameOf(v), tostring(v.ad.fpSiloQueueName))
+        return DeliverSiloQueueTask:new(v, job.loadId)
+    end
+    if v.ad.fpSiloStep == "atQueue" then
+        v.ad.fpSiloStep = nil
+        v.ad.fpSiloQueued = nil
+        log("%s : point de chargement libre, y va", nameOf(v))
+        local task = DriveToDestinationTask:new(v, job.loadId)
+        task.fpSiloPoint = job.loadId
+        return task
+    end
     mode.fpPhase = "siloFill"
     return DeliverSiloFillTask:new(mode.vehicle, mode.fpJob)
 end
@@ -266,7 +317,42 @@ function ADDeliverSilo.onStop(vehicle)
         vehicle.ad.fpSiloAtPoint = nil
         vehicle.ad.fpSiloQueued = nil
         vehicle.ad.fpLoaderEnd = nil
+        vehicle.ad.fpSiloStep, vehicle.ad.fpSiloGoQueue, vehicle.ad.fpSiloQueueId, vehicle.ad.fpSiloQueueName = nil, nil, nil, nil
     end
+end
+
+-- (02/12) attente au marqueur « Attente si occupé » : arrêtée jusqu'à ce que le point de chargement soit libre
+DeliverSiloQueueTask = ADInheritsFrom(AbstractTask)
+
+function DeliverSiloQueueTask:new(vehicle, pointId)
+    local o = DeliverSiloQueueTask:create()
+    o.vehicle = vehicle
+    o.pointId = pointId
+    return o
+end
+
+function DeliverSiloQueueTask:setUp()
+    self.vehicle.ad.specialDrivingModule:stopVehicle()
+end
+
+function DeliverSiloQueueTask:update(dt)
+    local v = self.vehicle
+    v.ad.specialDrivingModule:stopVehicle()
+    v.ad.specialDrivingModule:update(dt)
+    if self.pointId == nil or ADDeliverSilo.occupiedBy(self.pointId, v) == nil then
+        return self:finished()
+    end
+end
+
+function DeliverSiloQueueTask:abort()
+end
+
+function DeliverSiloQueueTask:finished()
+    self.vehicle.ad.taskModule:setCurrentTaskFinished()
+end
+
+function DeliverSiloQueueTask:getI18nInfo()
+    return "$l10n_fp_deliver_queueWait;"
 end
 
 DeliverSiloFillTask = ADInheritsFrom(AbstractTask)

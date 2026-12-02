@@ -164,6 +164,7 @@ function FieldWorkTask:setUp()
         self.io.boundary = self.plan.boundary
     end
     self.geo = self.io:geometry(self.opts.profile)
+    self:vineCenterTractor("départ")
     self.timer = 0
     self.stats.startTime = self.io:now()
     local g = self.geo
@@ -480,6 +481,7 @@ function FieldWorkTask:startJoin(j, zones, why, back)
     -- outil porté, chemin direct qui boucle : la ligne est rejointe plus loin en avançant, voir FieldWorkTaskApproach.lua
     if self:forwardJoin(j, ax, az, pose, zones, why, back) then return end
     if self:directJoin(ax, az, pose, zones, why, back) then return end -- (17/11) courbe directe dans le champ + bordure, voir FieldWorkTaskApproach.lua
+    if self:vineYJoin(ax, az, pose, zones, why, back) then return end -- (01/12) vigne : avance dans l'herbe, recul en biais, entrée dans l'axe, voir FieldWorkTaskApproach.lua
     log("%s : %s : chemin vers le point %d (%.0f, %.0f), ligne d'approche de %.0f m, à %.0f m d'ici", self:name(), tostring(why), j - 1,
         pose.qx, pose.qz, back, sqrt((ax - x) ^ 2 + (az - z) ^ 2))
     self.planning = { handle = self.io:planPath(ax, az, pose.dx, pose.dz, zones, self:joinMayCrossCrop()), start = self.io:now(), ax = ax, az = az, why = why, zones = zones,
@@ -878,10 +880,11 @@ function FieldWorkTask:handleLower(kmh)
     local side = abs((ox - w.x) * lx + (oz - w.z) * lz)
     local lead = max(FieldWorkTask.LOWER_MIN, (self.geo.lowerTime or 1) * abs(kmh) / 3.6 + FieldWorkTask.LOWER_EXTRA)
         + (self.geo.profile ~= nil and tonumber(self.geo.profile.lowerAhead) or 0) -- (17/11) faucheuse avant + arrière : l'avant baisse au début de la ligne
-    -- (01/12, vigne 249 : « baisse trop tôt ») vigne : point de baisse déjà placé 1 m avant le premier piquet
-    -- (FPPlanVines.lateLower), baisse commandée en y arrivant, sans avance
+    -- vigne : point de baisse déjà placé 1 m avant le premier piquet (FPPlanVines.lateLower), aucune marge en plus ;
+    -- baisse commandée au point = outil au sol plusieurs mètres plus loin (2,5 s à 7,5 km/h = 5 m) : avance = temps
+    -- de baisse seul, pour que l'outil touche le sol au point de baisse
     if self.opts ~= nil and self.opts.vineRows ~= nil then
-        lead = 0
+        lead = (self.geo.lowerTime or 1) * abs(kmh) / 3.6
     end
     -- outil dans l'axe du rang (pas au passage d'une boucle ou d'une fourrière voisine)
     local sideMax = max(3, (self.geo.width or 0) * 0.75)
@@ -1447,7 +1450,7 @@ FieldWorkTask.REVERSE_ON_AXLE = true -- (28/11) recul d'un outil traîné pilot�
 -- [FP-DEBUT Recul-articule2 1.4.3.2]
 FieldWorkTask.RECUL_ARTIC_LOOK = 1.5 -- empattements : visée mini en recul d'une machine articulée
 -- [FP-DEBUT Recul-articule3 1.4.3.3]
-FieldWorkTask.RECUL_ARTIC_LOOK = 2.0 -- (Fabien 14h06 « ça casse moins mais ça casse encore ») visée plus loin
+FieldWorkTask.RECUL_ARTIC_LOOK = 2.0 -- (14h06 « ça casse moins mais ça casse encore ») visée plus loin
 FieldWorkTask.RECUL_ARTIC_STEER = 0.6 -- part du braquage maxi au plus, recul articulé
 FieldWorkTask.RECUL_ARTIC_KMH = 3 -- km/h au plus, recul articulé
 -- [FP-FIN Recul-articule3 1.4.3.3]
@@ -2072,14 +2075,31 @@ end
 -- sur l'axe jusqu'à la porte, autant de fois qu'il faut (au plus VINE_ALIGN_MAX). Banc tvalign.lua : muret à 8 m du
 -- dernier piquet, arrivée 30° et 0,8 m de côté : aligné en 5 redressements.
 -- ------------------------------------------------------------------------------------------------------------
+-- (02/12) prétailleuse : le plan met le tracteur au milieu du couloir et le bras d'un côté atteint le rang ;
+-- le décalage de l'outil (bras déplié à 0,9 m) ne doit pas déplacer le tracteur, sinon l'outil suit la ligne et
+-- le bras n'atteint plus le rang
+function FieldWorkTask:vineCenterTractor(when)
+    local g = self.geo
+    local p = self.opts ~= nil and self.opts.profile or nil
+    if g == nil or self.opts.vineRows == nil or (p == nil or p.kind ~= "taille") and (g.profile == nil or g.profile.kind ~= "taille") then
+        return
+    end
+    if (g.gx or 0) ~= 0 then
+        log("%s : vigne : prétailleuse (%s) : tracteur au milieu du couloir, décalage de l'outil %.1f m ignoré", self:name(), when, g.gx)
+        g.gx = 0
+    end
+end
+
 FieldWorkTask.VINE_GATE = 1.0          -- m : avant du tracteur à cette distance du premier piquet : contrôle
-FieldWorkTask.VINE_LAT_OK = 0.10       -- m : écart du tracteur à l'axe du couloir accepté
-FieldWorkTask.VINE_ANG_OK = math.rad(2) -- cap accepté
+FieldWorkTask.VINE_LAT_OK = 0.25       -- m : écart du tracteur à l'axe du couloir accepté (0,10 refusait des entrées qui passaient)
+FieldWorkTask.VINE_ANG_OK = math.rad(4) -- cap accepté (02/12 : 2° avant)
 FieldWorkTask.VINE_LOOK_FWD = 1.5      -- m : point visé sur l'axe en avançant (redressement)
 FieldWorkTask.VINE_LOOK_REV = 1.0      -- m : point visé sur l'axe en reculant
 FieldWorkTask.VINE_REV_MAX = 6         -- m de recul au plus par redressement
 FieldWorkTask.VINE_REAR_CLEAR = 0.3    -- m : arrière de l'outil jamais plus près d'un obstacle
 FieldWorkTask.VINE_ALIGN_MAX = 8       -- redressements au plus, ensuite arrêt (jamais d'entrée de travers)
+FieldWorkTask.VINE_STALL = 2.5         -- (02/12) s : recul commandé sans bouger (outil contre les pieds de vigne) = recul fini
+FieldWorkTask.VINE_STALL_KMH = 0.3
 FieldWorkTask.VINE_GATE_ANG = math.rad(60) -- au-delà (cap) ou VINE_GATE_LAT m (écart) : encore dans le demi-tour
 FieldWorkTask.VINE_GATE_LAT = 2.0
 FieldWorkTask.VINE_ARM_DIST = 12      -- m : avant du tracteur à moins de ça du premier pied, tourné vers le rang : pieds de vigne laissés à la porte
@@ -2211,6 +2231,7 @@ function FieldWorkTask:vineAlignTick(dt)
             if va.phase == "recul" then
                 va.n = va.n + 1
                 va.rev = 0
+                va.stall = 0
                 va.lastS = s
                 if va.n > FieldWorkTask.VINE_ALIGN_MAX then
                     self:vineReposition(va.i, string.format("pas aligné après %d redressements (écart %.2f m, cap %.1f°)", FieldWorkTask.VINE_ALIGN_MAX, lat, math.deg(ang)))
@@ -2230,12 +2251,43 @@ function FieldWorkTask:vineAlignTick(dt)
         va.rev = va.rev + abs((va.lastS or s) - s)
         va.lastS = s
         local good = abs(lat) <= FieldWorkTask.VINE_LAT_OK / 2 and abs(ang) <= FieldWorkTask.VINE_ANG_OK / 2
-        if good or va.rev >= FieldWorkTask.VINE_REV_MAX or not self:vineRearFree(px, pz, hx, hz) then
-            if va.rev < 0.2 and not good then
+        -- (02/12, Mach 4R + Disc-O-Vigne, vigne 249 : recul commandé 60 s sans bouger, outil contre des pieds de vigne
+        -- que le capteur laisse passer) recul sans mouvement pendant VINE_STALL s : recul fini, comme sans place
+        if abs(kmh) < FieldWorkTask.VINE_STALL_KMH then
+            va.stall = (va.stall or 0) + dt / 1000
+        else
+            va.stall = 0
+        end
+        local stalled = va.stall >= FieldWorkTask.VINE_STALL
+        if stalled then
+            log("%s : vigne : recul bloqué (immobile %.1f s après %.1f m)", self:name(), va.stall, va.rev)
+            if va.rev < 0.2 then
+                -- rien gagné en reculant : redresser ici ne donnera rien, manœuvre recalculée depuis où il est
+                self:vineReposition(va.i, string.format("recul impossible (écart %.2f m, cap %.1f°)", lat, math.deg(ang)))
+                return
+            end
+        end
+        if good or stalled or va.rev >= FieldWorkTask.VINE_REV_MAX or not self:vineRearFree(px, pz, hx, hz) then
+            if va.rev < 0.2 and not good and not stalled then
                 log("%s : vigne : pas de place pour reculer (arrière de l'outil contre un obstacle ou hors du sol permis)", self:name())
             end
             va.phase, va.next = "stop", "avance"
             io:hold(dt)
+            return
+        end
+        -- (02/12, Mach 4R articulé) machine articulée : pilotée depuis sa partie arrière, visée plus loin, braquage borné
+        -- et recul lent (comme le recul des manœuvres, FieldWorkTaskGame : reversePose)
+        local rx, rz, rhx, rhz, rW = nil, nil, nil, nil, nil
+        if io.reversePose ~= nil then
+            rx, rz, rhx, rhz, rW = io:reversePose()
+        end
+        if rx ~= nil then
+            local rs = (rx - va.ax) * va.dx + (rz - va.az) * va.dz
+            local look = math.max(FieldWorkTask.VINE_LOOK_REV, FieldWorkTask.RECUL_ARTIC_LOOK * (rW or W))
+            local tx, tz = va.ax + va.dx * (rs - look), va.az + va.dz * (rs - look)
+            local frac = F.clamp(F.steerReverse(rx, rz, rhx, rhz, tx, tz, rW or W, maxSteer), -FieldWorkTask.RECUL_ARTIC_STEER,
+                FieldWorkTask.RECUL_ARTIC_STEER)
+            io:drive(dt, frac, math.min(FieldWorkTask.VINE_REV_KMH, FieldWorkTask.RECUL_ARTIC_KMH), false)
             return
         end
         local tx, tz = va.ax + va.dx * (s - FieldWorkTask.VINE_LOOK_REV), va.az + va.dz * (s - FieldWorkTask.VINE_LOOK_REV)
@@ -2255,6 +2307,8 @@ function FieldWorkTask:vineAlignTick(dt)
             end
             return
         end
+        log("%s : vigne : redressement %d (point %d) : toujours pas aligné à la porte : écart %.2f m, cap %.1f° (accepté %.2f m, %.1f°)",
+            self:name(), va.n, va.i, lat, math.deg(ang), FieldWorkTask.VINE_LAT_OK, math.deg(FieldWorkTask.VINE_ANG_OK))
         va.phase, va.next = "stop", "recul"
         io:hold(dt)
         return

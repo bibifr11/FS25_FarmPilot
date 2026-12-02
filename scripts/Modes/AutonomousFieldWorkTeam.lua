@@ -529,7 +529,7 @@ end
 -- un calcul d'une autre équipe. Un calcul laissé en route (tracteur arrêté, autre destination) est jeté
 -- (purgeRoadJobs) : il ne bloque jamais le champ.
 -- ------------------------------------------------------------------------------------------------------------
-ADFieldWorkMode.ROAD_KINDS = { sol = true, semis = true, traitement = true, fumier = true, rouleau = true, broyeur = true }
+ADFieldWorkMode.ROAD_KINDS = { sol = true, semis = true, traitement = true, fumier = true, rouleau = true, broyeur = true, taille = true }
 ADFieldWorkMode.ROAD_RETRY_MS = 2000  -- ms entre deux essais tant que le contour du champ n'est pas prêt
 ADFieldWorkMode.ROAD_ORPHAN_MS = 5000 -- ms sans pas de calcul : le calcul commencé en route est jeté
 

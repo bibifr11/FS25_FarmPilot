@@ -37,13 +37,13 @@ FPPlanPreview.HEIGHTS_PER_FRAME = 300 -- hauteurs de terrain lues par image
 FPPlanPreview.ENTRY_RANGE = 60        -- m : marqueur pris comme entrée s'il est à moins de cette distance du contour
 FPPlanPreview.MAX_VEHICLES = 5
 
-FPPlanPreview.HEADLANDS_BY_KIND = {sol = 2, semis = 2, recolte = 2, traitement = 2, fumier = 2, rouleau = 2, broyeur = 2, herbe = 2} -- 2 tours par défaut pour tous les outils (réglable dans la fenêtre)
+FPPlanPreview.HEADLANDS_BY_KIND = {sol = 2, semis = 2, recolte = 2, traitement = 2, fumier = 2, rouleau = 2, broyeur = 2, herbe = 2, taille = 2} -- 2 tours par défaut pour tous les outils (réglable dans la fenêtre)
 
 FPPlanPreview.OUTSIDE_CELL = 2        -- m : cache de la bordure praticable par case
 FPPlanPreview.TURN_BORDER = 6         -- (28/11) m de bordure permise comptés pour le demi-tour (« bande6 »)
 -- [FP-DEBUT Fourriere-4-tours 1.4.4.1]
 FPPlanPreview.SMALL_HARVESTER_WIDTH = 4.05   -- m : récolteuse à coupe intégrée de 4 m ou moins...
-FPPlanPreview.SMALL_HARVESTER_HEADLANDS = 4  -- ... au moins 4 tours de fourrière (Fabien 29/11)
+FPPlanPreview.SMALL_HARVESTER_HEADLANDS = 4  -- ... au moins 4 tours de fourrière (29/11)
 -- [FP-FIN Fourriere-4-tours 1.4.4.1]
 FPPlanPreview.HEADLANDS_MAX = 6       -- (28/11) plafond du nombre de tours ajouté pour la place du demi-tour
 
@@ -255,7 +255,7 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
     end
     local count = opts.headlands or FPPlanPreview.HEADLANDS_BY_KIND[profile.kind] or 2
 -- [FP-DEBUT Fourriere-4-tours 1.4.4.1]
-    -- (29/11, Fabien : « 4 tours de fourrière minimum pour les engins comme elle avec une coupe de 4 m et moins ») récolteuse
+    -- (29/11 : « 4 tours de fourrière minimum pour les engins comme elle avec une coupe de 4 m et moins ») récolteuse
     -- automotrice à coupe intégrée (Oxbo MKB-4TR...) de 4 m de large ou moins : au moins 4 tours, la place du demi-tour
     local minHeadlands = nil
     if vehicle ~= nil and ADHarvesterBuiltIn ~= nil and ADHarvesterBuiltIn.hasBuiltInCutter ~= nil

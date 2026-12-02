@@ -46,13 +46,16 @@ FPToolProfile.INTERNAL_PIVOT_MIN = math.rad(10)    -- (27/11) articulation dans 
 FPToolProfile.DEFAULT_LOWER_TIME = 1.0    -- s, quand rien n'est lu
 FPToolProfile.NARROW_RATIO = 0.6          -- (17/11) machine plus étroite que 60 % de sa largeur de travail : encombrement à part
 FPToolProfile.NARROW_DEFAULT = 3.0        -- m, encombrement d'un épandeur quand le jeu ne donne pas size.width
+FPToolProfile.PREPRUNER_WIDTH = 1.0      -- (02/12) m : prétailleuse (le jeu ne lui donne ni zone de travail ni repères IA)
+FPToolProfile.PREPRUNER_REACH = 0.9      -- m : bras de la prétailleuse à droite de son attelage (Provitis MP122 : -1,35 à -0,5 m)
 FPToolProfile.MAX_DEPTH = 6               -- profondeur max des outils attelés
 
 -- spécialisations des outils de travail (presse et balles à part : déjà gérées par FarmPilot)
 FPToolProfile.WORK_SPECS = {
     "spec_plow", "spec_plowPacker", "spec_cultivator", "spec_roller", "spec_weeder", "spec_mulcher",
     "spec_stonePicker", "spec_ridgeFormer", "spec_sowingMachine", "spec_treePlanter", "spec_sprayer",
-    "spec_mower", "spec_tedder", "spec_windrower", "spec_combine", "spec_cutter"
+    "spec_mower", "spec_tedder", "spec_windrower", "spec_combine", "spec_cutter",
+    "spec_vinePrepruner" -- (02/12) prétailleuse de vigne
 }
 FPToolProfile.BALE_SPECS = { "spec_baler", "spec_baleLoader", "spec_baleWrapper" }
 
@@ -226,7 +229,7 @@ local KIND_DEFAULTS = {
     sol = { headlandFirst = false }, semis = { headlandFirst = false },
     recolte = { headlandFirst = true }, traitement = { headlandFirst = true }, fumier = { headlandFirst = true },
     rouleau = { headlandFirst = true, finishAtEntry = true }, broyeur = { headlandFirst = true },
-    herbe = { headlandFirst = true }
+    taille = { headlandFirst = true }, herbe = { headlandFirst = true }
 }
 FPToolProfile.KIND_DEFAULTS = KIND_DEFAULTS
 
@@ -285,6 +288,9 @@ function FPToolProfile.kindOf(objects)
     end
     if has("spec_mower") ~= nil or has("spec_tedder") ~= nil or has("spec_windrower") ~= nil then
         return "herbe", false, false, "faucheuse / faneuse / andaineur"
+    end
+    if has("spec_vinePrepruner") ~= nil then
+        return "taille", false, false, "pretailleuse"
     end
     if has("spec_mulcher") ~= nil then
         return "broyeur", false, false, "broyeur"
@@ -701,7 +707,7 @@ function FPToolProfile.readRadius(vehicle, objects, notes)
         notes[#notes + 1] = "rayon du tracteur inconnu : " .. r0 .. " m"
     end
 -- [FP-DEBUT Rayon-retour 1.4.3.9]
-    -- (29/11, Fabien : « remets les rayons de virage comme ils étaient ») rayon articulé retiré du plan : rayon du jeu
+    -- (29/11 : « remets les rayons de virage comme ils étaient ») rayon articulé retiré du plan : rayon du jeu
 -- [FP-FIN Rayon-retour 1.4.3.9]
     local radius, detail = r0, string.format("tracteur %.1f", r0)
     local chains = buildChains(vehicle, directionNode(vehicle), notes)
@@ -879,6 +885,15 @@ function FPToolProfile.read(vehicle)
         local shared = m ~= nil and m.left ~= nil and seen[m.left] == true
         if m == nil then
             m = workAreasOf(o, ref)
+        end
+        if m == nil and o.spec_vinePrepruner ~= nil then
+            -- (02/12) prétailleuse : ni zone de travail ni repères IA (le jeu pousse le bras vers le rang, détecteur
+            -- de vigne) ; largeur fixe, bras à droite de l'outil (repère du tracteur : x > 0 à gauche)
+            local ox, oz = localXZ(rootNode(o), ref)
+            if ox ~= nil then
+                m = { width = FPToolProfile.PREPRUNER_WIDTH, offsetX = ox - FPToolProfile.PREPRUNER_REACH, front = oz + 0.5,
+                    back = oz - 0.5, source = "pretailleuse (bras a droite)" }
+            end
         end
         -- mêmes repères qu'un objet déjà lu (moissonneuse qui rend ceux de sa coupe) : compté une fois
         if not shared and m ~= nil and m.width >= FPToolProfile.MIN_WIDTH then

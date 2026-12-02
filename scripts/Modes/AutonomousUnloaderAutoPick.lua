@@ -784,6 +784,12 @@ local function reservations(h)
                     teamOf[uid] = v
                 end
             end
+            -- (02/12) tracteurs choisis à la main pour une autre machine (UnloaderPick.lua)
+            if v ~= h and v.ad.fpUnloaderPick ~= nil then
+                for _, p in ipairs(v.ad.fpUnloaderPick) do
+                    teamOf[p.tractor] = v
+                end
+            end
             if sm.getFpHeaderTractor ~= nil then
                 local t = safe(sm.getFpHeaderTractor, sm)
                 if t ~= nil then
@@ -870,6 +876,12 @@ function ADUnloaderAutoPick.choose(h, fieldMarker, ft, wanted)
     local fx, fz = markerPos(fieldMarker)
     local dests = ADUnloaderAutoPick.destinations(ft, farmId, fx, fz)
     local teamOf, headerTractor, chosenBy = reservations(h)
+    -- (02/12) tracteurs et remorques choisis à la main (clic droit sur le bouton Appel auto des bennes) : seulement
+    -- eux, autant de bennes que de tracteurs choisis (UnloaderPick.lua)
+    local only = ADUnloaderPick ~= nil and ADUnloaderPick.filterFor(h) or nil
+    if only ~= nil then
+        wanted = only.count
+    end
     local refusals = {}
     local function refuse(v, why)
         refusals[#refusals + 1] = string.format("« %s » : %s", nameOf(v), why)
@@ -879,8 +891,9 @@ function ADUnloaderAutoPick.choose(h, fieldMarker, ft, wanted)
     local trailerOk = {}
     local freeTrailers = {}
     for _, o in pairs(vehicles()) do
-        if not isGone(o) and ADTrailerHitch ~= nil and ADTrailerHitch.isTrailerObject(o) and farmOf(o) == farmId then
-            local attacher = o.getAttacherVehicle ~= nil and o:getAttacherVehicle() or nil
+        local attacher = o.getAttacherVehicle ~= nil and o:getAttacherVehicle() or nil
+        if not isGone(o) and ADTrailerHitch ~= nil and ADTrailerHitch.isTrailerObject(o) and farmOf(o) == farmId
+            and (only == nil or ADUnloaderPick.trailerAllowed(only, o, attacher)) then
             local emptying = attacher ~= nil and ADUnloaderReclaim ~= nil and ADUnloaderReclaim.homeStage(attacher) == "unload"
             local info, why = ADUnloaderAutoPick.trailerInfo(o, ft, emptying)
             if info == nil then
@@ -892,6 +905,9 @@ function ADUnloaderAutoPick.choose(h, fieldMarker, ft, wanted)
             else
                 trailerOk[o] = info
                 info.onlyFor = attacher == nil and chosenBy[o] or nil -- choisie par un tracteur : seulement pour lui
+                if only ~= nil and attacher == nil and only.trailerOf[o] ~= nil then
+                    info.onlyFor = only.trailerOf[o] -- (02/12) choisie à la main avec ce tracteur
+                end
                 if attacher == nil then
                     freeTrailers[#freeTrailers + 1] = info
                 end
@@ -905,7 +921,7 @@ function ADUnloaderAutoPick.choose(h, fieldMarker, ft, wanted)
     for _, v in pairs(vehicles()) do
         if not isGone(v) and v ~= h and v ~= driverOf(h) and v.ad ~= nil and v.ad.stateModule ~= nil and v.spec_motorized ~= nil
             and v.spec_combine == nil and not (ADHeaderFlow ~= nil and ADHeaderFlow.isCombine(v)) and farmOf(v) == farmId
-            and rootOf(v) == v then
+            and rootOf(v) == v and (only == nil or only.tractors[v]) then
             local why, home = tractorRefusal(v, h, farmId, teamOf, headerTractor)
             local hp = nil
             local hitched = why == nil and hitchedOf(v) or {}
@@ -917,6 +933,8 @@ function ADUnloaderAutoPick.choose(h, fieldMarker, ft, wanted)
                     own = hitched[1]
                     if trailerOk[own] == nil then
                         why = string.format("« %s » attelé ne convient pas", trailerName(own))
+                    elseif only ~= nil and not ADUnloaderPick.ownAllowed(only, v, own) then
+                        why = string.format("« %s » attelé n'est pas une des remorques choisies", trailerName(own))
                     end
                 end
             end

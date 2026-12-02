@@ -937,6 +937,14 @@
 		<text name="AD_autonomous_headerLeaveNoTrailer" text="la coupe ne quitte jamais le champ montée : aucune remorque porte-barre pour « %s », reste ici (posez une remorque porte-barre vide et relancez)" />
 		<text name="AD_autonomous_headerLeaveStay" text="la coupe ne quitte jamais le champ montée : « %s » ne peut pas être reposée sur sa remorque pour l'instant, reste ici, nouvel essai toutes les minutes" />
 		<text name="AD_autonomous_headerNeverLeave" text="une moissonneuse ne quitte jamais un champ avec la coupe montée (« %s ») : arrêt ici" />
+		<text name="gui_ad_unloaderPick_title" text="Bennes de la machine" />
+		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot choisit)" />
+		<text name="gui_ad_unloaderPick_attached" text="Remorque attelée" />
+		<text name="gui_ad_unloaderPick_chosen" text="choisi" />
+		<text name="gui_ad_unloaderPick_back" text="← Retour aux tracteurs" />
+		<text name="gui_ad_unloaderPick_remove" text="Retirer ce tracteur" />
+		<text name="gui_ad_unloaderPick_info" text="Tracteurs appelés par « %s » quand l'appel auto est actif (benne blanche). Rien de choisi : FarmPilot choisit lui-même. Double clic sur un tracteur : choisi, puis ses remorques." />
+		<text name="gui_ad_unloaderPick_infoTractor" text="Remorques de « %s » : il prend l'une d'elles (attelée d'abord, sinon la plus proche qui convient). Double clic : choisie / plus choisie. « Remorque attelée » : celle qu'il a." />
 		<text name="gui_ad_headerTractor_title" text="Transport de la barre" />
 		<text name="gui_ad_headerTractor_tooltip" text="Véhicule de la remorque porte-barre" />
 		<text name="gui_ad_headerTractor_auto" text="Tracteur libre le plus proche" />
@@ -1026,6 +1034,14 @@
 		<text name="AD_fpFn_balerSquare" text="Presse carrée" />
 		<text name="AD_fpFn_balerRound" text="Presse ronde" />
 		<text name="AD_fpFn_baleLoader" text="Remorque à balles" />
+		<text name="AD_fpFn_forageWagon" text="Autochargeuse" />
+		<text name="gui_ad_wagon_head" text="Autochargeuse : %s · Champ : %s · Dedans : %s" />
+		<text name="gui_ad_wagon_unload" text="Zone de vidage (silo)" />
+		<text name="gui_ad_wagon_pick" text="Choisir la zone de vidage (silo)" />
+		<text name="gui_ad_wagon_need" text="Choisir la zone de vidage (silo) avant de valider" />
+		<text name="AD_autonomous_wagonUnload" text="autochargeuse pleine, vidage à « %s », puis retour au champ" />
+		<text name="AD_autonomous_wagonNoUnload" text="autochargeuse : zone de vidage introuvable (roue dentée), en attente" />
+		<text name="AD_autonomous_wagonTodo" text="zone de vidage (silo) de l'autochargeuse « %s » à valider pour « %s » (roue dentée orange), départ refusé" />
 		<text name="AD_fpFn_baleWrapper" text="Enrubanneuse" />
 		<text name="gui_ad_autonomous_title" text="Parcours Autonome" />
 		<text name="gui_ad_autonomous_field" text="Champ %s" />
@@ -1332,6 +1348,10 @@
 		<text name="gui_fp_deliver_siloMissing" text="Silo introuvable" />
 		<text name="gui_fp_deliver_siloEmpty" text="Vider le silo" />
 		<text name="gui_fp_deliver_point" text="Point de chargement" />
+		<text name="gui_fp_deliver_queue" text="Attente si occupé" />
+		<text name="gui_fp_deliver_queueAuto" text="Auto (30 m avant le point)" />
+		<text name="gui_fp_deliver_pickQueue" text="Choisissez où attendre quand un autre camion est au point de chargement. Auto : arrêt sur la route, 30 m avant le point." />
+		<text name="fp_deliver_queueWait" text="Attend que le point de chargement se libère" />
 		<text name="gui_fp_deliver_pointAuto" text="Auto (point le plus proche du silo)" />
 		<text name="gui_fp_deliver_pickPoint" text="Choisissez où la benne attend le chargeur : un marqueur à %d m au plus du silo, ou Auto." />
 		<text name="gui_fp_deliver_pointFar" text="trop loin" />
@@ -1613,7 +1633,7 @@
 		<text name="fp_help_c10_5_text" text="Enrubanneuse traînée du jeu avec bras de prise. Roue dentée : « Zone de recharge du film » et « Décalage de visée ». Au champ, elle va chercher chaque balle comme la remorque à balles, l'enrubanne et la pose sur place (« Enrubanne les balles (faites/restantes) »). Plus de film : recharge à la zone, puis retour au champ.&#10;(Screen Update coming)" />
 		<text name="fp_help_c11_title" text="Moissonneuse et ensileuse en Autonome (barre de coupe)" />
 		<text name="fp_help_c11_1_title" text="Le HUD de la moissonneuse" />
-		<text name="fp_help_c11_1_text" text="En mode Autonome, une moissonneuse ou une ensileuse a 4 lignes au lieu des lignes d'outils :&#10;1. Champ : c'est aussi le champ de ses bennes. Les bennes en « Décharger moissonneuse » qui ont ce champ la servent, et elles changent de champ avec elle au champ suivant (sauf si une autre moissonneuse récolte encore l'ancien).&#10;2. Barre : « auto » choisit, selon la culture du champ, une barre de la ferme qui sait la couper (coupe à blé, coupe à maïs, bec d'ensileuse). Vous pouvez aussi choisir une barre précise. Aucune barre pour cette culture : départ refusé, avec un message.&#10;3. Champ suivant.&#10;4. Barre suivante : « auto » par défaut ; elle devient la ligne Barre au champ suivant." />
+		<text name="fp_help_c11_1_text" text="En mode Autonome, une moissonneuse ou une ensileuse a 4 lignes au lieu des lignes d'outils :&#10;1. Champ : c'est aussi le champ de ses bennes. Les bennes en « Décharger moissonneuse » qui ont ce champ la servent, et elles changent de champ avec elle au champ suivant (sauf si une autre moissonneuse récolte encore l'ancien).&#10;2. Barre : « auto » choisit, selon la culture du champ, une barre de la ferme qui sait la couper (coupe à blé, coupe à maïs, bec d'ensileuse). Vous pouvez aussi choisir une barre précise. Aucune barre pour cette culture : départ refusé, avec un message.&#10;3. Champ suivant.&#10;4. Barre suivante : « auto » par défaut ; elle devient la ligne Barre au champ suivant.&#10;Bouton « Appel auto des bennes » du HUD : benne blanche avec roue dentée = appel actif ; benne rouge = inactif, aucune benne n'est appelée. Clic gauche : active ou coupe, retenu pour chaque machine. Clic droit : fenêtre « Bennes de la machine », avec les tracteurs de la ferme qui ont le mode Décharger moissonneuse. Double clic sur un tracteur : il est choisi, puis ses remorques (une ou plusieurs, il en prend une, attelée d'abord ; « Remorque attelée » = celle qu'il a). « Retirer ce tracteur » l'enlève. « Auto (FarmPilot choisit) » : FarmPilot choisit lui-même. Des tracteurs choisis : l'appel auto ne prend qu'eux. Une vendangeuse (coupe de vigne sur la machine ou attelée) a, comme la moissonneuse, l'ensileuse et la récolteuse, sa propre icône « A » dans la colonne des modes (blanche à l'arrêt, jaune en marche)." />
 		<text name="fp_help_c11_2_title" text="Le tracteur de la remorque porte-barre" />
 		<text name="fp_help_c11_2_text" text="La roue dentée de la ligne Barre ouvre la fenêtre « Transport de la barre ». Orange : le tracteur libre le plus proche (à l'arrêt, rien d'attelé derrière ; une masse ou un outil avant ne gênent pas). Verte : le tracteur que vous avez choisi. Un tracteur déjà attelé à la remorque est toujours pris en premier." />
 		<text name="fp_help_c11_3_title" text="Le déroulement" />
@@ -1789,6 +1809,6 @@
 		<text name="fp_help_f8_3_title" text="Destination changée au chargement de la partie" />
 		<text name="fp_help_f8_3_text" text="Les destinations sont maintenant gardées par leur nom. Une partie déjà décalée : rechoisissez la destination une fois." />
 		<text name="fp_help_f8_4_title" text="Envoyer un rapport" />
-		<text name="fp_help_f8_4_text" text="Joignez le fichier log.txt (Documents/My Games/FarmingSimulator2025) : les lignes [FarmPilot …] et [AD-…] disent ce que fait chaque chauffeur." />
+		<text name="fp_help_f8_4_text" text="Joignez le fichier log.txt (Documents/My Games/FarmingSimulator2025) : les lignes [FarmPilot …] et [AD-…] disent ce que fait chaque chauffeur. Pour plus de détails : page Debug des réglages, en bas, boutons « Logs FarmPilot : … » (« tout », puis une catégorie par sujet : plans de champ, demi-tours, routes, Charger et livrer, chargeur, masses…). Tout est coupé par défaut ; allumez la catégorie du problème, refaites-le, puis envoyez log.txt. Les erreurs sont toujours écrites. Le choix est gardé pour toutes les parties." />
 	</texts>
 </l10n>

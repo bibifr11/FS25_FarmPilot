@@ -171,7 +171,7 @@ function FPPlanGrass.adjustProfile(profile, info)
     if profile == nil or info == nil then
         return
     end
-    if profile.kind == "rouleau" or profile.kind == "broyeur" then
+    if profile.kind == "rouleau" or profile.kind == "broyeur" or profile.kind == "taille" then
         profile.standingCrop = false
         return
     end

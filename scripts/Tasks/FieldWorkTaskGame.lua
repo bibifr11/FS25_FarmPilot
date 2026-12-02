@@ -104,7 +104,7 @@ end
 -- empattement : roues directrices (rotMax) contre roues fixes, dans le repère du point de conduite
 function GM:wheelBase()
 -- [FP-DEBUT Coupe-articulee 1.4.3.4]
-    -- (29/11, Oxbo MKB-4TR, Fabien : « la coupe à l'avant ne suit pas la ligne ») récolteuse articulée sur chenilles :
+    -- (29/11, Oxbo MKB-4TR : « la coupe à l'avant ne suit pas la ligne ») récolteuse articulée sur chenilles :
     -- aucune roue directrice lisible, l'empattement tombait à 2,8 m ; le braquage demandé était trop faible pour
     -- tenir la ligne avec la coupe. Empattement = écart entre la partie avant et la partie arrière. Récolteuses
     -- articulées seulement (tracteurs articulés, chargeuses : inchangés)
@@ -228,7 +228,7 @@ function GM:tractorPose()
 end
 
 -- [FP-DEBUT Recul-articule 1.4.3.1]
--- (29/11, Oxbo MKB-4TR, Fabien : « les véhicules articulés ont beaucoup de mal en marche arrière ») machine
+-- (29/11, Oxbo MKB-4TR : « les véhicules articulés ont beaucoup de mal en marche arrière ») machine
 -- articulée en recul : le point de conduite du jeu est sur la partie avant, qui suit ; piloter depuis elle revient à
 -- braquer depuis l'arrière (même cause que la chargeuse L180H). En recul, point de conduite = la partie arrière (celle
 -- qui mène), son cap, empattement = écart avant -> arrière. Renvoie x, z, hx, hz, empattement, recul du point (m

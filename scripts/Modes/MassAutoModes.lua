@@ -228,7 +228,7 @@ function ADMassAutoModes.afterStop(vehicle)
     end
 end
 
--- (27/11, 1.3.5.0) Fabien : « il devrait rester sur le bon mode ». Pendant l'échange de masse (Autonome en interne,
+-- (27/11, 1.3.5.0) joueur : « il devrait rester sur le bon mode ». Pendant l'échange de masse (Autonome en interne,
 -- ADFrontFlow.runQueue), le HUD montre le mode choisi par le joueur (getHudMode) ; un changement de mode au HUD pendant
 -- l'échange devient le mode qui repartira après (avant : le mode changeait sous la tâche de l'Autonome en cours).
 local function massPending(sm)

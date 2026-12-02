@@ -35,6 +35,7 @@ T.JUMP_MARGIN = 3           -- m après l'obstacle avant de reprendre le rang
 T.BACKOFF = 8               -- m de recul au plus pour se dégager
 T.BACKOFF_MIN = 2           -- m : moins = pas de recul possible
 T.BACKOFF_STEP = 1          -- m entre deux contrôles du recul
+T.BACKOFF_SAME = 5          -- m : obstacle revu à moins de ça du précédent = le même (plafond des reculs gardé)
 T.RETRY = 10000             -- ms entre deux essais quand rien ne passe
 T.MAX_TRIES = 2             -- essais (calcul, puis après recul) avant de rester sur place
 T.ALIGN_MAX = math.rad(10)  -- outil traîné plus en biais que ça : pas de manœuvre recalculée (chemin)
@@ -50,7 +51,12 @@ function T:onObstacle(o)
     end
     local inTurn = self:inManeuver() or (self.leg ~= nil and self.leg.virtual)
     self.obs = { o = o, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = inTurn, tries = 0, backedOff = false, idx = self.idx }
-    self.backoffTotal = 0 -- nouvel obstacle : reculs de dégagement recomptés (le plafond vaut pour les nouveaux essais sur place)
+    -- obstacle à plus de BACKOFF_SAME m du dernier : reculs de dégagement recomptés (le même obstacle revu garde le plafond)
+    local b = self.backoffObs
+    if b == nil or (o.x - b.x) ^ 2 + (o.z - b.z) ^ 2 > T.BACKOFF_SAME * T.BACKOFF_SAME then
+        self.backoffTotal = 0
+        self.backoffObs = { x = o.x, z = o.z }
+    end
     self.stats.obstacles = self.stats.obstacles + 1
     self:setState("obstacle")
     log("%s : obstacle %s en (%.1f, %.1f), rayon %.1f m, %s au point %d : arrêt et attente", self:name(), o.what or "", o.x, o.z, o.r or 0,

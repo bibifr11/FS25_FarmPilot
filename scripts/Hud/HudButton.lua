@@ -60,17 +60,29 @@ end
 
 -- (16/11) icône du mode Autonome selon la machine : 1re image (blanche, à l'arrêt) de input_silomode_N, la jaune
 -- (en marche) est la suivante ; slices dans textures/ad_gui.xml
-ADHudButton.HARVESTER_ICON = { combine = 13, chopper = 15, root = 17 }
+ADHudButton.HARVESTER_ICON = { combine = 13, chopper = 15, root = 17, vine = 19 } -- (02/12) vine : vendangeuse
 ADHudButton.ROOT_CROP_WORDS = { "BEET", "POTATO" } -- catégories de la boutique des récolteuses (betteraves, pommes de terre)
 
--- « combine » (moissonneuse), « chopper » (ensileuse), « root » (récolteuse) ou false ; gardé sur le véhicule
+-- « combine » (moissonneuse), « chopper » (ensileuse), « root » (récolteuse), « vine » (vendangeuse) ou false ; gardé sur le véhicule
 function ADHudButton.harvesterIcon(vehicle)
     if vehicle.fpHarvesterIcon ~= nil then
-        return vehicle.fpHarvesterIcon
+        -- (02/12) machine sans icône : la coupe de vigne peut être attelée après coup, revue toutes les 5 s
+        local now = g_time or 0
+        if vehicle.fpHarvesterIcon ~= false or now < (vehicle.fpHarvesterIconT or 0) then
+            return vehicle.fpHarvesterIcon
+        end
+        vehicle.fpHarvesterIconT = now + 5000
+        if not (ADFieldWorkMode ~= nil and ADFieldWorkMode.isStraddle ~= nil and ADFieldWorkMode.isStraddle(vehicle)) then
+            return false
+        end
+        vehicle.fpHarvesterIcon = nil
     end
     local kind = false
     local spec = vehicle.spec_combine
-    if spec ~= nil then
+    if ADFieldWorkMode ~= nil and ADFieldWorkMode.isStraddle ~= nil and ADFieldWorkMode.isStraddle(vehicle) then
+        -- (02/12) vendangeuse (coupe de vigne du jeu sur la machine ou attelée), voir AutonomousFieldWorkHarvest.lua
+        kind = "vine"
+    elseif spec ~= nil then
         if (vehicle.ad ~= nil and vehicle.ad.isChopper == true) or spec.isBufferCombine == true then
             kind = "chopper"
         else
@@ -95,8 +107,10 @@ function ADHudButton.harvesterIcon(vehicle)
                 end
             end
         end
+    end
+    if kind then
         print(string.format("[FP-Hud] %s : icone du mode Autonome = %s", tostring(vehicle.getName ~= nil and vehicle:getName() or "?"),
-            ({ combine = "moissonneuse", chopper = "ensileuse", root = "recolteuse" })[kind]))
+            ({ combine = "moissonneuse", chopper = "ensileuse", root = "recolteuse", vine = "vendangeuse" })[kind]))
     end
     vehicle.fpHarvesterIcon = kind
     return kind

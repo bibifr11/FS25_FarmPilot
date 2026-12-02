@@ -922,6 +922,14 @@
 		<text name="AD_fpFn_cornHeader" text="Corn header" />
 		<text name="AD_fpFn_chopperHeader" text="Forage harvester header" />
 		<text name="AD_autonomous_headerChosenBusy" text="« %s » (chosen) is not free, « %s » goes instead" />
+		<text name="gui_ad_unloaderPick_title" text="Machine unloaders" />
+		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot chooses)" />
+		<text name="gui_ad_unloaderPick_attached" text="Attached trailer" />
+		<text name="gui_ad_unloaderPick_chosen" text="chosen" />
+		<text name="gui_ad_unloaderPick_back" text="← Back to tractors" />
+		<text name="gui_ad_unloaderPick_remove" text="Remove this tractor" />
+		<text name="gui_ad_unloaderPick_info" text="Tractors called by &quot;%s&quot; when auto call is on (white trailer). Nothing chosen: FarmPilot chooses by itself. Double click a tractor: chosen, then its trailers." />
+		<text name="gui_ad_unloaderPick_infoTractor" text="Trailers of &quot;%s&quot;: it takes one of them (attached first, else the nearest suitable one). Double click: chosen / not chosen. &quot;Attached trailer&quot;: the one it has." />
 		<text name="gui_ad_headerTractor_title" text="Header transport" />
 		<text name="gui_ad_headerTractor_tooltip" text="Vehicle for the header trailer" />
 		<text name="gui_ad_headerTractor_auto" text="Nearest free tractor" />
@@ -1011,6 +1019,14 @@
 		<text name="AD_fpFn_balerSquare" text="Square baler" />
 		<text name="AD_fpFn_balerRound" text="Round baler" />
 		<text name="AD_fpFn_baleLoader" text="Bale loader" />
+		<text name="AD_fpFn_forageWagon" text="Forage wagon" />
+		<text name="gui_ad_wagon_head" text="Forage wagon: %s · Field: %s · Load: %s" />
+		<text name="gui_ad_wagon_unload" text="Unload point (silo)" />
+		<text name="gui_ad_wagon_pick" text="Choose the unload point (silo)" />
+		<text name="gui_ad_wagon_need" text="Choose the unload point (silo) before validating" />
+		<text name="AD_autonomous_wagonUnload" text="forage wagon full, unloading at « %s », then back to the field" />
+		<text name="AD_autonomous_wagonNoUnload" text="forage wagon: no unload point found (gear wheel), waiting" />
+		<text name="AD_autonomous_wagonTodo" text="forage wagon « %s »: unload point (silo) to validate for « %s » (orange gear wheel), start refused" />
 		<text name="AD_fpFn_baleWrapper" text="Bale wrapper" />
 		<text name="gui_ad_autonomous_title" text="Autonomous courses" />
 		<text name="gui_ad_autonomous_field" text="Field %s" />
@@ -1324,6 +1340,10 @@
 		<text name="gui_fp_deliver_siloMissing" text="Silo not found" />
 		<text name="gui_fp_deliver_siloEmpty" text="Empty the silo" />
 		<text name="gui_fp_deliver_point" text="Loading point" />
+		<text name="gui_fp_deliver_queue" text="Wait if busy" />
+		<text name="gui_fp_deliver_queueAuto" text="Auto (30 m before the point)" />
+		<text name="gui_fp_deliver_pickQueue" text="Choose where to wait when another truck is at the loading point. Auto: stops on the road, 30 m before the point." />
+		<text name="fp_deliver_queueWait" text="Waiting for the loading point to be free" />
 		<text name="gui_fp_deliver_pointAuto" text="Auto (point nearest the silo)" />
 		<text name="gui_fp_deliver_pickPoint" text="Choose where the trailer waits for the loader: a marker at most %d m from the silo, or Auto." />
 		<text name="gui_fp_deliver_pointFar" text="too far" />
@@ -1605,7 +1625,7 @@
 		<text name="fp_help_c10_5_text" text="The game's trailed bale wrapper with a pick-up arm. Cog: « Film refill point » and « Aiming offset ». At the field, it fetches each bale like the bale loader, wraps it and puts it down on the spot (« Wrapping bales (done/left) »). Out of film: refill at the point, then back to the field.&#10;(Screen Update coming)" />
 		<text name="fp_help_c11_title" text="Combine and forage harvester in Autonomous (header)" />
 		<text name="fp_help_c11_1_title" text="The combine HUD" />
-		<text name="fp_help_c11_1_text" text="In Autonomous mode, a combine or a forage harvester has 4 rows instead of the implement rows:&#10;1. Field: it is also the field of its trailers. The trailers in « Unload Combine » that have this field serve it, and they change field with it at the next field (unless another combine is still harvesting the old one).&#10;2. Header: « auto » chooses, depending on the field's crop, a farm header that can cut it (grain header, corn header, forage harvester header). You can also choose a specific header. No header for this crop: start refused, with a message.&#10;3. Next field.&#10;4. Next header: « auto » by default; it becomes the Header row on the next field." />
+		<text name="fp_help_c11_1_text" text="In Autonomous mode, a combine or a forage harvester has 4 rows instead of the implement rows:&#10;1. Field: it is also the field of its trailers. The trailers in « Unload Combine » that have this field serve it, and they change field with it at the next field (unless another combine is still harvesting the old one).&#10;2. Header: « auto » chooses, depending on the field's crop, a farm header that can cut it (grain header, corn header, forage harvester header). You can also choose a specific header. No header for this crop: start refused, with a message.&#10;3. Next field.&#10;4. Next header: « auto » by default; it becomes the Header row on the next field.&#10;« Call unloaders automatically » button of the HUD: white trailer with a cog = call active; red trailer = inactive, no trailer is called. Left click: turns it on or off, remembered for each machine. Right click: « Machine unloaders » window, with the farm tractors that have the « Unload Combine » mode. Double click a tractor: it is chosen, then its trailers (one or more, it takes one, attached first; « Attached trailer » = the one it has). « Remove this tractor » removes it. « Auto (FarmPilot chooses) »: FarmPilot chooses by itself. With chosen tractors, the auto call only takes them. A grape harvester (vine header on the machine or attached) has, like the combine, the forage harvester and the root crop harvester, its own « A » icon in the mode column (white when stopped, yellow when running)." />
 		<text name="fp_help_c11_2_title" text="The tractor of the header trailer" />
 		<text name="fp_help_c11_2_text" text="The cog of the Header row opens the « Header transport » window. Orange: the nearest free tractor (stopped, nothing attached behind; a weight or a front implement do not matter). Green: the tractor you chose. A tractor already attached to the trailer is always taken first." />
 		<text name="fp_help_c11_3_title" text="How it goes" />
@@ -1781,6 +1801,6 @@
 		<text name="fp_help_f8_3_title" text="Destination changed when loading the game" />
 		<text name="fp_help_f8_3_text" text="Destinations are now kept by their name. A game already shifted: choose the destination again once." />
 		<text name="fp_help_f8_4_title" text="Send a report" />
-		<text name="fp_help_f8_4_text" text="Attach the log.txt file (Documents/My Games/FarmingSimulator2025): the lines [FarmPilot …] and [AD-…] say what each driver is doing." />
+		<text name="fp_help_f8_4_text" text="Attach the log.txt file (Documents/My Games/FarmingSimulator2025): the lines [FarmPilot …] and [AD-…] say what each driver is doing. For more detail: Debug page of the settings, at the bottom, « FarmPilot logs: … » buttons (« everything », then one category per subject: field plans, headland turns, roads, Load and deliver, loader, weights…). Everything is off by default; turn on the category of the problem, do it again, then send log.txt. Errors are always written. The choice is kept for all savegames." />
 	</texts>
 </l10n>

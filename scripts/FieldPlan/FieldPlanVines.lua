@@ -16,6 +16,11 @@
 --   faits au bout des rangs dans le contour du champ ;
 -- - couverture mesurée sur les couloirs seulement (les rangs et les bouts de champ ne sont pas « manqués »).
 --
+-- - (02/12) vendangeuse (enjambeur, input.vineStraddle) : la machine passe AU-DESSUS du rang, roues dans les deux
+--   couloirs voisins ; vigne « enjambée » (V.straddle) : rangs fictifs au milieu des couloirs et de chaque côté de la
+--   vigne, ses couloirs sont donc les vrais rangs ; tout le reste (rangs interdits, demi-tours, alignement, pieds de
+--   vigne ignorés quand le trajet est libre) est inchangé ; demi-tour vers un rang à 3 rangs, sinon 6 (STRADDLE_SKIPS).
+--
 -- Branché par : FieldPlanGenerator.lua (FPPlan.hashInput : attach ; run : blocks, rowPolys, coverArea).
 -- Chargé par register.lua (liste FieldPlan, avant FieldPlanGenerator).
 -- ============================================================================================================
@@ -32,9 +37,14 @@ V.MAX_SPACING = 6     -- m : écart maxi entre deux rangs voisins d'une même vi
 V.MIN_SEGMENT = 1     -- m : segment plus court ignoré
 V.ROW_HALF = 0.15     -- m : demi-épaisseur d'un rang (pieds, piquets)
 V.SIDE_CLEAR = 0.05   -- m : jeu de chaque côté de l'outil dans un couloir
-V.END_EXTRA = 1.0     -- m : la ligne dépasse le bout des rangs de cette longueur plus l'arrière de l'outil : l'outil passe le dernier piquet de 1 m et le virage commence (1/12, était 5,5)
-V.PLAN_VERSION = 8   -- version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12)
+V.END_EXTRA = 0.2     -- m : la ligne dépasse le bout des rangs de cette longueur plus l'arrière de l'outil : l'outil passe le dernier piquet de 0,20 m au plus et le virage commence (1/12 : était 5,5 puis 1,0)
+V.PLAN_VERSION = 13  -- version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12) ; 9 = outil 0,20 m au plus après le dernier piquet (1/12) ; 10 = traitement un couloir sur deux, outil traîné en avant (2/12) ; 11 = prétailleuse, rang du côté de l'outil (2/12) ; 12 = un couloir sur deux seulement si l'outil couvre deux couloirs (2/12), 13 = prétailleuse : tracteur à 0,93 m du rang (2/12)
 V.SKIP_MAX = 3        -- « tourner à 3 rangs » : morceaux de 6 couloirs, demi-tours à 3 puis 2 couloirs (6 = tourner à 6 rangs)
+V.WIDE_TWO = 1.95          -- (02/12) traitement : largeur de travail >= 2 écarts de rangs (à 2,5 % près) = un passage tous les deux couloirs, le sol de deux couloirs couvert ; plus étroit (turbine 4 m) = chaque couloir
+V.SKIP_MAX_TRAILED = 7     -- (02/12) outil traîné : pas de manœuvre en Y, demi-tour en avant (2 rayons) quitte à tourner plus loin (4 ou 5 rangs)
+V.SIDE_REACH = 0.93        -- (02/12) prétailleuse : rang à cette distance du centre du tracteur (Provitis MP122 : brosses à 0,78 et 1,08 m de l'attelage, rang entre les deux)
+V.SIDE_LANE = 0.3          -- (02/12) prétailleuse : couloir d'un rang cherché à un demi-écart, à 0,3 écart près
+V.STRADDLE_SKIPS = { 3, 6 } -- (02/12) vendangeuse : demi-tour vers un rang à 3 rangs, à 6 si le rayon ne passe pas
 V.AREA_SHARE = 0.05   -- part du champ occupée par la vigne à partir de laquelle le plan est un plan de vigne
 V.READ_KEEP_MS = 10000
 V.FIELD_RANGE = 40    -- m : vigne sans champ du jeu, prise si le véhicule est à moins de cette distance de ses rangs
@@ -420,11 +430,56 @@ function V.attach(input)
         log("vignes : %d rang(s) d'une vigne voisine dans le contour, interdits aux manœuvres", #others)
     end
     input.vine = { angle = g.angle, rows = g.rows, spacing = g.spacing, others = #others > 0 and others or nil }
+    if input.vineWide == true then
+        input.vine.wide = true
+    end
+    -- (02/12) prétailleuse : outil d'un seul côté, un passage par rang, le rang du côté de l'outil
+    if input.vineSide == "right" or input.vineSide == "left" then
+        input.vine.side = input.vineSide
+    end
+    if input.vineStraddle == true then
+        input.vine = V.straddle(input.vine)
+        log("vignes : vendangeuse (enjambeur) : lignes sur les %d rangs, roues dans les couloirs", #g.rows)
+    end
+end
+
+-- (02/12) vigne « enjambée » pour la vendangeuse : rangs fictifs au milieu de chaque couloir et à un demi-écart de
+-- chaque côté de la vigne (là où passent les roues), longs comme les rangs voisins réunis ; ses couloirs sont les rangs
+local function mergePieces(list)
+    table.sort(list, function(a, b) return a.u1 < b.u1 end)
+    local out = {}
+    for _, pc in ipairs(list) do
+        local lp = out[#out]
+        if lp ~= nil and pc.u1 - lp.u2 < V.BLOCK_GAP then
+            lp.u2 = math.max(lp.u2, pc.u2)
+        else
+            out[#out + 1] = { u1 = pc.u1, u2 = pc.u2 }
+        end
+    end
+    return out
+end
+
+function V.straddle(vine)
+    local rows, s = vine.rows, vine.spacing
+    local out = {}
+    for i = 0, #rows do
+        local a, b = rows[i], rows[i + 1]
+        local v = (a ~= nil and b ~= nil) and (a.v + b.v) / 2 or (a ~= nil and a.v + s / 2 or b.v - s / 2)
+        local list = {}
+        for _, r in ipairs(a ~= nil and b ~= nil and { a, b } or { a or b }) do
+            for _, pc in ipairs(r.pieces or { { u1 = r.u1, u2 = r.u2 } }) do
+                list[#list + 1] = { u1 = pc.u1, u2 = pc.u2 }
+            end
+        end
+        local pieces = mergePieces(list)
+        out[#out + 1] = { v = v, u1 = pieces[1].u1, u2 = pieces[#pieces].u2, pieces = #pieces > 1 and pieces or nil }
+    end
+    return { angle = vine.angle, rows = out, spacing = s, others = vine.others, straddle = true }
 end
 
 -- texte d'empreinte de la vigne (plan refait quand les rangs changent)
 function V.hashText(vine)
-    local parts = { string.format("%.1f", vine.angle) }
+    local parts = { string.format("%.1f", vine.angle) .. (vine.straddle and "E" or "") .. (vine.wide and "W" or "") .. (vine.side == "right" and "R" or (vine.side == "left" and "L" or "")) }
     for _, r in ipairs(vine.rows) do
         parts[#parts + 1] = string.format("%.1f:%.1f:%.1f", r.v, r.u1, r.u2)
         for _, pc in ipairs(r.pieces or {}) do
@@ -441,24 +496,32 @@ end
 -- demi-tour saute au moins (moitié - 1) couloirs, tout morceau finit au milieu (saut gardé vers le morceau suivant)
 -- (01/12, vigne 249 : départ au 5e couloir, pas dans l'angle) départ au couloir du bord (1), puis l'ordre avec saut sur
 -- les couloirs 2..n (son premier couloir est au milieu de son morceau : saut de moitié + 1 depuis le bord)
-function V.order(n, skip)
+function V.order(n, skip, loose)
     if n <= 2 then
         return V.orderCore(n, skip)
     end
     local out = { 1 }
-    for _, i in ipairs(V.orderCore(n - 1, skip, true)) do
+    for _, i in ipairs(V.orderCore(n - 1, skip, true, loose)) do
         out[#out + 1] = i + 1
     end
     return out
 end
 
-function V.orderCore(n, skip, middleFirst)
+-- loose (outil traîné) : skip = saut le plus court voulu (2 rayons) ; morceaux de 2 x saut à 2 x saut + 3 couloirs
+-- quand c'est possible (sauts de saut à saut + 2) pour ne pas tourner plus loin que nécessaire
+function V.orderCore(n, skip, middleFirst, loose)
     local out = {}
     if n <= 0 then
         return out
     end
     local size = math.max(2, 2 * skip)
     local chunks = math.max(1, math.floor(n / size))
+    if loose then
+        local c = math.max(1, math.ceil(n / (size + 3)))
+        if n / c >= size then
+            chunks = c
+        end
+    end
     local base, extra = math.floor(n / chunks), n % chunks
     local first = 0
     for c = 1, chunks do
@@ -497,6 +560,12 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     local f = R.frame(vine.angle)
     local rows = vine.rows
     local need = width + 2 * (V.ROW_HALF + V.SIDE_CLEAR)
+    if vine.straddle or vine.wide then
+        need = 0 -- (02/12) vendangeuse ; traitement : rampe au-dessus des rangs, tracteur dans le couloir
+    end
+    if vine.straddle then
+        need = 0 -- (02/12) vendangeuse : faite pour l'écart des rangs, roues dans les couloirs (largeur de coupe sans objet)
+    end
     local lanes = {}
     local function inside(u, v)
         local x, z = R.toXZ(f, u, v)
@@ -552,7 +621,7 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
         -- l'outil sort toujours du rang avant le virage (arrière de l'outil + 1 m), si la place le permet
         local e = math.max(0, math.min(extra, free - ahead))
         if what ~= nil then
-            e = math.min(math.max(e, math.abs(tonumber(back) or 0) + 1), math.max(0, free - 1))
+            e = math.min(math.max(e, math.abs(tonumber(back) or 0) + V.END_EXTRA), math.max(0, free - 1))
         end
         if what ~= nil then
             V.endStats[#V.endStats + 1] = { what = what, free = free, e = e }
@@ -564,7 +633,8 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     end
     local side = math.max(vine.spacing / 2, need / 2)
     local r1, rn = rows[1], rows[#rows]
-    if inside(r1.u1, r1.v - side - width / 2) and inside(r1.u2, r1.v - side - width / 2) then
+    -- (02/12) vendangeuse : pas de ligne hors de la vigne (rien à récolter dans l'herbe du bord)
+    if not vine.straddle and inside(r1.u1, r1.v - side - width / 2) and inside(r1.u2, r1.v - side - width / 2) then
         add(r1.v - side, r1.u1, r1.u2)
     end
     local narrow = nil
@@ -580,7 +650,7 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     if narrow ~= nil then
         return nil, string.format("outil de %.1f m trop large pour les rangs de vigne (couloir de %.1f m, il faut %.1f m)", width, narrow, need)
     end
-    if inside(rn.u1, rn.v + side + width / 2) and inside(rn.u2, rn.v + side + width / 2) then
+    if not vine.straddle and inside(rn.u1, rn.v + side + width / 2) and inside(rn.u2, rn.v + side + width / 2) then
         add(rn.v + side, rn.u1, rn.u2)
     end
     return lanes
@@ -716,7 +786,7 @@ function V.split(vine)
                 end
             end
         end
-        out[#out + 1] = { angle = vine.angle, rows = rows, spacing = vine.spacing, others = #others > 0 and others or nil }
+        out[#out + 1] = { angle = vine.angle, rows = rows, spacing = vine.spacing, others = #others > 0 and others or nil, straddle = vine.straddle }
     end
     -- le plus grand bloc d'abord
     table.sort(out, function(a, c) return #a.rows > #c.rows end)
@@ -785,14 +855,89 @@ function V.blockOne(vine, width, radius, boundary, back, obstacleAt)
     if lanes == nil then
         return nil, why
     end
-    local step = math.max(0.5, vine.spacing)
+    -- (02/12) traitement large (au moins WIDE_TWO écarts) : un couloir sur deux (couloirs entre les rangs 1-2, 3-4…,
+    -- plus le dernier si le nombre de rangs est impair), aucun couloir hors de la vigne
+    local every = 1
+    if vine.wide and not vine.straddle and (tonumber(width) or 0) >= V.WIDE_TWO * vine.spacing then
+        every = 2
+        local inner = {}
+        for _, l in ipairs(lanes) do
+            if l.v > vine.rows[1].v and l.v < vine.rows[#vine.rows].v then
+                inner[#inner + 1] = l
+            end
+        end
+        local kept = {}
+        for i = 1, #inner, 2 do
+            kept[#kept + 1] = inner[i]
+        end
+        if #inner > 0 and #inner % 2 == 0 then
+            kept[#kept + 1] = inner[#inner] -- nombre de rangs impair : le dernier rang avec le dernier couloir
+        end
+        log("vigne : traitement de %.1f m : un passage tous les deux couloirs (%d sur %d)", width, #kept, #lanes)
+        lanes = kept
+    end
+    -- (02/12) prétailleuse (vine.side) : un passage par RANG ; chaque rang garde ses deux couloirs (v et alt), le sens
+    -- de passage choisit celui qui met le rang du côté de l'outil (FieldPlanOrder.traverse) ; ligne du tracteur à
+    -- V.SIDE_REACH du rang (pas au milieu du couloir : les brosses n'atteignaient pas le rang)
+    local sideRows = nil
+    if vine.side ~= nil and not vine.straddle and every == 1 then
+        sideRows = {}
+        local half, tol = vine.spacing / 2, V.SIDE_LANE * vine.spacing
+        local function laneAt(v)
+            local best, bd = nil, tol
+            for i, l in ipairs(lanes) do
+                local d = math.abs(l.v - v)
+                if d <= bd then
+                    best, bd = i, d
+                end
+            end
+            return best
+        end
+        local alone = 0
+        for _, r in ipairs(vine.rows) do
+            local a, b = laneAt(r.v - half), laneAt(r.v + half)
+            if a ~= nil or b ~= nil then
+                local la, lb = lanes[a or b], b ~= nil and a ~= nil and lanes[b] or nil
+                local reach = math.min(V.SIDE_REACH, half)
+                local function toward(lv)
+                    return r.v + (lv >= r.v and reach or -reach)
+                end
+                local e = { v = toward(la.v), u1 = la.u1, u2 = la.u2, lane = a or b, row = r.v, side = vine.side }
+                if lb ~= nil then
+                    e.alt = { v = toward(lb.v), u1 = lb.u1, u2 = lb.u2, lane = b }
+                else
+                    alone = alone + 1
+                end
+                sideRows[#sideRows + 1] = e
+            end
+        end
+        log("vigne : prétailleuse à %s : un passage par rang (%d rangs, %d sans couloir de l'autre côté), tracteur à %.2f m du rang",
+            vine.side == "right" and "droite" or "gauche", #sideRows, alone, math.min(V.SIDE_REACH, half))
+    end
+    local step = math.max(0.5, vine.spacing * every)
     -- saut : assez de couloirs pour un demi-tour en avant (2 rayons), moitié - 1 au moins
-    local skip = math.max(1, math.min(V.SKIP_MAX, math.ceil(2 * radius / step) + 1))
-    local order = V.order(#lanes, skip)
+    local skip = math.max(1, math.min(vine.trailed and V.SKIP_MAX_TRAILED or V.SKIP_MAX, math.ceil(2 * radius / step) + 1))
+    if vine.straddle then
+        -- (02/12) vendangeuse : 3 rangs si le demi-tour en avant y tient (2 rayons), sinon 6
+        skip = V.STRADDLE_SKIPS[#V.STRADDLE_SKIPS]
+        for _, k in ipairs(V.STRADDLE_SKIPS) do
+            if k * step >= 2 * radius then
+                skip = k
+                break
+            end
+        end
+    end
+    local loose = vine.trailed and not vine.straddle or nil
+    if loose then
+        -- (02/12) outil traîné : demi-tour en avant, saut le plus court = 2 rayons (au plus SKIP_MAX_TRAILED)
+        skip = math.max(1, math.min(V.SKIP_MAX_TRAILED, math.ceil(2 * radius / step)))
+    end
+    local order = V.order(sideRows ~= nil and #sideRows or #lanes, skip, loose)
     local rows = {}
     for k, i in ipairs(order) do
-        local l = lanes[i]
-        rows[k] = { v = l.v, u1 = l.u1, u2 = l.u2, raw1 = l.u1, raw2 = l.u2, sin1 = 1, sin2 = 1, lane = i }
+        local l = sideRows ~= nil and sideRows[i] or lanes[i]
+        rows[k] = { v = l.v, u1 = l.u1, u2 = l.u2, raw1 = l.u1, raw2 = l.u2, sin1 = 1, sin2 = 1, lane = sideRows ~= nil and l.lane or i,
+            row = l.row, side = l.side, alt = l.alt }
     end
     local jump = math.huge
     for k = 2, #order do
@@ -918,7 +1063,7 @@ function V.rowTestFor(plan)
     if type(plan) ~= "table" or plan.vine ~= true or type(plan.boundary) ~= "table" or #plan.boundary < 3 then
         return nil
     end
-    local inp = { boundary = plan.boundary }
+    local inp = { boundary = plan.boundary, vineStraddle = plan.vineStraddle == true }
     local ok = pcall(V.attach, inp)
     if not ok or inp.vine == nil then
         return nil

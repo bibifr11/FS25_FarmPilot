@@ -566,7 +566,7 @@ function LoaderTask:driveToSiloCommonPoint(dt)
     end
 -- [FP-DEBUT Chargeur-conduite 1.4.2.4]
 -- [FP-DEBUT Chargeur-direction 1.4.2.6]
-    -- (29/11) « marche avant seulement » enlevée : dans le box il doit pouvoir reculer (capture de Fabien 09h54)
+    -- (29/11) « marche avant seulement » enlevée : dans le box il doit pouvoir reculer (capture 09h54)
 -- [FP-FIN Chargeur-direction 1.4.2.6]
 -- [FP-FIN Chargeur-conduite 1.4.2.4]
 -- [FP-DEBUT Chargeur-fourche-sol 1.4.2.8]
@@ -698,7 +698,7 @@ end
 -- - Aller au silo (actions 0 et 1) : marche avant seulement, plus de manoeuvre en marche arrière qui braque.
 -- - Sortie du silo plein (action 6) : marche arrière TOUT DROIT (roues droites), lente, jusqu'au point de sortie
 --   (ou quand il s'en éloigne de nouveau, ou après REVERSE_MAX m), puis suite normale.
--- - Logs (demande de Fabien « des logs pour tout ») : changements d'état/action, de stratégie de conduite, de
+-- - Logs (demande « des logs pour tout ») : changements d'état/action, de stratégie de conduite, de
 --   position du godet ; et chaque seconde : vitesse, sens, braquage, cible, godet (hauteur, angle, état), silo
 --   (godet dans le silo, rangée, litres dans la rangée), remplissage.
 ADLoaderJob.REVERSE_SPEED = 6     -- km/h en sortie de silo
@@ -1099,7 +1099,7 @@ function LoaderTask:getI18nInfo()
 end
 
 -- [FP-DEBUT Chargeur-fourche-sol 1.4.2.8]
--- (29/11) Demandes de Fabien après la 1.4.2.7 :
+-- (29/11) Demandes après la 1.4.2.7 :
 -- - à vide, fourche au sol pour rouler (position « bas » d'origine = 1,1 m). Position « bas » godet vide :
 --   EMPTY_LOW_HEIGHT m. getShovelHeight rend la hauteur réelle + (1,1 - EMPTY_LOW_HEIGHT), et la cible de 1,1 m du
 --   code d'origine tombe donc à EMPTY_LOW_HEIGHT. Godet plein : 1,1 m comme avant.
@@ -1136,7 +1136,7 @@ end
 -- [FP-FIN Chargeur-fourche-sol 1.4.2.8]
 
 -- [FP-DEBUT Chargeur-bras-bas 1.4.3.0]
--- (29/11) Accord de Fabien 12h57 : comme Courseplay, godet plein roulé bras bas (FULL_LOW_HEIGHT m) en sortie de
+-- (29/11) Accord 12h57 : comme Courseplay, godet plein roulé bras bas (FULL_LOW_HEIGHT m) en sortie de
 -- silo (recul, action 6) et vers la benne (action 7), au lieu de 1,1 m (position « bas ») et 2,1 m (position
 -- « route »). Levée à 4,7 m inchangée : RAISE_DIST = 12 m
 -- se mesure entre les centres des véhicules ; godet à environ 7 m du centre de la benne, comme Courseplay. Même méthode que la fourche vide : la
@@ -1159,7 +1159,7 @@ end
 -- [FP-FIN Chargeur-bras-bas 1.4.3.0]
 
 -- [FP-DEBUT Chargeur-fourche-plate 1.4.4.5]
--- (29/11 soir, log 19h50-19h54 en 1.4.4.4, capture de Fabien : « la fourche ne pose pas au sol et pas droite »,
+-- (29/11 soir, log 19h50-19h54 en 1.4.4.4, capture : « la fourche ne pose pas au sol et pas droite »,
 -- « il démarre pas », « zig-zag en reculant »)
 -- Causes :
 -- 1. La position « bas » d'origine relève la fourche de 0,3 rad (log : angle 75 deg) et vise 1,1 m. Le décalage de
@@ -1338,7 +1338,7 @@ end
 -- [FP-FIN Chargeur-fourche-plate 1.4.4.5]
 
 -- [FP-DEBUT Chargeur-ligne-sol 1.4.4.6]
--- (29/11 20h35, log 1.4.4.5 + capture de Fabien : entre de travers dans le silo (45 deg), bute, fourche pas au sol,
+-- (29/11 20h35, log 1.4.4.5 + capture : entre de travers dans le silo (45 deg), bute, fourche pas au sol,
 -- reste à 33 %, avance « contre le silo »). Lu dans Courseplay (FS25_Courseplay.zip.bak) :
 --   - CpShovelPositions.setShovelPosition : hauteur du godet mesurée par rapport au chargeur lui-même (son nœud
 --     racine), pas au terrain ; chargement 0 à 0,1 m, godet à plat (91-92 deg).

@@ -169,6 +169,12 @@ function FPPlan.hashInput(input)
         FPPlanVines.attach(input)
         if input.vine ~= nil then
             add("vigne2" .. FPPlanVines.hashText(input.vine)) -- (01/12) 2 : bouts de rangs courts, tracteur à sa largeur
+            -- (02/12) outil traîné : demi-tours en avant, autre ordre des couloirs (FieldPlanVines.orderCore loose)
+            local v1 = type(input.vehicles) == "table" and input.vehicles[1] or nil
+            local h1 = type(v1) == "table" and v1.hitch or input.hitch
+            if type(h1) == "table" and h1.kind ~= "porte" then
+                add("T")
+            end
         end
     end
     add("b")
@@ -518,10 +524,18 @@ local function run(job, tick)
     if d.vine ~= nil then
         -- (01/12) vigne : aucune fourrière, lignes dans le sens des rangs, demi-tours au bout des rangs
         d.headlandCount, d.headlandFirst, d.angle = 0, false, d.vine.angle
+        d.entrySquare = false -- (02/12) vendangeuse : jamais de carré d'entrée dans une vigne
         FPPlan.log("vigne dans le champ : %d rangs, plan de vigne (aucune fourrière, lignes entre les rangs)", #d.vine.rows)
         -- (01/12, vigne 249 : demi-tours tous « dans un ilot » au bord du couloir) les manœuvres comptaient un tracteur
         -- de 2,8 m (largeur par défaut) dans un couloir de 3 m : tracteur compté à la place libre du couloir
         local v1 = d.vehicles[1]
+        -- (02/12) outil traîné : pas de manœuvre en Y, demi-tour en avant vers un couloir plus loin (FPPlanVines.SKIP_MAX_TRAILED)
+        d.vine.trailed = type(v1.hitch) == "table" and v1.hitch.kind ~= "porte" or nil
+        if d.vine.side ~= nil then
+            -- (02/12) prétailleuse : le tracteur roule au milieu du couloir, l'outil d'un côté atteint le rang
+            FPPlan.log("vigne : prétailleuse : tracteur au milieu du couloir (décalage de l'outil %.1f m ignoré)", tonumber(v1.offsetX) or 0)
+            v1.offsetX = 0
+        end
         if v1.tractor == nil then
             v1.tractor = { width = d.vine.spacing - 2 * FPPlanVines.ROW_HALF - 0.3 }
             FPPlan.log("vigne : tracteur compté %.1f m de large pour les demi-tours (place du couloir)", v1.tractor.width)
@@ -571,7 +585,7 @@ local function run(job, tick)
             warnings[#warnings + 1] = string.format("1er tour écarté de %d obstacle(s) du bord (%s), culture au pied laissée", places, tostring(what))
         end
     end
-    job.progress = 0.2
+    job.progress = 0.03 -- (01/12) avancement affiché au HUD : le gros du calcul est l'ordre et les demi-tours (O.region)
 
     -- 2. limite du centre
     local centerLoops
@@ -627,11 +641,11 @@ local function run(job, tick)
     else
         angle = angle or 0
     end
-    job.progress = 0.5
+    job.progress = 0.06
 
     -- 4. bandes par véhicule, îlots, passes, blocs
     local frame = rowsM.frame(angle)
-    frame.pipeSide = FPPlanHarvest ~= nil and FPPlanHarvest.side(input) or nil -- (récolte) lignes en circuit, goulotte vers le récolté, voir FieldPlanHarvest.lua
+    frame.pipeSide = d.vine == nil and FPPlanHarvest ~= nil and FPPlanHarvest.side(input) or nil -- (récolte) lignes en circuit, goulotte vers le récolté, voir FieldPlanHarvest.lua
     local _, vmin, vmax = rowsM.edges(frame, centerLoops, H, nil)
     -- bandes calculées à la largeur utile (largeur − chevauchement) : chevauchement à chaque jointure
     local stepVehicles = {}
@@ -712,7 +726,21 @@ local function run(job, tick)
             backMarker = v.backMarker, canReverse = v.canReverse, rings = myRings, islands = myIslands, blocks = blocks, square = (i == 1 and d.entrySquare) }
         FPPlan.log("véhicule %s (%.1f m) : %d tour(s), %d bloc(s), %d îlot(s)", v.id, v.width, #myRings, #blocks, #myIslands)
     end
-    job.progress = 0.6
+    job.progress = 0.08
+    -- (01/12) morceaux attendus pour l'avancement (O.region) : par sens essayé et par véhicule, entrée + tours + îlots +
+    -- lignes (deux ordres essayés) ; estimation, l'avancement ne dépasse jamais 97 % avant la fin
+    do
+        local units = 0
+        for _, pv in ipairs(perV) do
+            local rows = 0
+            for _, b in ipairs(pv.blocks or {}) do
+                rows = rows + (b.rows ~= nil and #b.rows or 0)
+            end
+            units = units + 1 + #(pv.rings or {}) + #(pv.islands or {}) + rows * 2
+        end
+        local dirs = (FPPlanDirection ~= nil and d.dirMode == FPPlanDirection.AUTO) and 2 or 1
+        job.progressUnits = math.max(1, units * dirs)
+    end
 
     -- 5. ordre et points de passage
     local islandPolys = {}
@@ -898,7 +926,7 @@ local function run(job, tick)
     FPPlan.log("manœuvres : %d, dont %d avec recul, %d invalide(s), %d ligne(s) ou fourrière(s) raccourcie(s)%s", man.count, man.reverse,
         man.invalid, man.shortened,
         FPManeuver == nil and " (catalogue absent : demi-tours simples)" or "")
-    job.progress = 0.8
+    job.progress = 0.97
 
     -- 6. couverture
     local cov
@@ -948,6 +976,7 @@ local function run(job, tick)
         boundary = d.boundary,
         clockwise = clockwise, -- (18/11) sens des tours retenu
         vine = d.vine ~= nil or nil, -- (01/12) plan de vigne (FieldPlanVines.lua)
+        vineStraddle = d.vine ~= nil and d.vine.straddle == true or nil, -- (02/12) vendangeuse : lignes sur les rangs
         vineGen = d.vine ~= nil and FPPlanVines.PLAN_VERSION or nil, -- (01/12) version du plan de vigne (FieldPlanStale.sameInput)
         direction = dirInfo, -- (18/11) { mode, clockwise, name, reason, pipeToCrop, windrowOut } (FieldPlanDirection.lua)
     }
@@ -1326,7 +1355,7 @@ function Job:stepReplay0(clock)
 
     if st.phase == "debut" then
         self.cont = nil
-        st.rp = { level = { seq = 0, memo = {} }, fresh = 0 }
+        st.rp = { level = { seq = 0, memo = {} }, fresh = 0, job = self } -- (01/12) job : avancement (O.region)
         local ok, err = pcall(self.runFn)
         if not ok then
             if st.tries == nil then

@@ -88,7 +88,7 @@ function ADDeliverJobs.newConfig()
 end
 
 function ADDeliverJobs.newTask()
-    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2, silo = "", point = "" } -- (30/11) silo/point : vider un silo couloir (DeliverSilo.lua)
+    return { ft = "", load = "", deliver = "", cmp = "<", pct = ADDeliverJobs.DEFAULT_PCT, prio = 2, silo = "", point = "", queue = "" } -- (30/11) silo/point : vider un silo couloir (DeliverSilo.lua) ; (02/12) queue : marqueur d'attente si le point est occupé ("" = 30 m avant)
 end
 
 function ADDeliverJobs.encode(cfg)
@@ -97,7 +97,7 @@ function ADDeliverJobs.encode(cfg)
     end
     local parts = { "A=" .. (cfg.on and "1" or "0"), "W=" .. esc(cfg.wait) }
     for _, t in ipairs(cfg.tasks or {}) do
-        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), (t.cmp == ">" or t.cmp == "=") and t.cmp or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2), esc(t.silo or ""), esc(t.point or "") }, "|")
+        parts[#parts + 1] = "T=" .. table.concat({ esc(t.ft), esc(t.load), esc(t.deliver), (t.cmp == ">" or t.cmp == "=") and t.cmp or "<", tostring(math.floor(t.pct or 0)), tostring(t.prio or 2), esc(t.silo or ""), esc(t.point or ""), esc(t.queue or "") }, "|")
     end
     return table.concat(parts, ";")
 end
@@ -124,6 +124,7 @@ function ADDeliverJobs.decode(s)
             t.pct = math.max(0, math.min(100, tonumber(f[5] or "") or ADDeliverJobs.DEFAULT_PCT))
             t.prio = math.max(1, math.min(3, tonumber(f[6] or "") or 2))
             t.silo, t.point = unesc(f[7] or ""), unesc(f[8] or "")
+            t.queue = unesc(f[9] or "") -- (02/12) attente si occupé
             cfg.tasks[#cfg.tasks + 1] = t
         end
     end

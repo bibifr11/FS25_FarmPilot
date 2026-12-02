@@ -69,6 +69,26 @@ function ADFieldWorkMode.pipeSideOf(vehicle)
     return side == AutoDrive.CHASEPOS_RIGHT and "right" or "left"
 end
 
+-- (02/12) vendangeuse (enjambeur) : le véhicule ou un outil attelé a la coupe de vigne du jeu (spec_vineCutter) ;
+-- la machine passe au-dessus du rang (plan de vigne « enjambé », FieldPlanVines.straddle)
+function ADFieldWorkMode.isStraddle(vehicle)
+    if vehicle == nil then
+        return false
+    end
+    if vehicle.spec_vineCutter ~= nil then
+        return true
+    end
+    if AutoDrive ~= nil and AutoDrive.getAllImplements ~= nil then
+        local ok, all = FarmPilotCall(AutoDrive.getAllImplements, vehicle, true)
+        for _, o in pairs(ok and all or {}) do
+            if type(o) == "table" and o.spec_vineCutter ~= nil then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Enveloppes (posées au chargement)
 -- ------------------------------------------------------------------------------------------------------------
@@ -91,6 +111,16 @@ if FPToolProfile ~= nil and FPToolProfile.read ~= nil then
             local ok, side = FarmPilotCall(ADFieldWorkMode.pipeSideOf, vehicle)
             profile.pipeSide = ok and side or nil
         end
+        if profile ~= nil and profile.kind == "taille" and profile.vineSide == nil then
+            -- (02/12) prétailleuse : côté de l'outil (décalage du profil, repère du tracteur : x > 0 à gauche) ;
+            -- droite si l'outil est au milieu
+            local ox = tonumber(profile.offsetX) or 0
+            profile.vineSide = ox > 0.2 and "left" or "right"
+        end
+        if profile ~= nil and profile.straddle == nil then
+            local ok, st = FarmPilotCall(ADFieldWorkMode.isStraddle, vehicle)
+            profile.straddle = ok and st == true or nil
+        end
         return profile, why
     end
 end
@@ -100,6 +130,17 @@ local baseSettings = ADFieldWorkMode.makeSettings
 function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
     local s = baseSettings(fieldNum, slots, entry)
     local first = slots ~= nil and slots[1] ~= nil and slots[1].profile or nil
+    if first ~= nil and first.straddle == true then
+        s.vineStraddle = true
+        s.signature = s.signature .. ";enjambeur"
+        trace("champ %s : vendangeuse : plan de vigne sur les rangs (roues dans les couloirs)", tostring(fieldNum))
+    end
+    if first ~= nil and first.vineSide ~= nil then
+        s.vineSide = first.vineSide
+        s.signature = s.signature .. ";taille=" .. first.vineSide
+        trace("champ %s : prétailleuse à %s (décalage %.1f m) : un passage par rang, rang du côté de l'outil", tostring(fieldNum),
+            first.vineSide == "right" and "droite" or "gauche", tonumber(first.offsetX) or 0)
+    end
     if ADFieldWorkMode.isHarvestProfile(first) then
         local side = first.pipeSide
         if side == nil and slots[1].vehicle ~= nil then
@@ -122,7 +163,72 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside)
     if settings ~= nil and settings.pipeSide ~= nil then
         input.pipeSide = settings.pipeSide
     end
+    if settings ~= nil and settings.vineStraddle == true then
+        input.vineStraddle = true
+    end
+    -- (02/12) vigne, traitement (pulvé, outil large au-dessus des rangs) : largeur de travail sans contrôle au couloir,
+    -- un passage par couloir ou tous les deux couloirs (FieldPlanVines)
+    if settings ~= nil and settings.kind == "traitement" then
+        input.vineWide = true
+    end
+    if settings ~= nil and settings.vineSide ~= nil then
+        input.vineSide = settings.vineSide
+    end
     return input
+end
+
+-- (02/12) vendangeuse : restes de rangs (pleine dans le rang, FieldWorkTaskHarvest.vineDrain) notés dans fpWork,
+-- faits un par un à la fin de la part, entrés par le bout déjà récolté (même passage que les fourrières sautées,
+-- AutonomousFieldWorkHeadFirst.lua : headSkip + headPass)
+local function workOf(key)
+    local job = ADFieldWorkMode.jobs ~= nil and ADFieldWorkMode.jobs[key] or nil
+    if job ~= nil and job.settings ~= nil then
+        return job.settings.fpWork
+    end
+    if FPPlanStore == nil then
+        return nil
+    end
+    local _, settings = FPPlanStore.get(key)
+    return settings ~= nil and settings.fpWork or nil
+end
+
+function ADFieldWorkMode.noteVineLeft(ctx, a, b)
+    local work = ctx ~= nil and workOf(ctx.key) or nil
+    if work == nil or a == nil or b == nil or a > b then
+        return
+    end
+    work.vineLeft = work.vineLeft or {}
+    local list = work.vineLeft[ctx.vid] or {}
+    work.vineLeft[ctx.vid] = list
+    list[#list + 1] = { from = a, to = b }
+    trace("plan « %s », part %s : reste de rang points %d à %d noté (%d à faire à la fin)", tostring(ctx.key), tostring(ctx.vid), a, b, #list)
+end
+
+local baseOnFinished = ADFieldWorkMode.onFinished
+if baseOnFinished ~= nil then
+    function ADFieldWorkMode.onFinished(mode, ctx)
+        if ctx ~= nil and not ctx.ended and mode.fieldWorkCtx == ctx then
+            local work = workOf(ctx.key)
+            local list = work ~= nil and work.vineLeft ~= nil and work.vineLeft[ctx.vid] or nil
+            local pending = work ~= nil and work.headSkip ~= nil and work.headSkip[ctx.vid] or nil
+            if list ~= nil and #list > 0 and (pending == nil or ctx.passTo ~= nil) then
+                local pc = table.remove(list, 1)
+                work.headSkip = work.headSkip or {}
+                work.headPass = work.headPass or {}
+                work.headSkip[ctx.vid] = { from = pc.from, to = pc.to }
+                work.headPass[ctx.vid] = true
+                ADFieldWorkMode.endTask(mode, ctx)
+                trace("plan « %s », part %s : vendangeuse : reste de rang (points %d à %d) fait maintenant, %d autre(s) ensuite",
+                    tostring(ctx.key), tostring(ctx.vid), pc.from, pc.to, #list)
+                local nctx = { fieldId = ctx.fieldId, fieldNum = ctx.fieldNum, field = ctx.field, profile = ctx.profile, uid = ctx.uid, key = ctx.key,
+                    vid = ctx.vid, ready = true, slot = ctx.slot, teamSize = ctx.teamSize, why = "reste de rang", startIndex = pc.from }
+                mode.fieldWorkCtx = nctx
+                ADFieldWorkMode.startWork(mode)
+                return
+            end
+        end
+        return baseOnFinished(mode, ctx)
+    end
 end
 
 -- pas de cuve « vide » à surveiller pour la récolte

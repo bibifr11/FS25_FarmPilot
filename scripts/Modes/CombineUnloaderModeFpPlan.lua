@@ -172,7 +172,7 @@ if ADHarvestManager ~= nil and ADHarvestManager.isCombineDriverWorking ~= nil th
 end
 
 -- [FP-DEBUT Epinard-benne 1.4.3.7]
--- (29/11, Fabien : « le tracteur est appelé alors qu'elle n'est pas pleine, donc il suit et ça foire ») récolteuse à
+-- (29/11 : « le tracteur est appelé alors qu'elle n'est pas pleine, donc il suit et ça foire ») récolteuse à
 -- épinards (vidée seulement à l'arrêt, FieldWorkTaskHarvest.stopUnloadOnly) : benne appelée seulement quand elle
 -- attend à l'arrêt (pleine, ou arrêt anticipé en bout de rang) ; jamais de poursuite pendant la récolte
 if ADHarvestManager ~= nil and ADHarvestManager.isHarvesterActive ~= nil then

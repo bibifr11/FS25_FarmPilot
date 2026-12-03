@@ -30,6 +30,40 @@ local log = FieldWorkTask.log
 -- ------------------------------------------------------------------------------------------------------------
 T.OBSTACLE_WAIT = 10000     -- ms d'attente avant de traiter l'obstacle comme fixe
 T.OBSTACLE_CLEAR = 1500     -- ms sans obstacle vu = parti
+-- [FP-DEBUT Obstacle-vehicule-gare 1.5.7.8]
+T.OBSTACLE_PARKED_WAIT = 3000 -- ms : véhicule garé (personne ne le conduit) -> obstacle fixe
+function T.isParked(v)
+    if type(v) ~= "table" then
+        return false
+    end
+    local root = v
+    if v.getRootVehicle ~= nil then
+        local ok, r = pcall(v.getRootVehicle, v)
+        if ok and r ~= nil then
+            root = r
+        end
+    end
+    if root.getIsAIActive ~= nil then
+        local ok, ai = pcall(root.getIsAIActive, root)
+        if not ok or ai then
+            return false
+        end
+    end
+    if root.ad ~= nil and root.ad.stateModule ~= nil and root.ad.stateModule.isActive ~= nil then
+        local ok, on = pcall(root.ad.stateModule.isActive, root.ad.stateModule)
+        if not ok or on then
+            return false
+        end
+    end
+    if root.getIsControlled ~= nil then
+        local ok, c = pcall(root.getIsControlled, root)
+        if not ok or c then
+            return false -- un joueur est dedans : il peut le bouger
+        end
+    end
+    return root.getIsAIActive ~= nil -- véhicule du jeu lu ; objet inconnu : pas garé
+end
+-- [FP-FIN Obstacle-vehicule-gare 1.5.7.8]
 T.ZONE_MARGIN = 1.5         -- m autour de l'obstacle (îlot, zone interdite)
 T.JUMP_MARGIN = 3           -- m après l'obstacle avant de reprendre le rang
 T.BACKOFF = 8               -- m de recul au plus pour se dégager
@@ -45,6 +79,18 @@ local sqrt, abs, max = math.sqrt, math.abs, math.max
 -- ------------------------------------------------------------------------------------------------------------
 -- Détection
 -- ------------------------------------------------------------------------------------------------------------
+-- (02/12 soir) rayon des manœuvres recalculées : en vigne, outil porté, braquage à fond du tracteur + FPPlanVines.TURN_MARGIN
+-- (comme le plan) ; ailleurs le rayon du profil
+function T:vineTurnRadius(p)
+    local r0 = tonumber(p.tractorRadius)
+    local hitch = p.hitch
+    if self.opts ~= nil and self.opts.vineRows ~= nil and FPPlanVines ~= nil and FPPlanVines.TURN_MARGIN ~= nil and r0 ~= nil and r0 > 0
+        and (hitch == nil or hitch.kind == nil or hitch.kind == "porte") then
+        return math.min(p.turnRadius or math.huge, r0 + FPPlanVines.TURN_MARGIN)
+    end
+    return p.turnRadius
+end
+
 function T:onObstacle(o)
     if o == nil then
         return
@@ -102,6 +148,17 @@ function T:updateObstacle(dt)
             end
             return
         end
+        -- [FP-DEBUT Obstacle-vehicule-gare 1.5.7.8]
+        -- (2/12 21h11, 1.5.7.7, vigne 249) Mach 4R garé devant pendant un demi-tour : 10 s d'attente, demande de passage
+        -- (personne pour bouger), encore 10 s : à 16 s le joueur l'a poussé à la main. Véhicule que personne ne conduit
+        -- (ni ouvrier du jeu ni AutoDrive) : obstacle fixe au bout de OBSTACLE_PARKED_WAIT, contournement / recul.
+        if ob.o ~= nil and ob.o.vehicle ~= nil and not ob.parkedDone and now - ob.t0 >= T.OBSTACLE_PARKED_WAIT and T.isParked(ob.o.vehicle) then
+            ob.parkedDone = true
+            log("%s : %s garé, personne ne le conduit : obstacle fixe après %.0f s, dégagement", self:name(), tostring(ob.o.what), (now - ob.t0) / 1000)
+            self:obstacleRecalc()
+            return
+        end
+        -- [FP-FIN Obstacle-vehicule-gare 1.5.7.8]
         if now - ob.t0 >= T.OBSTACLE_WAIT and ob.o ~= nil and ob.o.vehicle ~= nil and not ob.askedWay then
             -- (22/11, 1.2.2.5) véhicule devant (souvent sa benne qui attend) : on lui demande de reculer, attente encore
             ob.askedWay = true
@@ -327,16 +384,30 @@ function T:catalogDetour(L)
     end
     local p = g.profile
     local w = self.wps[L]
+    local vine = self.opts ~= nil and self.opts.vineRows ~= nil
+    local sideX, sideEntry = nil, nil
+    if vine and p.vineSide ~= nil and FPPlanVines ~= nil and FPPlanVines.SIDE_REACH ~= nil then
+        sideX = p.vineSide == "left" and FPPlanVines.SIDE_REACH or -FPPlanVines.SIDE_REACH
+        local fm, bm = tonumber(p.frontMarker), tonumber(p.backMarker)
+        if fm ~= nil and bm ~= nil and bm > 0 and fm > bm then
+            sideEntry = (fm + bm) / 2 + FPPlanVines.ROW_END_CLEAR + FPPlanVines.LOWER_BEFORE + fm - bm
+        end
+    end
     local dx, dz = F.moveDir(self.wps, L)
     local ctx = {
         from = { x = ox, z = oz, dir = { x = hx, z = hz } },
         to = { x = w.x, z = w.z, dir = { x = dx, z = dz } },
-        turnRadius = p.turnRadius, width = p.width, frontMarker = p.frontMarker, backMarker = p.backMarker, hitch = p.hitch,
+        turnRadius = self:vineTurnRadius(p), width = p.width, frontMarker = p.frontMarker, backMarker = p.backMarker, hitch = p.hitch,
         canReverse = p.canReverse ~= false, field = field, islands = self:islandsWithObstacles(), outside = self.opts.outside,
         offsetX = p.offsetX,
         -- (23/11, 1.2.5.0) poteaux et arbres près du bord, comme au calcul du plan
         obstacleAt = FPPlanBorder ~= nil and ((self.opts.vineRows ~= nil and FPPlanBorder.vineProbe(FPPlanBorder.obstacleAt)) or FPPlanBorder.obstacleAt) or nil, -- (01/12) vigne : sans les pieds de vigne
         obstacleCache = self.obstacleCache,
+        -- (03/12) vigne : sonde des obstacles à 0,25 m de marge ; prétailleuse : brosses comptées et entrée dans le rang
+        -- en finissant le virage, comme au calcul du plan (FPPlanOrder.sideEntryAdvance)
+        obstHalf = vine and FPManeuverCheck ~= nil and FPManeuverCheck.OBST_HALF_VINE or nil,
+        sideToolX = sideX,
+        sideEntry = sideEntry,
         free = self:liveFree(),
     }
     -- (01/12) vigne : arrivée alignée dans le rang (ligne droite avant le premier piquet)
@@ -360,9 +431,22 @@ function T:catalogDetour(L)
     end
     -- jamais hors du champ (et de sa bordure permise)
     if self.io.onField ~= nil then
+        -- outil de côté (prétailleuse) : ses brosses longent le rang, le rang ne compte que pour le tracteur
+        local io = self.io
+        local sideRows = sideX ~= nil and io.opts ~= nil and io.opts.vineRows or nil
+        local function toolOnField(x, z)
+            if sideRows == nil then
+                return io:onField(x, z)
+            end
+            io.opts.vineRows = nil
+            local okF, r = pcall(io.onField, io, x, z)
+            io.opts.vineRows = sideRows
+            return okF and r
+        end
         for i, q in ipairs(pts) do
-            if not self.io:onField(q.x, q.z) or (q.tx ~= nil and not self.io:onField(q.tx, q.tz)) then
-                log("%s : manœuvre recalculée %s refusée : point %d hors du champ", self:name(), tostring(cand.kind), i)
+            if not toolOnField(q.x, q.z) or (q.tx ~= nil and not io:onField(q.tx, q.tz)) then
+                log("%s : manœuvre recalculée %s refusée : point %d hors du champ ou sur un rang (%.1f, %.1f)", self:name(),
+                    tostring(cand.kind), i, q.tx or q.x, q.tz or q.z)
                 return false
             end
         end
@@ -436,6 +520,7 @@ end
 -- Au plus VINE_REPOS_MAX fois par rang, ensuite arrêt (jamais d'entrée de travers).
 -- ------------------------------------------------------------------------------------------------------------
 T.VINE_REPOS_MAX = 3
+T.VINE_REPOS_STILL = 1.0 -- m : moins depuis le repositionnement précédent = pas bougé
 
 function T:vineReposition(L, why)
     if L == nil then
@@ -460,6 +545,20 @@ function T:vineReposition(L, why)
     log("%s : vigne : %s : repositionnement %d vers l'entrée du rang (point %d)", self:name(), why, n, L)
     self.leg = nil
     self.queue = {}
+    -- [FP-DEBUT Vigne-repos-recul-d-abord]
+    -- (3/12 18h46, 1.5.9.3, vigne 249 rang 3 : 3 repositionnements dans la même seconde sans bouger, la manœuvre
+    -- en avant revoyait aussitôt les pieds de vigne) pas bougé depuis le repositionnement précédent de ce rang :
+    -- recul d'abord (hors des rangs, T:backoff), pour avoir la place de s'aligner, puis nouvel essai
+    local px, pz = self.io:tractorPose()
+    local last = self.vineReposAt
+    self.vineReposAt = { L = L, x = px, z = pz }
+    if last ~= nil and last.L == L and px ~= nil and (px - last.x) ^ 2 + (pz - last.z) ^ 2 < T.VINE_REPOS_STILL ^ 2 then
+        log("%s : vigne : pas bougé depuis le repositionnement précédent : il recule d'abord pour avoir la place de s'aligner", self:name())
+        if self:backoff() then
+            return
+        end
+    end
+    -- [FP-FIN Vigne-repos-recul-d-abord]
     if self:catalogDetour(L) then
         return
     end
@@ -536,6 +635,19 @@ function T:backoff()
         log("%s : pas de place pour reculer%s", self:name(), left < T.BACKOFF_MIN and string.format(" (déjà %.0f m reculés depuis le dernier travail)", self.backoffTotal or 0) or "")
         return false
     end
+    -- [FP-DEBUT Vigne-pas-de-recul-dans-le-rang 1.5.8.7]
+    -- (2/12 22h22, 1.5.8.6, vigne 249 fin du rang 13 : demi-tour impossible, recul de 8 m sur son tracé = dans le rang
+    -- qu'il vient de faire, sans rien gagner, puis « Obstacle au demi-tour ») vigne : pas de recul qui finit dans un
+    -- couloir entre deux rangs
+    local vr = self.opts ~= nil and self.opts.vineRows or nil
+    if vr ~= nil and FPPlanVines ~= nil and FPPlanVines.inLane ~= nil then
+        local ok, inside = pcall(FPPlanVines.inLane, vr, px - hx * len, pz - hz * len, hx, hz)
+        if ok and inside then
+            log("%s : vigne : pas de recul de dégagement : il finirait dans le rang", self:name())
+            return false
+        end
+    end
+    -- [FP-FIN Vigne-pas-de-recul-dans-le-rang 1.5.8.7]
     self.backoffTotal = (self.backoffTotal or 0) + len
     local leg
     if g.trailed then

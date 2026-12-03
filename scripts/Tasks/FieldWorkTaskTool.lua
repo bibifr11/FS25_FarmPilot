@@ -159,8 +159,30 @@ function TT.lower(tools)
     end
 end
 
-TT.STOP_WITH_RAISE = { "spec_sowingMachine", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower", "spec_mulcher",
-    "spec_vinePrepruner" }
+-- [FP-DEBUT Outil-allume-au-travail 1.5.7.8]
+-- (2/12 21h10, 1.5.7.7, prétailleuse MP 122 dépliée au départ puis baissée) outil baissé mais pas mis en route :
+-- la mise en route n'était tentée qu'une fois, à la baisse. Pendant le travail (outil baissé), outil à mettre en
+-- route qui est arrêté : remis en route ; renvoie le nom des outils remis en route, et de ceux qui refusent.
+function TT.keepOn(tools)
+    local started, refused = nil, nil
+    for _, o in ipairs(tools) do
+        if needsTurnOn(o) and safe(o.getIsTurnedOn, o) ~= true then
+            local name = safe(o.getName, o) or "outil"
+            if safe(o.getCanBeTurnedOn, o) == true then
+                safe(o.setIsTurnedOn, o, true)
+                started = (started and started .. ", " or "") .. tostring(name)
+            else
+                refused = (refused and refused .. ", " or "") .. tostring(name)
+            end
+        end
+    end
+    return started, refused
+end
+-- [FP-FIN Outil-allume-au-travail 1.5.7.8]
+
+-- (03/12) prétailleuse retirée : elle reste en route pendant le demi-tour (relancée au bout du rang, l'entrée du rang
+-- suivant restait non taillée sur 0,5 m environ, le temps qu'elle tourne)
+TT.STOP_WITH_RAISE = { "spec_sowingMachine", "spec_sprayer", "spec_mower", "spec_tedder", "spec_windrower", "spec_mulcher" }
 
 local function stopsWithRaise(o)
     for _, name in ipairs(TT.STOP_WITH_RAISE) do
@@ -176,8 +198,13 @@ function TT.raise(tools)
         if stopsWithRaise(o) and needsTurnOn(o) and safe(o.getIsTurnedOn, o) == true then
             safe(o.setIsTurnedOn, o, false)
         end
+        local keepOn = o.spec_vinePrepruner ~= nil and needsTurnOn(o) and safe(o.getIsTurnedOn, o) == true
         if o.aiImplementEndLine ~= nil then
             safe(o.aiImplementEndLine, o)
+        end
+        if keepOn and safe(o.getIsTurnedOn, o) ~= true then
+            -- (03/12) prétailleuse arrêtée par la levée du jeu : remise en route aussitôt (en route pendant le demi-tour)
+            safe(o.setIsTurnedOn, o, true)
         end
         if o.setFoldMiddleState ~= nil and o.spec_foldable ~= nil and o.spec_foldable.foldMiddleAnimTime ~= nil then
             safe(o.setFoldMiddleState, o, false)
@@ -199,24 +226,31 @@ function TT.finish(tools)
 end
 
 function TT.isLowered(tools)
+    TT.notLoweredWhy = nil
     if #tools == 0 then
         return true
     end
     for _, o in ipairs(tools) do
+        local name = tostring(o.getName ~= nil and safe(o.getName, o) or "?")
         if o.getIsLowered ~= nil and not noLowering(o) and safe(o.getIsLowered, o, true) ~= true then
+            TT.notLoweredWhy = name .. " : attelage pas en bas"
             return false
         end
         local _, _, desc = jointOf(o)
-        if desc ~= nil and desc.isMoving == true then
+        if desc ~= nil and desc.isMoving == true and not noLowering(o) then -- outil jamais baissé : attelage pas suivi (vu « en mouvement » sans fin)
+            TT.notLoweredWhy = name .. " : attelage en mouvement"
             return false
         end
         if foldMoving(o) or ploughTurning(o) then
+            TT.notLoweredWhy = name .. " : repli / retournement en cours"
             return false
         end
         if o.getCanAIImplementContinueWork ~= nil and safe(o.getCanAIImplementContinueWork, o, false) == false then
+            TT.notLoweredWhy = name .. " : le jeu dit travail impossible (getCanAIImplementContinueWork)"
             return false
         end
         if needsTurnOn(o) and safe(o.getCanBeTurnedOn, o) == true and safe(o.getIsTurnedOn, o) ~= true then
+            TT.notLoweredWhy = name .. " : pas en route"
             return false
         end
     end

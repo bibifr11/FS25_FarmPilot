@@ -924,11 +924,9 @@
 		<text name="gui_ad_unloaderPick_title" text="Machine unloaders" />
 		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot chooses)" />
 		<text name="gui_ad_unloaderPick_attached" text="Attached trailer" />
-		<text name="gui_ad_unloaderPick_chosen" text="chosen" />
-		<text name="gui_ad_unloaderPick_back" text="← Back to tractors" />
-		<text name="gui_ad_unloaderPick_remove" text="Remove this tractor" />
-		<text name="gui_ad_unloaderPick_info" text="Tractors called by &quot;%s&quot; when auto call is on (white trailer). Nothing chosen: FarmPilot chooses by itself. Double click a tractor: chosen, then its trailers." />
-		<text name="gui_ad_unloaderPick_infoTractor" text="Trailers of &quot;%s&quot;: it takes one of them (attached first, else the nearest suitable one). Double click: chosen / not chosen. &quot;Attached trailer&quot;: the one it has." />
+		<text name="gui_ad_unloaderPick_info" text="Unloaders called by &quot;%s&quot; when auto call is on (white trailer). Nothing chosen: FarmPilot chooses by itself. Same tractor on two lines: it takes one of the trailers." />
+		<text name="gui_ad_unloaderPick_colTractor" text="Tractor" />
+		<text name="gui_ad_unloaderPick_colTrailer" text="Trailer" />
 		<text name="gui_ad_headerTractor_title" text="Header transport" />
 		<text name="gui_ad_headerTractor_tooltip" text="Vehicle for the header trailer" />
 		<text name="gui_ad_headerTractor_auto" text="Nearest free tractor" />

@@ -38,6 +38,22 @@ function ADSensor:handleSensors(vehicle, dt)
     for _, sensor in pairs(vehicle.ad.sensors) do
         sensor:updateSensor(dt)
     end
+    -- [FP-DEBUT Box-capteurs] débogage « Capteurs » : tous les capteurs dessinés, aussi ceux qui ne servent pas
+    -- en ce moment (dessin seul, sans mesure : leur état ne change pas)
+    if AutoDrive.getDebugChannelIsSet(AutoDrive.DC_SENSORINFO) then
+        for _, sensor in pairs(vehicle.ad.sensors) do
+            if not sensor:isEnabled() then
+                pcall(function()
+                    if sensor.getBoxShapes ~= nil then
+                        sensor:onDrawDebug(sensor:getBoxShapes(sensor.sensorParameters ~= nil and sensor.sensorParameters.minDynamicLength or nil))
+                    else
+                        sensor:onDrawDebug(sensor:getBoxShape())
+                    end
+                end)
+            end
+        end
+    end
+    -- [FP-FIN Box-capteurs]
 end
 
 function ADSensor:addSensorsToVehicle(vehicle)

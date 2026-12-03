@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8" standalone="no" ?>
 <!--
   FarmPilot : fenêtre « Bennes de la machine » (clic droit sur le bouton Appel auto des bennes d'une moissonneuse ou
-  d'une ensileuse) : tracteurs et remorques choisis. Même forme que headerTractorGUI.xml ; le code est dans
-  scripts/Gui/UnloaderPickGUI.lua.
+  d'une ensileuse). (02/12) tableau : une ligne par benne, colonne 1 tracteur, colonne 2 remorque, lignes à flèches
+  < valeur > (MultiTextOption, comme la fenêtre « Tassage du silo ») ; une ligne de plus apparaît quand la précédente a
+  un tracteur, 6 au plus. Le code est dans scripts/Gui/UnloaderPickGUI.lua ; profil fp_pickOption dans gui/guiProfiles.xml.
 -->
 <GUI onOpen="onOpen" onClose="onClose" onCreate="onCreate">
     <GuiElement profile="newLayer"/>
     <Bitmap profile="dialogFullscreenBg" />
-    <GuiElement profile="fs25_dialogBg" size="900px 600px">
+    <GuiElement profile="fs25_dialogBg" size="1120px 620px">
         <ThreePartBitmap profile="fp_dialogBgMiddleSmall" id="fpBgMiddle"/>
         <ThreePartBitmap profile="fp_dialogBgTopSmall" id="fpBgTop"/>
         <ThreePartBitmap profile="fp_dialogBgBottom" id="fpBgBottom"/>
@@ -17,25 +18,38 @@
 
             <ThreePartBitmap profile="ad_common_dialogTitleLineSeparator"/>
 
-            <BoxLayout profile="ad_common_hBox" height="90px">
-                <Text profile="ad_common_dialogText" id="infoText" text="" textAutoWidth="false" width="100%" textMaxNumLines="4"/>
+            <BoxLayout profile="ad_common_hBox" height="60px">
+                <Text profile="ad_common_dialogText" id="infoText" text="" textAutoWidth="false" width="100%" textMaxNumLines="2"/>
             </BoxLayout>
 
-            <BoxLayout absoluteSizeOffset="40px 230px" margin="0 0 0 10px">
-                <SmoothList id="settingsList" profile="ad_common_list" onDoubleClick="onDoubleClick">
-                    <ListItem profile="ad_common_listItem">
-                        <Text name="listItemText" profile="ad_common_listItemText"/>
-                        <Text name="listItemValue" profile="ad_common_listItemText" width="100%" textAlignment="right"/>
-                    </ListItem>
-                </SmoothList>
+            <GuiElement profile="fp_pickHead">
+                <Text profile="fp_siloRowLabel" position="70px 0px" size="480px 30px" textAlignment="center" text="$l10n_gui_ad_unloaderPick_colTractor"/>
+                <Text profile="fp_siloRowLabel" position="560px 0px" size="480px 30px" textAlignment="center" text="$l10n_gui_ad_unloaderPick_colTrailer"/>
+            </GuiElement>
 
-                <ThreePartBitmap profile="ad_common_listSliderBox">
-                    <Slider profile="ad_common_listSlider" dataElementId="settingsList" />
-                </ThreePartBitmap>
-            </BoxLayout>
+            <GuiElement profile="fp_pickPanel" id="pickPanel">
+                <Text profile="fp_siloRowLabel" position="10px 0px" size="60px 44px" id="lblRow1" text="1"/>
+                <MultiTextOption profile="fp_pickOption" position="70px 0px" id="optTractor1" name="tractor1" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px 0px" id="optTrailer1" name="trailer1" onClick="onClickTrailer" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -52px" size="60px 44px" id="lblRow2" text="2"/>
+                <MultiTextOption profile="fp_pickOption" position="70px -52px" id="optTractor2" name="tractor2" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px -52px" id="optTrailer2" name="trailer2" onClick="onClickTrailer" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -104px" size="60px 44px" id="lblRow3" text="3"/>
+                <MultiTextOption profile="fp_pickOption" position="70px -104px" id="optTractor3" name="tractor3" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px -104px" id="optTrailer3" name="trailer3" onClick="onClickTrailer" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -156px" size="60px 44px" id="lblRow4" text="4"/>
+                <MultiTextOption profile="fp_pickOption" position="70px -156px" id="optTractor4" name="tractor4" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px -156px" id="optTrailer4" name="trailer4" onClick="onClickTrailer" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -208px" size="60px 44px" id="lblRow5" text="5"/>
+                <MultiTextOption profile="fp_pickOption" position="70px -208px" id="optTractor5" name="tractor5" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px -208px" id="optTrailer5" name="trailer5" onClick="onClickTrailer" wrap="true"/>
+                <Text profile="fp_siloRowLabel" position="10px -260px" size="60px 44px" id="lblRow6" text="6"/>
+                <MultiTextOption profile="fp_pickOption" position="70px -260px" id="optTractor6" name="tractor6" onClick="onClickTractor" wrap="true"/>
+                <MultiTextOption profile="fp_pickOption" position="560px -260px" id="optTrailer6" name="trailer6" onClick="onClickTrailer" wrap="true"/>
+            </GuiElement>
 
             <BoxLayout profile="ad_common_dialogButtonBox">
-                <Button profile="buttonOK" text="$l10n_gui_ad_seeder_choose" onClick="onClickChoose" />
+                <Button profile="buttonOK" text="$l10n_gui_ad_unloaderPick_auto" onClick="onClickAuto" />
                 <Bitmap profile="fs25_dialogButtonBoxSeparator"/>
                 <Button profile="buttonBack" text="$l10n_button_back" onClick="onClickBack" />
             </BoxLayout>

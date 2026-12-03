@@ -225,7 +225,8 @@ function FPPlan.hashInput(input)
     add("g" .. hitchText(input.hitch) .. ":" .. num(input.frontMarker) .. ":" .. num(input.backMarker) .. ":" .. tostring(input.canReverse))
     for _, v in ipairs(input.vehicles or {}) do
         add("V" .. tostring(v.id) .. ":" .. num(v.width) .. ":" .. num(v.offsetX) .. ":" .. hitchText(v.hitch) .. ":"
-            .. num(v.frontMarker) .. ":" .. num(v.backMarker) .. ":" .. tostring(v.canReverse))
+            .. num(v.frontMarker) .. ":" .. num(v.backMarker) .. ":" .. tostring(v.canReverse)
+            .. (v.tractorRadius ~= nil and (":t" .. num(v.tractorRadius)) or "") .. (v.tractorWidth ~= nil and (":w" .. num(v.tractorWidth)) or ""))
     end
     local s = table.concat(parts, ";")
     local h1, h2 = 2166136261, 2166136261
@@ -330,6 +331,8 @@ local function prepare(input)
             overlap = ov, headlandOverlap = hov, step = v.width - ov,
             hitch = pick("hitch", nil), tractor = pick("tractor", nil), frontMarker = pick("frontMarker", 0), backMarker = pick("backMarker", 0),
             canReverse = pick("canReverse", true) ~= false,
+            tractorRadius = tonumber(v.tractorRadius), -- (02/12 soir) braquage à fond du tracteur (vigne)
+            tractorWidth = tonumber(v.tractorWidth), -- (03/12) largeur du tracteur (vigne)
         }
         sumW = sumW + v.width - ov
     end
@@ -535,9 +538,25 @@ local function run(job, tick)
             -- (02/12) prétailleuse : le tracteur roule au milieu du couloir, l'outil d'un côté atteint le rang
             FPPlan.log("vigne : prétailleuse : tracteur au milieu du couloir (décalage de l'outil %.1f m ignoré)", tonumber(v1.offsetX) or 0)
             v1.offsetX = 0
+            -- (02/12 soir) brosses sur le rang, à FPPlanVines.SIDE_REACH du tracteur : comptées dans les demi-tours
+            v1.sideToolX = d.vine.side == "left" and FPPlanVines.SIDE_REACH or -FPPlanVines.SIDE_REACH
+        end
+        -- (02/12) vigne, outil porté : demi-tours braqués à fond (rayon du tracteur + TURN_MARGIN), pas la marge des
+        -- attelages lourds (x 1,25 + 0,5 : 4,6 m pour 3,3 m, demi-tours refusés au bout côté muret, vigne 249)
+        local r0 = tonumber(v1.tractorRadius)
+        if r0 ~= nil and r0 > 0 and not d.vine.trailed and r0 + FPPlanVines.TURN_MARGIN < d.radius then
+            FPPlan.log("vigne : demi-tours braqués à fond : rayon %.2f m (tracteur %.1f + %.2f) au lieu de %.1f m", r0 + FPPlanVines.TURN_MARGIN, r0, FPPlanVines.TURN_MARGIN, d.radius)
+            d.radius = r0 + FPPlanVines.TURN_MARGIN
+            d.cornerRadius = math.min(d.cornerRadius, d.radius)
         end
         if v1.tractor == nil then
             v1.tractor = { width = d.vine.spacing - 2 * FPPlanVines.ROW_HALF - 0.3 }
+            -- (03/12, vigne 249 : demi-tours à la main avec l'arrière du tracteur encore dans le rang) tracteur vigneron
+            -- plus étroit que la place du couloir : sa largeur du jeu
+            local tw = tonumber(v1.tractorWidth)
+            if tw ~= nil and tw > 0.8 and tw < v1.tractor.width then
+                v1.tractor.width = tw
+            end
             FPPlan.log("vigne : tracteur compté %.1f m de large pour les demi-tours (place du couloir)", v1.tractor.width)
         end
     end
@@ -722,7 +741,7 @@ local function run(job, tick)
                 myIslands[#myIslands + 1] = ir
             end
         end
-        perV[i] = { id = v.id, width = v.width, offsetX = v.offsetX, hitch = v.hitch, tractor = v.tractor, frontMarker = v.frontMarker,
+        perV[i] = { id = v.id, width = v.width, offsetX = v.offsetX, sideToolX = v.sideToolX, hitch = v.hitch, tractor = v.tractor, frontMarker = v.frontMarker,
             backMarker = v.backMarker, canReverse = v.canReverse, rings = myRings, islands = myIslands, blocks = blocks, square = (i == 1 and d.entrySquare) }
         FPPlan.log("véhicule %s (%.1f m) : %d tour(s), %d bloc(s), %d îlot(s)", v.id, v.width, #myRings, #blocks, #myIslands)
     end
@@ -929,6 +948,23 @@ local function run(job, tick)
     job.progress = 0.97
 
     -- 6. couverture
+    -- (03/12) prétailleuse entrée essieu au premier pied (FPPlanOrder.sideEntryAdvance) : début de rang travaillé en
+    -- finissant le virage, compté comme une passe
+    if d.vine ~= nil then
+        local n0 = #covInput
+        for i = 1, n0 do
+            local a = assembled[i]
+            local sc = a ~= nil and a.maneuvers ~= nil and a.maneuvers.sideCover or nil
+            if type(sc) == "table" and #sc > 0 then
+                local strips = {}
+                for k, s4 in ipairs(sc) do
+                    strips[#strips + 1] = { x = s4[1], z = s4[2], lower = true, row = "entree" .. k }
+                    strips[#strips + 1] = { x = s4[3], z = s4[4], raise = true, row = "entree" .. k }
+                end
+                covInput[#covInput + 1] = { width = covInput[i].width, waypoints = strips }
+            end
+        end
+    end
     local cov
     if d.vine ~= nil and vineLanes ~= nil and #vineLanes > 0 then
         local outer, holes = FPPlanVines.coverArea(d.vine, vineLanes, d.vehicles[1].width)
@@ -945,6 +981,15 @@ local function run(job, tick)
             nLate = nLate + FPPlanVines.lateLower(pv.waypoints, d.vine, vineLanes)
         end
         FPPlan.log("vigne : %d baisse(s) d'outil avancée(s) à %.1f m avant le premier piquet", nLate, FPPlanVines.LOWER_BEFORE)
+        -- (02/12 soir) prétailleuse : passes droites rapprochées du rang de l'outil (demi-tours et ordre inchangés)
+        if d.vine.side ~= nil and not d.vine.straddle then
+            local nSide = 0
+            for _, pv in pairs(perVehicle) do
+                nSide = nSide + FPPlanVines.sideShift(pv.waypoints, d.vine)
+            end
+            FPPlan.log("vigne : prétailleuse à %s : %d passe(s) décalée(s) de %.2f m vers le rang (tracteur à %.2f m du rang)",
+                d.vine.side == "right" and "droite" or "gauche", nSide, FPPlanVines.sideShiftOf(d.vine), d.vine.spacing / 2 - FPPlanVines.sideShiftOf(d.vine))
+        end
     end
 
     local headlands = {}

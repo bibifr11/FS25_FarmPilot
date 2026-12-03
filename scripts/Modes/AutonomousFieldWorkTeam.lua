@@ -138,7 +138,7 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
     for i, s in ipairs(slots) do
         local p = s.profile
         vehicles[i] = { id = s.id, width = p.width, offsetX = p.offsetX or 0, hitch = p.hitch, frontMarker = p.frontMarker,
-            backMarker = p.backMarker, canReverse = p.canReverse ~= false }
+            backMarker = p.backMarker, canReverse = p.canReverse ~= false, tractorRadius = p.tractorRadius, tractorWidth = p.tractorWidth }
         toolIds[i] = s.id
     end
     local radius, cornerRadius = 0, 0
@@ -343,6 +343,12 @@ end
 -- Fonction principale : la part de ce tracteur. Remplit ctx (key, vid, slot, teamSize, ready) ;
 -- true, « busy » (champ pris par une autre équipe) ou nil (aucun plan possible)
 -- ------------------------------------------------------------------------------------------------------------
+-- plan de vigne rangé d'une version des plans de vigne plus ancienne (voir FPPlanStale.sameInput)
+function ADFieldWorkMode.vineStale(plan)
+    return type(plan) == "table" and plan.vine == true and FPPlanVines ~= nil and FPPlanVines.PLAN_VERSION ~= nil
+        and (tonumber(plan.vineGen) or 1) < FPPlanVines.PLAN_VERSION
+end
+
 function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assigned)
     local uid = ctx.uid
     ADFieldWorkMode.purgeRoadJobs()
@@ -357,7 +363,16 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         -- (28/11) réglage Strict, plan rangé fait avec la bordure de 6 m : pas repris tel quel, recalculé dans le champ seul
         local strictOld = plan ~= nil and settings ~= nil and settings.borderFree ~= "strict" and FPPlanBorder ~= nil
             and FPPlanBorder.strictFor ~= nil and FPPlanBorder.strictFor(vehicle)
-        if taken then
+        -- (02/12) plan de vigne d'une version plus ancienne (réglage de la ligne changé) : pas repris tel quel, recalculé
+        -- et repris là où il est (sinon la reprise au bouton rejouait l'ancienne ligne)
+        local vineOld = not taken and not strictOld and ADFieldWorkMode.vineStale(plan)
+        if vineOld then
+            trace("%s : plan « %s » : plan de vigne version %s, version actuelle %s : recalculé, reprise sur place", nameOf(vehicle),
+                tostring(opts.key), tostring(plan.vineGen or 1), tostring(FPPlanVines.PLAN_VERSION))
+            opts.index = nil
+            taken = true
+            ctx.recalcHere = true
+        elseif taken then
             trace("%s : part %s du plan « %s » reprise par un autre tracteur ou finie : la part est recherchée de nouveau",
                 nameOf(vehicle), tostring(opts.vid), tostring(opts.key))
             opts.index = nil
@@ -405,6 +420,11 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         if st ~= nil and st.borderFree ~= "strict" then
             assigned = nil -- (28/11) réglage Strict, plan rangé fait avec la bordure hors champ : recalculé plus bas
         end
+    end
+    if assigned ~= nil and ADFieldWorkMode.vineStale(FPPlanStore.get(assigned.key)) then
+        trace("%s : plan « %s » : plan de vigne d'une version plus ancienne : recalculé", nameOf(vehicle), tostring(assigned.key))
+        assigned = nil
+        ctx.recalcHere = true
     end
     if assigned ~= nil then
         ctx.key, ctx.vid, ctx.ready, ctx.slot, ctx.teamSize = assigned.key, assigned.vid, true, assigned.slot, assigned.teamSize

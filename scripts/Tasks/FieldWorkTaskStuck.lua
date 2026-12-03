@@ -190,4 +190,20 @@ function T:catalogDetour(L)
     return baseCatalogDetour(self, L)
 end
 
+-- [FP-DEBUT Obstacle-recul-par-passage 1.5.8.3]
+-- (2/12 21h48, 1.5.8.1, vigne 249 : Mach 4R contourné au demi-tour de 21h45 avec son recul ; au demi-tour suivant
+-- revu au même endroit, plus de recul permis pour cet obstacle : « bloqué, réessaie » toutes les 10 s sans fin)
+-- recul de dégagement compté par obstacle ET par passage : remis à zéro quand le travail reprend (outil baissé),
+-- comme le total de recul (backoffTotal, BACKOFF m au plus depuis le dernier travail)
+local baseToolDownStuck = T.toolDown
+function T:toolDown(why, i)
+    if self.toolCmd ~= "down" then
+        for _, z in ipairs(self.obstacleZones or {}) do
+            z.backoffs = 0
+        end
+    end
+    return baseToolDownStuck(self, why, i)
+end
+-- [FP-FIN Obstacle-recul-par-passage 1.5.8.3]
+
 return T

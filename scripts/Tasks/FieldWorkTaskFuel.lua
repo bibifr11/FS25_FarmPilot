@@ -103,6 +103,11 @@ function T:updateFuel(dt)
     self.idx = self.fuelAt or self.idx
     log("%s : arrêté, outil levé : plein de carburant demandé (%.1f %%), reprise au point %d", self:name(), (self.fuelLevel or 0) * 100,
         self:getProgress())
+    -- (03/12) outils arrêtés avant de partir au plein (prétailleuse restée en route pendant les demi-tours : brosses
+    -- qui tournaient sur la route jusqu'à la pompe)
+    if self.io ~= nil and self.io.finishTool ~= nil then
+        self.io:finishTool()
+    end
     -- rappel en dernier : le mode arrête la tâche (abort) depuis ce rappel
     if self.opts.onFuelLow ~= nil then
         self.opts.onFuelLow(self.vehicle)

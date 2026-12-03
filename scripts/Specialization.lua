@@ -423,6 +423,57 @@ function AutoDrive:onReadStream(streamId, connection)
     end
 end
 
+-- (02/12 soir) trace d'une conduite à la main (FarmPilot arrêté, conducteur à bord) dans plan.xml : une ligne tous les
+-- DRIVER_TRACE_STEP m ou DRIVER_TRACE_TURN degrés : position et cap du tracteur, vitesse, sens, position de l'outil
+-- attelé ; une manœuvre faite à la main (demi-tour au bout d'une vigne) peut ensuite être relue et reproduite
+AutoDrive.DRIVER_TRACE_STEP = 0.5
+AutoDrive.DRIVER_TRACE_TURN = 5
+AutoDrive.DRIVER_TRACE_MAX_KMH = 15 -- (03/12) tracé seulement en manœuvre (au-dessus : route, rien à reproduire)
+function AutoDrive.recordDriverMoves(vehicle)
+    if ADTraces == nil or ADTraces.log == nil or vehicle.getIsEntered == nil or not vehicle:getIsEntered() then
+        vehicle.fpDriverTrace = nil
+        return
+    end
+    if vehicle.ad == nil or vehicle.ad.stateModule == nil or vehicle.ad.stateModule:isActive() then
+        vehicle.fpDriverTrace = nil
+        return
+    end
+    local node = vehicle.components ~= nil and vehicle.components[1] ~= nil and vehicle.components[1].node or vehicle.rootNode
+    if node == nil then
+        return
+    end
+    local speed = vehicle.getLastSpeed ~= nil and vehicle:getLastSpeed() or 0
+    if speed > AutoDrive.DRIVER_TRACE_MAX_KMH then
+        return
+    end
+    local x, _, z = getWorldTranslation(node)
+    local dx, _, dz = localDirectionToWorld(node, 0, 0, 1)
+    local cap = math.deg(math.atan2(dx, dz))
+    local last = vehicle.fpDriverTrace
+    if last ~= nil then
+        local moved = math.sqrt((x - last.x) ^ 2 + (z - last.z) ^ 2)
+        local turn = math.abs((cap - last.cap + 540) % 360 - 180)
+        if moved < AutoDrive.DRIVER_TRACE_STEP and turn < AutoDrive.DRIVER_TRACE_TURN then
+            return
+        end
+    end
+    vehicle.fpDriverTrace = { x = x, z = z, cap = cap }
+    local back = (vehicle.movingDirection or 0) < 0
+    local tool = ""
+    if vehicle.getAttachedImplements ~= nil then
+        for _, impl in pairs(vehicle:getAttachedImplements() or {}) do
+            local o = impl.object
+            if o ~= nil and o.rootNode ~= nil then
+                local tx, _, tz = getWorldTranslation(o.rootNode)
+                tool = string.format(", outil (%.2f, %.2f)", tx, tz)
+                break
+            end
+        end
+    end
+    -- (03/12) écrit directement, jamais dans le tampon d'un calcul de plan étalé (FPPlan.rp.buf)
+    ADTraces.log("[FP-Plan] conduite à la main : (%.2f, %.2f) cap %.1f°, %.1f km/h, %s%s", x, z, cap, speed, back and "arrière" or "avant", tool)
+end
+
 function AutoDrive:onUpdateTick(dt, isActiveForInput, isActiveForInputIgnoreSelection, isSelected)
     -- waypoints distances are updated once every ~2 frames
     -- self:resetClosestWayPoint()
@@ -431,6 +482,7 @@ function AutoDrive:onUpdateTick(dt, isActiveForInput, isActiveForInputIgnoreSele
     if self.isServer then
         self.ad.recordingModule:updateTick(dt, isActiveForInput, isActiveForInputIgnoreSelection, isSelected)
         AutoDrive.recordChopperTrail(self)
+        AutoDrive.recordDriverMoves(self)
 
         if AutoDrive.getSetting("FoldImplements", self) and self.ad.stateModule:isActive() then
             -- fold combine ladder if user exit the vehicle #679

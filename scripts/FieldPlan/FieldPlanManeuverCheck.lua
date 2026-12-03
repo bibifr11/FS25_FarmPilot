@@ -42,6 +42,8 @@ C.MISS_CELL = 0.5      -- m, maille de la mesure de surface manquée
 C.AXIS_COS = math.cos(math.rad(10)) -- tracteur « dans l'axe » de la passe suivante
 C.OBST_NEAR = 15.0     -- (21/11, 1.1.9.7) m du contour : obstacles fixes cherchés (poteau, arbre, haie) sur le tracé (coins compris)
 C.OBST_CELL = 0.5      -- m : case des sondes rangées (point du tracé ramené au centre de sa case)
+C.OBST_HALF_VINE = 0.5 -- (03/12) m : vigne, demi-côté de la sonde : demi-case + 0,25 m de marge (vigne 249 : muret vu 3 m
+                       -- avant l'endroit où le tracteur passe à la main sans le toucher)
 C.OBST_HALF = 1.1      -- m : demi-côté de la boîte de sonde : EDGE_TOL (outil réduit) + demi-case + 0,25 m de marge
 C.AHEAD_POSES = 40     -- poses regardées en avant pour la bande que l'outil va récolter
 
@@ -348,6 +350,54 @@ function C.imposedByPass(zone, pose, i, x, z, tool, hw, reach)
         and rx * fz.dx + rz * fz.dz <= zone.tractorReach
 end
 
+-- (03/12, vigne 249 : trois demi-tours faits à la main) prétailleuse portée à l'avant, passe suivante commencée
+-- essieu au premier pied (ctx.sideEntry, O.sideEntryAdvance) : avant le début de la passe, sur ctx.sideEntry m,
+-- - l'outil porté (bras au-dessus du rang, brosses contrôlées à part) entre en finissant le virage : permis à moins
+--   de |sideX| + sideW / 2 de la ligne (le couloir) ;
+-- - le tracteur, une fois dans l'axe du rang à 10° près (droit dès que les roues arrière entrent), dans le couloir :
+--   sa largeur comptée en vigne (place du couloir, 2,4 m pour 3 m) est plus large qu'un tracteur vigneron.
+-- Pas de rowConflict : rien à raccourcir.
+function C.sideEntryLane(ctx, zone, m, pose, x, z, tool, reach)
+    local adv = ctx.sideEntry
+    if adv == nil or m.sideX == nil then
+        return false
+    end
+    local tz = zone.to
+    local rx, rz = x - tz.x, z - tz.z
+    local along = rx * tz.dx + rz * tz.dz
+    if along < -(reach + adv) or along > zone.tractorReach then
+        return false
+    end
+    local lat = abs(-rx * tz.dz + rz * tz.dx)
+    if lat > abs(m.sideX) + m.sideW / 2 then
+        return false
+    end
+    if tool then
+        return true
+    end
+    local c, sn = math.cos(pose.h), math.sin(pose.h)
+    return c * tz.dx + sn * tz.dz > C.AXIS_COS
+end
+
+-- (02/12 soir) outil de côté (prétailleuse, m.sideX) : point sur le chemin de l'outil de la passe suivante (entrée)
+-- ou de la passe finie (sortie), à m.sideX de la ligne
+function C.sideOnPass(zone, m, i, x, z, reach, toExtra)
+    if i == 1 then
+        return true
+    end
+    local tol = m.sideW / 2 + C.CORRIDOR_TOL
+    local tz = zone.to
+    local rx, rz = x - tz.x, z - tz.z
+    -- (03/12) toExtra : passe suivante commencée plus loin dans le rang (prétailleuse, O.sideEntryAdvance) : les brosses
+    -- y sont déjà sur leur rang avant le début de la passe
+    if abs(-rx * tz.dz + rz * tz.dx - m.sideX) <= tol and rx * tz.dx + rz * tz.dz >= -(reach + (toExtra or 0)) then
+        return true
+    end
+    local fz = zone.from
+    rx, rz = x - fz.x, z - fz.z
+    return abs(-rx * fz.dz + rz * fz.dx - m.sideX) <= tol and rx * fz.dx + rz * fz.dz <= reach
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Contrôle du balayage d'un tracé
 -- ------------------------------------------------------------------------------------------------------------
@@ -402,7 +452,16 @@ function C.sweep(ctx, m, poses, zone, frame)
                             end
                         end
                     end
-                    if why ~= nil and C.imposedByPass(zone, pose, i, x, z, isTool[j], hw, reachFrom) then
+                    if why ~= nil and isTool[j] == "side" and C.sideOnPass(zone, m, i, x, z, reachFrom, ctx.sideEntry) then
+                        -- outil de côté sur son rang, à la fin de la passe ou à l'entrée de la suivante : c'est son
+                        -- travail, pas une raison de raccourcir la passe (vigne 249 : passes arrêtées avant le bout du rang)
+                        why = nil
+                        inField = false
+                    elseif why ~= nil and isTool[j] ~= "side" and C.sideEntryLane(ctx, zone, m, pose, x, z, isTool[j], reachFrom) then
+                        -- (03/12) prétailleuse : entrée dans le rang en finissant le virage (comme à la main, vigne 249)
+                        why = nil
+                        inField = false
+                    elseif why ~= nil and isTool[j] ~= "side" and C.imposedByPass(zone, pose, i, x, z, isTool[j], hw, reachFrom) then
                         -- position imposée par les passes elles-mêmes (fin de la passe, entrée dans la suivante) :
                         -- pas une faute de la manœuvre, signalée à part pour raccourcir la passe
                         rowConflict = rowConflict or why
@@ -422,6 +481,8 @@ function C.sweep(ctx, m, poses, zone, frame)
                         if zone.workFwd and C.onForwardPathBefore(poses, i, x, z, zone.halfW) then
                             -- (18/11) ensileuse : déjà récolté par son bec dans cette manœuvre
                             exempt = true
+                        elseif isTool[j] == "side" then
+                            exempt = C.sideOnPass(zone, m, i, x, z, reachFrom, ctx.sideEntry)
                         elseif isTool[j] then
                             if zone.working or (zone.workFwd and not pose.reverse) then
                                 -- (18/11) ensileuse : bec baissé en marche avant, il récolte ce qu'il balaie
@@ -491,7 +552,7 @@ function C.obstacle(ctx, fieldIdx, x, z)
             return v ~= false and v or nil
         end
     end
-    local ok, name = pcall(probe, (gx + 0.5) * cell, (gz + 0.5) * cell, C.OBST_HALF)
+    local ok, name = pcall(probe, (gx + 0.5) * cell, (gz + 0.5) * cell, ctx.obstHalf or C.OBST_HALF)
     local found = ok and name ~= nil and tostring(name) or nil
     if cache ~= nil then
         cache[key] = found or false

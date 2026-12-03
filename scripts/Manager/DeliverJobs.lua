@@ -1300,3 +1300,38 @@ end
 function DeliverWaitTask:getI18nInfo()
     return "$l10n_fp_deliver_waiting;" .. string.format(" (%d s)", math.max(0, math.ceil(self.timer / 1000)))
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (02/12) Copier / coller les réglages (Ctrl+C / Ctrl+V d'AutoDrive) : les tâches Charger et livrer suivent
+-- ------------------------------------------------------------------------------------------------------------
+-- Le presse-papiers d'AutoDrive (UserDataManager.lua) garde le mode, les destinations et les réglages du véhicule ;
+-- on y ajoute le texte des tâches (état #fpDeliverJobs). Coller : les tâches du camion copié remplacent celles du
+-- camion collé (rien de copié par une ancienne version : on n'y touche pas).
+if ADUserDataManager ~= nil and ADUserDataManager.getSettingsClipboard ~= nil then
+    local function clipboardOf(self, userId)
+        local uniqueId = self.isSinglePlayerOrHost and ADUserDataManager.SinglePlayer or userId
+        local user = uniqueId ~= nil and self.users ~= nil and self.users[uniqueId] or nil
+        return user ~= nil and user.settingsClipboard or nil
+    end
+
+    local baseCopy = ADUserDataManager.getSettingsClipboard
+    function ADUserDataManager:getSettingsClipboard(vehicle, userId)
+        baseCopy(self, vehicle, userId)
+        local clip = clipboardOf(self, userId)
+        local sm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule or nil
+        if clip ~= nil and sm ~= nil then
+            clip.fpDeliverJobs = sm.fpDeliverJobs or ""
+        end
+    end
+
+    local basePaste = ADUserDataManager.applySettingsClipboard
+    function ADUserDataManager:applySettingsClipboard(vehicle, userId)
+        basePaste(self, vehicle, userId)
+        local clip = clipboardOf(self, userId)
+        local sm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.stateModule or nil
+        if clip ~= nil and clip.fpDeliverJobs ~= nil and sm ~= nil and sm.setFpDeliverJobs ~= nil then
+            sm:setFpDeliverJobs(clip.fpDeliverJobs)
+            ADDeliverJobs.log("%s : tâches Charger et livrer collées (%d tâche(s))", nameOf(vehicle), #ADDeliverJobs.decode(clip.fpDeliverJobs).tasks)
+        end
+    end
+end

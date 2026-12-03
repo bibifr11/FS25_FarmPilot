@@ -741,7 +741,7 @@ function FPToolProfile.readRadius(vehicle, objects, notes)
         corner = math.max(corner, x)
     end
     local cornerRadius = round(math.min(corner, radius) * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1)
-    return round(radius * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1), detail, chains, cornerRadius
+    return round(radius * FPToolProfile.RADIUS_MARGIN + FPToolProfile.RADIUS_EXTRA, 0.1), detail, chains, cornerRadius, r0
 end
 
 -- attelage de l'outil principal : { kind = "porte" | "traine" | "semiporte", h, L }
@@ -954,7 +954,7 @@ function FPToolProfile.read(vehicle)
         notes[#notes + 1] = "plusieurs outils (" .. table.concat(list, ", ") .. ") : largeur max retenue"
     end
 
-    local turnRadius, radiusDetail, chains, cornerRadius = FPToolProfile.readRadius(vehicle, objects, notes)
+    local turnRadius, radiusDetail, chains, cornerRadius, tractorRadius = FPToolProfile.readRadius(vehicle, objects, notes)
     local hitch = FPToolProfile.hitchOf(vehicle, hitchObject, chains)
     local bodyWidth = FPToolProfile.bodyWidthOf(best.object, kind, best.width)
     if bodyWidth ~= nil then
@@ -992,6 +992,8 @@ function FPToolProfile.read(vehicle)
         width = round(best.width, FPToolProfile.WIDTH_STEP),
         offsetX = offsetX,
         turnRadius = turnRadius,
+        tractorRadius = tractorRadius, -- (02/12) braquage à fond du tracteur, sans marge (vigne : FPPlanVines.TURN_MARGIN)
+        tractorWidth = vehicle.size ~= nil and tonumber(vehicle.size.width) or nil, -- (03/12) largeur du tracteur (vigne)
         cornerRadius = cornerRadius, -- (28/11) arrondi des coins de fourrière (semi-porté en butée : suit le tracteur)
         canReverse = true,
         kind = kind,
@@ -1094,8 +1096,10 @@ function FPToolProfile.readWithFront(vehicle, front, base)
         p.toolId = table.concat(ids, "+")
     end
     p.label = table.concat(names, " + ")
-    local radius, _, chains, cornerR = FPToolProfile.readRadius(vehicle, own, notes)
+    local radius, _, chains, cornerR, r0 = FPToolProfile.readRadius(vehicle, own, notes)
     p.turnRadius = math.max(radius, bp ~= nil and tonumber(bp.turnRadius) or 0)
+    p.tractorRadius = bp == nil and r0 or nil
+    p.tractorWidth = bp == nil and vehicle.size ~= nil and tonumber(vehicle.size.width) or nil
     p.cornerRadius = math.max(cornerR or radius, bp ~= nil and tonumber(bp.cornerRadius or bp.turnRadius) or 0)
     if bp ~= nil then
         p.hitch = bp.hitch -- l'outil arrière décide des manœuvres

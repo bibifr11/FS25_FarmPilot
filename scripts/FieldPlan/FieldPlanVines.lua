@@ -38,11 +38,13 @@ V.MIN_SEGMENT = 1     -- m : segment plus court ignoré
 V.ROW_HALF = 0.15     -- m : demi-épaisseur d'un rang (pieds, piquets)
 V.SIDE_CLEAR = 0.05   -- m : jeu de chaque côté de l'outil dans un couloir
 V.END_EXTRA = 0.2     -- m : la ligne dépasse le bout des rangs de cette longueur plus l'arrière de l'outil : l'outil passe le dernier piquet de 0,20 m au plus et le virage commence (1/12 : était 5,5 puis 1,0)
-V.PLAN_VERSION = 13  -- version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12) ; 9 = outil 0,20 m au plus après le dernier piquet (1/12) ; 10 = traitement un couloir sur deux, outil traîné en avant (2/12) ; 11 = prétailleuse, rang du côté de l'outil (2/12) ; 12 = un couloir sur deux seulement si l'outil couvre deux couloirs (2/12), 13 = prétailleuse : tracteur à 0,93 m du rang (2/12)
+V.PLAN_VERSION = 22  -- version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12) ; 9 = outil 0,20 m au plus après le dernier piquet (1/12) ; 10 = traitement un couloir sur deux, outil traîné en avant (2/12) ; 11 = prétailleuse, rang du côté de l'outil (2/12) ; 12 = un couloir sur deux seulement si l'outil couvre deux couloirs (2/12), 13 = prétailleuse : tracteur à 0,93 m du rang (2/12), 14 = prétailleuse à 0,98 m (2/12), 15 = prétailleuse à 0,88 m (2/12), 16 = côté de la prétailleuse gardé dans les blocs, 1,40 m (2/12), 17 = prétailleuse : plan normal, tous les couloirs (2/12), 18 = passes rapprochées du rang de l'outil (2/12 soir), 19 = rang à 1,30 m, bouts droits des demi-tours décalés aussi (2/12 soir), 20 = brosses sur leur rang : passe jamais raccourcie (2/12 soir), 21 = demi-tours au braquage à fond + 0,25 m (2/12 soir), 22 = prétailleuse : passe commencée essieu au premier pied, sonde des obstacles à 0,25 m (3/12)
+V.TURN_MARGIN = 0.25     -- (02/12 soir) m : outil porté en vigne, rayon des demi-tours = braquage à fond du tracteur + cette marge
 V.SKIP_MAX = 3        -- « tourner à 3 rangs » : morceaux de 6 couloirs, demi-tours à 3 puis 2 couloirs (6 = tourner à 6 rangs)
 V.WIDE_TWO = 1.95          -- (02/12) traitement : largeur de travail >= 2 écarts de rangs (à 2,5 % près) = un passage tous les deux couloirs, le sol de deux couloirs couvert ; plus étroit (turbine 4 m) = chaque couloir
 V.SKIP_MAX_TRAILED = 7     -- (02/12) outil traîné : pas de manœuvre en Y, demi-tour en avant (2 rayons) quitte à tourner plus loin (4 ou 5 rangs)
-V.SIDE_REACH = 0.93        -- (02/12) prétailleuse : rang à cette distance du centre du tracteur (Provitis MP122 : brosses à 0,78 et 1,08 m de l'attelage, rang entre les deux)
+V.SIDE_ONE_PASS = false   -- (02/12) prétailleuse : un passage par rang coupé (demi-tours refusés en jeu, vigne 249) : plan de vigne normal, tous les couloirs
+V.SIDE_REACH = 1.30        -- (02/12 soir) prétailleuse : rang à cette distance du centre du tracteur ; en jeu 1,40 m : un peu trop loin, 10 cm de plus vers le rang suffisent
 V.SIDE_LANE = 0.3          -- (02/12) prétailleuse : couloir d'un rang cherché à un demi-écart, à 0,3 écart près
 V.STRADDLE_SKIPS = { 3, 6 } -- (02/12) vendangeuse : demi-tour vers un rang à 3 rangs, à 6 si le rayon ne passe pas
 V.AREA_SHARE = 0.05   -- part du champ occupée par la vigne à partir de laquelle le plan est un plan de vigne
@@ -708,6 +710,72 @@ function V.lateLower(wps, vine, lanes)
     return moved
 end
 
+-- (02/12 soir) prétailleuse (vine.side) : plan normal (tous les couloirs, milieu du couloir) ; chaque passe droite
+-- outil baissé (baisse -> levée, sans recul) est décalée vers le rang du côté de l'outil, tracteur à V.SIDE_REACH du rang
+function V.sideShiftOf(vine)
+    local half = vine.spacing / 2
+    return math.max(0, half - math.min(V.SIDE_REACH, half))
+end
+
+function V.sideShift(wps, vine)
+    if type(wps) ~= "table" or vine == nil or vine.side == nil then
+        return 0
+    end
+    local sh = V.sideShiftOf(vine)
+    if sh <= 0 then
+        return 0
+    end
+    local sg = vine.side == "left" and -1 or 1
+    local n, i = 0, 1
+    while i <= #wps do
+        local a = wps[i]
+        if a.lower == true and not a.reverse then
+            local j = i + 1
+            while j <= #wps and wps[j].raise ~= true and not wps[j].reverse do
+                j = j + 1
+            end
+            local b = wps[j]
+            if b ~= nil and b.raise == true and not b.reverse then
+                local dx, dz = b.x - a.x, b.z - a.z
+                local L = math.sqrt(dx * dx + dz * dz)
+                local straight = L > 2
+                if straight then
+                    for k = i + 1, j - 1 do
+                        local w = wps[k]
+                        if math.abs((w.x - a.x) * dz - (w.z - a.z) * dx) / L > 0.2 then
+                            straight = false
+                            break
+                        end
+                    end
+                end
+                if straight then
+                    -- droite du véhicule = (-dz, dx) (repère x, z du jeu, comme FieldPlanOrder.traverse)
+                    local ox, oz = -dz / L * sh * sg, dx / L * sh * sg
+                    -- bouts droits du demi-tour dans l'axe de la passe (arrivée et sortie) décalés aussi : le tracteur
+                    -- se décale dans la courbe, pas au moment de baisser l'outil
+                    local function onLine(w)
+                        return w ~= nil and not w.reverse and math.abs((w.x - a.x) * dz - (w.z - a.z) * dx) / L <= 0.2
+                    end
+                    local k0, k1 = i, j
+                    while k0 > 1 and onLine(wps[k0 - 1]) and not wps[k0 - 1].raise do
+                        k0 = k0 - 1
+                    end
+                    while k1 < #wps and onLine(wps[k1 + 1]) and not wps[k1 + 1].lower do
+                        k1 = k1 + 1
+                    end
+                    for k = k0, k1 do
+                        wps[k].x, wps[k].z = wps[k].x + ox, wps[k].z + oz
+                    end
+                    n = n + 1
+                end
+                i = j
+            end
+        end
+        i = i + 1
+    end
+    return n
+end
+
 -- bloc de lignes du générateur : les couloirs dans l'ordre avec saut ; nil, raison si l'outil ne passe pas
 -- (01/12, vigne 249 : petit bloc au bout de certains rangs, après une allée) blocs d'une vigne : morceaux de rangs
 -- voisins qui se chevauchent en long ; liste de sous-vignes { angle, rows, spacing, others } (les morceaux des autres
@@ -786,7 +854,10 @@ function V.split(vine)
                 end
             end
         end
-        out[#out + 1] = { angle = vine.angle, rows = rows, spacing = vine.spacing, others = #others > 0 and others or nil, straddle = vine.straddle }
+        -- (02/12) réglages de l'outil gardés dans chaque bloc (côté de la prétailleuse, pulvé un couloir sur deux, outil traîné) :
+        -- ils étaient perdus, la prétailleuse roulait au milieu du couloir
+        out[#out + 1] = { angle = vine.angle, rows = rows, spacing = vine.spacing, others = #others > 0 and others or nil, straddle = vine.straddle,
+            side = vine.side, wide = vine.wide, trailed = vine.trailed }
     end
     -- le plus grand bloc d'abord
     table.sort(out, function(a, c) return #a.rows > #c.rows end)
@@ -880,7 +951,7 @@ function V.blockOne(vine, width, radius, boundary, back, obstacleAt)
     -- de passage choisit celui qui met le rang du côté de l'outil (FieldPlanOrder.traverse) ; ligne du tracteur à
     -- V.SIDE_REACH du rang (pas au milieu du couloir : les brosses n'atteignaient pas le rang)
     local sideRows = nil
-    if vine.side ~= nil and not vine.straddle and every == 1 then
+    if V.SIDE_ONE_PASS and vine.side ~= nil and not vine.straddle and every == 1 then
         sideRows = {}
         local half, tol = vine.spacing / 2, V.SIDE_LANE * vine.spacing
         local function laneAt(v)
@@ -1056,6 +1127,30 @@ function V.inLane(test, x, z, hx, hz)
         end
     end
     return false
+end
+
+-- distance (m, signée) le long de (dx, dz) du point (x, z) au premier pied du couloir où il se trouve, ou nil
+function V.laneStakeDist(test, x, z, dx, dz)
+    local sets = test ~= nil and V.laneSets[test] or nil
+    if sets == nil or dx == nil then
+        return nil
+    end
+    local f, rows = sets[1].f, sets[1].rows
+    local u, v = FPPlanRows.toUV(f, x, z)
+    local hu, hv = FPPlanRows.toUV(f, dx, dz)
+    if math.abs(hv) > math.sin(V.LANE_ANG) then
+        return nil
+    end
+    for k = 1, #rows - 1 do
+        local a, b = rows[k], rows[k + 1]
+        if b.v - a.v <= V.MAX_SPACING and v > a.v and v < b.v then
+            if hu > 0 then
+                return math.min(a.u1, b.u1) - u
+            end
+            return u - math.max(a.u2, b.u2)
+        end
+    end
+    return nil
 end
 
 -- rangs d'un plan de vigne rangé (relus sur la carte avec son contour) : fonction de V.rowTest, ou nil

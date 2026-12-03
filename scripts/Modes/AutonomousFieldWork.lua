@@ -341,6 +341,16 @@ function ADFieldWorkMode.waitContour(mode, opts)
         or ADFieldWorkMode.soilProfile(vehicle) == nil or ADAutonomousManager == nil or ADAutonomousManager.nearField == nil then
         return false
     end
+    -- [FP-DEBUT Reprise-vigne-sans-contour 1.5.7.8]
+    -- (2/12 21h13, 1.5.7.7, 207 V + prétailleuse relancé dans la vigne 249 : « reprise exacte au point 277 » puis
+    -- « attente du contour du champ par le jeu » sur le champ du jeu le plus proche (118), outil replié pendant
+    -- l'attente, puis départ par la route qui ne traverse pas la vigne : bloqué). Vigne : plan fait sur les rangs,
+    -- jamais sur un contour du jeu : pas d'attente, reprise sur place.
+    local okV, vf = FarmPilotCall(ADFieldWorkMode.vineFieldOf, vehicle)
+    if okV and vf ~= nil then
+        return false
+    end
+    -- [FP-FIN Reprise-vigne-sans-contour 1.5.7.8]
     local okF, field = FarmPilotCall(ADAutonomousManager.nearField, vehicle)
     if not okF or field == nil then
         return false

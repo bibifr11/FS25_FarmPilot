@@ -130,6 +130,9 @@ local function toTool(m, p, d)
     return { x = p.x - m.a * d.x + m.ox * d.z, z = p.z - m.a * d.z - m.ox * d.x }
 end
 
+M.SIDE_LEAD_STEP = 0.5 -- (03/12) m : prétailleuse, virage repoussé par pas après la passe finie
+M.SIDE_LEAD_TRIES = 16
+
 local function prepare(ctx)
     local P = { ctx = ctx }
     P.m = K.model(ctx)
@@ -441,6 +444,20 @@ local function uturns(P, list, alignK, slide)
         end
         local a0 = max(0, eu + P.entry)
         local cand = build(core, a0, core.name)
+        if ctx.sideEntry ~= nil and cand ~= nil and not cand.valid then
+            -- (03/12) prétailleuse entrée essieu au premier pied : le virage commence plus loin après la passe finie
+            -- (tracteur sorti du rang), pas à pas tant qu'il est refusé
+            for k = 1, M.SIDE_LEAD_TRIES do
+                local c2 = build(core, a0 + k * M.SIDE_LEAD_STEP, core.name)
+                if c2 == nil then
+                    break
+                end
+                if c2.valid then
+                    cand = c2
+                    break
+                end
+            end
+        end
         if cand == nil then
             continue
         end

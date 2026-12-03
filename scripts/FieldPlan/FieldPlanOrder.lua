@@ -509,11 +509,13 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         from = { x = from.x, z = from.z, dir = unit(h0) },
         to = { x = to.x, z = to.z, dir = unit(h1) },
         turnRadius = bld.radius,
+        sideEntry = bld.sideEntry, -- (03/12) prétailleuse : passe suivante commencée à l'essieu au premier pied (O.sideEntryAdvance)
         width = bld.width,
         frontMarker = bld.vehicle.frontMarker,
         backMarker = bld.vehicle.backMarker,
         hitch = bld.vehicle.hitch,
         offsetX = bld.vehicle.offsetX or 0,
+        sideToolX = bld.vehicle.sideToolX,
         tractor = bld.vehicle.tractor,
         canReverse = bld.vehicle.canReverse,
         field = job.boundary,
@@ -527,6 +529,7 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         outside = job.outside,
         obstacleAt = job.obstacleAt, -- (21/11, 1.1.9.7) obstacle fixe touché par la manœuvre près du bord : candidat refusé
         obstacleCache = job.obstacleCache,
+        obstHalf = job.vine ~= nil and FPManeuverCheck ~= nil and FPManeuverCheck.OBST_HALF_VINE or nil, -- (03/12) vigne : marge 0,25 m
         tick = bld.tick,
         frontCorner = corner == true and job.chopper == true or nil, -- (18/11) ensileuse, voir FieldPlanChopperCorner.lua
     }
@@ -708,7 +711,51 @@ end
 -- reculée, puis début de la suivante avancé, d'environ la distance outil -> bout du tracteur, et nouvel essai ;
 -- lowerEarly : la coupe entre baissée dans la passe suivante puis recule, la baisse est mise à son entrée.
 -- Renvoie le début de la passe suivante (avancé ou non) et true si l'outil est déjà baissé.
+-- (03/12, vigne 249, demi-tour à la main au bout côté muret) prétailleuse portée à l'avant : le tracteur est droit dès
+-- que ses roues arrière entrent dans le rang ; l'outil (toujours en route) entre en finissant le virage. La passe
+-- suivante commence donc essieu arrière au premier pied (outil à zc devant), au lieu de tout l'attelage aligné avant
+-- le rang (4,7 m de plus, pas la place devant un muret). Rend la distance d'avance le long de la passe, ou 0.
+O.SIDE_ENTRY_SCAN = 14   -- m : premier pied cherché jusque-là devant le début de la passe
+O.SIDE_ENTRY_STEP = 0.1
+function O.sideEntryAdvance(bld, to, h1)
+    local job, veh = bld.job, bld.vehicle
+    if job == nil or job.vine == nil or veh == nil or veh.sideToolX == nil or FPPlanVines == nil or FPPlanVines.rowTest == nil then
+        return 0
+    end
+    local fm, bm = tonumber(veh.frontMarker), tonumber(veh.backMarker)
+    if fm == nil or bm == nil or bm <= 0 or fm <= bm then
+        return 0 -- outil pas devant le tracteur
+    end
+    local zc = (fm + bm) / 2
+    bld.sideRowTest = bld.sideRowTest or FPPlanVines.rowTest(job.vine)
+    local test = bld.sideRowTest
+    local dx, dz = math.cos(h1), math.sin(h1)
+    local half = (job.vine.spacing or 3) / 2
+    local s = 0
+    while s <= O.SIDE_ENTRY_SCAN do
+        local x, z = to.x + s * dx, to.z + s * dz
+        if test(x - dz * half, z + dx * half) or test(x + dz * half, z - dx * half) then
+            -- s : ROW_END_CLEAR avant le premier pied d'un des deux rangs du couloir ; essieu arrière au pied = outil à zc devant
+            return math.max(0, s + FPPlanVines.ROW_END_CLEAR + zc)
+        end
+        s = s + O.SIDE_ENTRY_STEP
+    end
+    return 0
+end
+
 function O.maneuver(bld, from, h0, to, h1, nextEnd)
+    local to0 = to
+    local adv = O.sideEntryAdvance(bld, to, h1)
+    if adv > 0.05 then
+        to = { x = to.x + adv * math.cos(h1), z = to.z + adv * math.sin(h1) }
+    end
+    bld.sideEntry = adv > 0.05 and adv or nil
+    if bld.sideEntry ~= nil and bld.stats ~= nil then
+        -- couverture : l'outil (toujours en route) travaille ce bout en finissant le virage (FieldPlanGenerator, 6.)
+        bld.stats.sideCover = bld.stats.sideCover or {}
+        local sc = bld.stats.sideCover
+        sc[#sc + 1] = { to0.x, to0.z, to.x, to.z }
+    end
     local cand, why, present, ctx = O.callCatalog(bld, from, h0, to, h1, false)
     local tries = 0
     while cand ~= nil and cand.rowConflict ~= nil and tries < 2 do
@@ -2959,7 +3006,7 @@ function O.assemble(job, v, tick)
         job.warnings[#job.warnings + 1] = string.format("véhicule %s : %d autre(s) manœuvre(s) à vérifier", tostring(v.id),
             st.warned - O.MAX_WARNINGS)
     end
-    return bld.wps, { count = st.count, reverse = st.reverse, invalid = st.invalid, shortened = st.shortened }
+    return bld.wps, { count = st.count, reverse = st.reverse, invalid = st.invalid, shortened = st.shortened, sideCover = st.sideCover }
 end
 
 -- position du tracteur pour chaque point (tx, tz) : outil décalé de offsetX vers la gauche du véhicule

@@ -15,6 +15,8 @@
 --   proche à 500 kg près ; s'il n'y en a pas, à 750 kg, puis à 1 t (à égalité : celle attelée, puis la plus lourde).
 --   « Pas de masse » compte comme une masse de 0 kg. (19/11) Rien à 1 t près : la plus proche quand même (une masse
 --   trop légère vaut mieux que rien) ; la sienne si c'est elle la plus proche. Masses vues au journal.
+-- - (03/12) Sans masse attelée : moins de MIN_NEEDED kg conseillés = pas de masse ; à partir de MIN_NEEDED, il prend
+--   toujours une masse (la plus proche du conseil, mêmes paliers), « pas de masse » n'est plus un choix.
 -- - Masses possibles : celles posées dans une zone des masses (MassZoneManager.lua), dételées, de la ferme, qui
 --   s'attellent à l'avant de ce tracteur, et qu'aucun autre tracteur ne va chercher.
 -- - Échange : la masse attelée est posée dans une place libre de la zone la plus proche (par la route de la
@@ -41,6 +43,7 @@ ADMassAuto = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 ADMassAuto.TOLERANCES = { 500, 750, 1000 }   -- kg : écart accepté, palier par palier
+ADMassAuto.MIN_NEEDED = 350                  -- kg (03/12) : sans masse attelée, moins que ça conseillé = pas de masse ; à partir de ça, toujours une masse
 ADMassAuto.CIBLE = { porte = 0.45, semiPorte = 0.45, traine = 0.40, remorque = 0.30 } -- part sur l'avant au travail ; (28/11) répartition des constructeurs (tracteur 4RM : porté 45/55, semi-porté 45/55, traîné au crochet 40/60) : semiPorte 0,50 → 0,45, traine 0,60 → 0,40 (2,65 t conseillées pour une presse Big Pack sur double essieu, rien sur le crochet) ; (28/11) remorque 0,50 → 0,30 : une benne ne tire pas dans la terre, seulement direction et freinage (3,45 t conseillées pour une Big Body 750 S)
 ADMassAuto.CIBLE_2RM = 0.30                  -- tracteur 2 roues motrices : au travail (AutoSwitch)
 ADMassAuto.TRANSPORT = 0.30                  -- outil levé : au moins ça sur l'avant
@@ -525,10 +528,21 @@ function ADMassAuto.decide(vehicle)
             advised = lightest
         end
     end
+    -- (03/12) sans masse attelée : moins de MIN_NEEDED kg conseillés = pas de masse ; à partir de MIN_NEEDED, une masse
+    -- (la plus proche du conseil, « pas de masse » n'est plus un choix)
+    local needMass = false
+    if current == nil and not minOne then
+        if advised < ADMassAuto.MIN_NEEDED then
+            return { action = "keep", advised = advised, info = info, currentKg = 0,
+                toolLabel = ADAutonomousManager.toolLabel(tool),
+                why = string.format("pas de masse : %s kg conseillés, moins de %s kg", kgText(advised), kgText(ADMassAuto.MIN_NEEDED)) }
+        end
+        needMass = true
+    end
     local d = { advised = advised, info = info, toolLabel = ADAutonomousManager.toolLabel(tool), currentKg = curKg }
     vehicle.ad.fpMassLastAdvised = advised -- (28/11) pour choisir une autre masse si celle-ci ne peut pas être attelée
     vehicle.ad.fpMassOtherTries = 0
-    if not (minOne and current == nil) and math.abs(curKg - advised) <= ADMassAuto.TOLERANCES[1] then
+    if not (minOne and current == nil) and not needMass and math.abs(curKg - advised) <= ADMassAuto.TOLERANCES[1] then
         d.action, d.why = "keep", string.format("%s attelée, à %s kg près", label(current), kgText(math.abs(curKg - advised)))
         return d
     end
@@ -538,10 +552,11 @@ function ADMassAuto.decide(vehicle)
         return d
     end
     local candidates = {}
-    if current ~= nil or not minOne then
+    if current ~= nil or not (minOne or needMass) then
         candidates[1] = { tool = current, kg = curKg, current = true }
     end
-    if current ~= nil and not minOne then
+    if current ~= nil and not minOne and advised < ADMassAuto.MIN_NEEDED then
+        -- (03/12) pas de masse : poser la sienne, seulement sous MIN_NEEDED kg conseillés (sinon pose puis reprise)
         candidates[#candidates + 1] = { tool = nil, kg = 0 } -- pas de masse : poser la sienne
     end
     for _, c in ipairs(ADMassAuto.zoneMasses(vehicle, zones)) do

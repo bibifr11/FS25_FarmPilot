@@ -306,7 +306,9 @@ local function candidatePlans(fieldId, fieldNum)
                     started = true
                 end
             end
-            if active or started then
+            -- (02/12) plan de vigne d'une version plus ancienne : pas repris (recalculé, voir ADFieldWorkMode.vineStale)
+            local stale = ADFieldWorkMode.vineStale ~= nil and ADFieldWorkMode.vineStale(e.plan)
+            if (active or started) and not stale then
                 list[#list + 1] = { key = key, plan = e.plan, settings = s, active = active, by = by }
             end
         end
@@ -499,7 +501,7 @@ function ADFieldWorkMode.restInput(ctx, plan, settings, sid)
         width = p.width, overlap = settings.overlap or 0.1, boundary = plan.boundary, radius = tonumber(p.turnRadius) or settings.turnRadius,
         cornerStyle = plan.cornerStyle or settings.cornerStyle, outside = outside, slot = slot, entry = plan.entry, clockwise = plan.clockwise ~= false and settings.clockwise ~= false, -- (18/11) sens retenu par le plan (false = anti-horaire)
         vehicle = { id = tostring(p.toolId or "outil"), offsetX = p.offsetX or 0, hitch = p.hitch, frontMarker = p.frontMarker,
-            backMarker = p.backMarker, canReverse = p.canReverse ~= false },
+            backMarker = p.backMarker, canReverse = p.canReverse ~= false, tractorRadius = p.tractorRadius, tractorWidth = p.tractorWidth },
     }, part, to
 end
 
@@ -607,7 +609,7 @@ function ADFieldWorkMode.applyRest(ctx, out)
     end
     plan.perVehicle[newId] = { waypoints = out.waypoints, width = p.width, remainder = sid }
     settings.vehicles[#settings.vehicles + 1] = { id = newId, width = p.width, offsetX = p.offsetX or 0, hitch = p.hitch,
-        frontMarker = p.frontMarker, backMarker = p.backMarker, canReverse = p.canReverse ~= false, remainder = true }
+        frontMarker = p.frontMarker, backMarker = p.backMarker, canReverse = p.canReverse ~= false, remainder = true, tractorRadius = p.tractorRadius, tractorWidth = p.tractorWidth }
     work.assign[ctx.uid] = newId
     work.order = work.order or {}
     local known = false

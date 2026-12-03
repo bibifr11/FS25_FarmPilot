@@ -90,6 +90,10 @@ function K.model(ctx)
         maxAngle = K.MAX_ANGLE[kind],
         -- décalage latéral de l'outil (+ = à gauche du véhicule), comme offsetX du profil
         ox = tonumber(ctx.offsetX) or 0,
+        -- (02/12 soir) outil de côté hors de la ligne (prétailleuse : brosses sur le rang, à sideX du centre, + = gauche) :
+        -- encombrement contrôlé dans les manœuvres, sans changer la ligne du tracteur
+        sideX = tonumber(ctx.sideToolX),
+        sideW = tonumber(ctx.sideToolW) or 0.6,
         tf = tr.front or K.TRACTOR_FRONT,
         trr = max(tr.rear or K.TRACTOR_REAR, kind ~= "porte" and h or 0),
         tw = tr.width or K.TRACTOR_WIDTH,
@@ -220,6 +224,15 @@ function K.samples(m, pose, shrink, xs, zs, tool)
             local v = -half + 2 * half * j / k
             n = n + 1
             xs[n], zs[n], tool[n] = ex - s * v, ez + c * v, true
+        end
+    end
+    if m.sideX ~= nil then
+        -- outil de côté (prétailleuse) : 4 coins + milieu, marqués "side"
+        local sw = max(0.1, m.sideW / 2 - shrink)
+        local cx, cz = pose.tx - s * m.sideX, pose.tz + c * m.sideX
+        for _, p in ipairs({ { hl, sw }, { hl, -sw }, { -hl, sw }, { -hl, -sw }, { 0, 0 } }) do
+            n = n + 1
+            xs[n], zs[n], tool[n] = cx + p[1] * c - s * p[2], cz + p[1] * s + c * p[2], "side"
         end
     end
     return n

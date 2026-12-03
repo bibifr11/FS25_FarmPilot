@@ -53,6 +53,16 @@
     <Profile name="fp_siloOption" extends="fs25_settingsMultiTextOption" with="anchorTopLeft">
         <size value="460px 44px"/>
     </Profile>
+    <!-- (02/12) FarmPilot : fenêtre « Bennes de la machine » (UnloaderPickGUI.lua) : 6 lignes tracteur / remorque -->
+    <Profile name="fp_pickPanel" extends="emptyPanel" with="anchorTopLeft">
+        <size value="1040px 312px"/>
+    </Profile>
+    <Profile name="fp_pickHead" extends="emptyPanel" with="anchorTopLeft">
+        <size value="1040px 30px"/>
+    </Profile>
+    <Profile name="fp_pickOption" extends="fs25_settingsMultiTextOption" with="anchorTopLeft">
+        <size value="480px 44px"/>
+    </Profile>
 
     <Profile name="ad_common_dialogContentContainer" extends="fs25_dialogContentContainer">
         <flowDirection value="vertical" />

@@ -940,11 +940,9 @@
 		<text name="gui_ad_unloaderPick_title" text="Bennes de la machine" />
 		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot choisit)" />
 		<text name="gui_ad_unloaderPick_attached" text="Remorque attelée" />
-		<text name="gui_ad_unloaderPick_chosen" text="choisi" />
-		<text name="gui_ad_unloaderPick_back" text="← Retour aux tracteurs" />
-		<text name="gui_ad_unloaderPick_remove" text="Retirer ce tracteur" />
-		<text name="gui_ad_unloaderPick_info" text="Tracteurs appelés par « %s » quand l'appel auto est actif (benne blanche). Rien de choisi : FarmPilot choisit lui-même. Double clic sur un tracteur : choisi, puis ses remorques." />
-		<text name="gui_ad_unloaderPick_infoTractor" text="Remorques de « %s » : il prend l'une d'elles (attelée d'abord, sinon la plus proche qui convient). Double clic : choisie / plus choisie. « Remorque attelée » : celle qu'il a." />
+		<text name="gui_ad_unloaderPick_info" text="Bennes appelées par « %s » quand l'appel auto est actif (benne blanche). Rien de choisi : FarmPilot choisit lui-même. Même tracteur sur deux lignes : il prend l'une des remorques." />
+		<text name="gui_ad_unloaderPick_colTractor" text="Tracteur" />
+		<text name="gui_ad_unloaderPick_colTrailer" text="Remorque" />
 		<text name="gui_ad_headerTractor_title" text="Transport de la barre" />
 		<text name="gui_ad_headerTractor_tooltip" text="Véhicule de la remorque porte-barre" />
 		<text name="gui_ad_headerTractor_auto" text="Tracteur libre le plus proche" />

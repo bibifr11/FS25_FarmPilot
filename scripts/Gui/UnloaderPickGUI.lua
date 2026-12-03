@@ -3,13 +3,13 @@
 -- Fenêtre « Bennes de la machine » : clic droit sur le bouton « Appel auto des bennes » (ligne « Barre suivante »
 -- du HUD Autonome d'une moissonneuse ou d'une ensileuse).
 --
--- (02/12) même forme que la fenêtre « Transport de la barre ».
--- - 1re page : « Auto (FarmPilot choisit) », puis les tracteurs de la ferme qui ont le mode « Décharger
---   moissonneuse ». Double clic (ou « Choisir ») sur un tracteur : il est choisi et la page de ses remorques s'ouvre.
---   « Auto » : plus aucun tracteur choisi.
--- - Page d'un tracteur : « Retour », « Retirer ce tracteur », « Remorque attelée » (aucune remorque précise), puis
---   les bennes de la ferme ; double clic sur une benne : choisie / plus choisie (plusieurs possibles).
--- - Chaque changement part tout de suite au serveur (UnloaderPickEvent.lua). Le travail est fait par
+-- (02/12, 2e forme demandée) tableau de 6 lignes au plus, une par benne :
+-- - colonne 1 : tracteur (« — » = aucun, puis les tracteurs de la ferme qui ont le mode « Décharger moissonneuse ») ;
+-- - colonne 2 : remorque (« Remorque attelée », puis les bennes de la ferme) ;
+-- - lignes à flèches < valeur > (MultiTextOption) ; une ligne de plus apparaît quand la précédente a un tracteur ;
+-- - même tracteur sur deux lignes : il a ces deux remorques (il prend l'une d'elles) ;
+-- - bouton « Auto » : plus rien de choisi (FarmPilot choisit) ;
+-- - chaque changement part tout de suite au serveur (UnloaderPickEvent.lua). Le travail est fait par
 --   Modes/UnloaderPick.lua et AutonomousUnloaderAutoPick.lua.
 --
 -- Branché par une ligne chacune : Gui.lua (ADUnloaderPickGui.load, gui/unloaderPickGUI.xml), register.lua et
@@ -18,6 +18,8 @@
 
 ADUnloaderPickGui = {}
 ADUnloaderPickGui.context = nil -- { vehicle }
+ADUnloaderPickGui.ROWS = 6
+ADUnloaderPickGui.ROW_STEP = 52 -- px entre deux lignes (gui/unloaderPickGUI.xml)
 
 local ADUnloaderPickGui_mt = Class(ADUnloaderPickGui, DialogElement)
 
@@ -46,9 +48,7 @@ end
 
 function ADUnloaderPickGui.new(target)
     local self = DialogElement.new(target, ADUnloaderPickGui_mt)
-    self.rows = {}
-    self.list = {}
-    self.stage = nil
+    self.pairs = {}
     return self
 end
 
@@ -59,176 +59,163 @@ end
 
 function ADUnloaderPickGui:onOpen()
     ADUnloaderPickGui:superClass().onOpen(self)
-    -- copie de travail de la liste de la machine
-    self.list = {}
-    for _, p in ipairs(ADUnloaderPick.get(self:vehicle()) or {}) do
-        local trailers = {}
-        for i, u in ipairs(p.trailers or {}) do
-            trailers[i] = u
+    local h = self:vehicle()
+    -- choix possibles (lus à l'ouverture)
+    self.tractorList = ADUnloaderPick.tractors(h)
+    self.trailerList = ADUnloaderPick.trailers(h)
+    -- lignes : un couple tracteur / remorque par ligne (remorque nil = attelée)
+    self.pairs = {}
+    for _, p in ipairs(ADUnloaderPick.get(h) or {}) do
+        if #(p.trailers or {}) == 0 then
+            self.pairs[#self.pairs + 1] = { tractor = p.tractor }
+        else
+            for _, u in ipairs(p.trailers) do
+                self.pairs[#self.pairs + 1] = { tractor = p.tractor, trailer = u }
+            end
         end
-        self.list[#self.list + 1] = { tractor = p.tractor, trailers = trailers }
     end
-    self.stage = nil
-    self.settingsList:setDataSource(self)
-    self:refreshItems()
+    while #self.pairs > ADUnloaderPickGui.ROWS do
+        table.remove(self.pairs)
+    end
+    self.infoText:setText(string.format(t("gui_ad_unloaderPick_info"), ADUnloaderPick.nameOf(h)))
+    self:refreshRows()
 end
 
 -- ------------------------------------------------------------------------------------------------------------
--- Lignes de la fenêtre
+-- Lignes
 -- ------------------------------------------------------------------------------------------------------------
-function ADUnloaderPickGui:getNumberOfItemsInSection(list, section)
-    if list == self.settingsList then
-        return #self.rows
+function ADUnloaderPickGui:tractorTexts()
+    local h = self:vehicle()
+    local reserved = ADUnloaderPick.reservedBy(h, {})
+    local texts = { "—" }
+    for _, e in ipairs(self.tractorList or {}) do
+        local text = e.name
+        if reserved[e.uid] ~= nil then
+            text = text .. " (→ " .. ADUnloaderPick.nameOf(reserved[e.uid]) .. ")"
+        elseif e.trailer ~= nil then
+            text = text .. " + " .. ADUnloaderPick.nameOf(e.trailer)
+        end
+        texts[#texts + 1] = text
     end
-    return 0
+    return texts
 end
 
-function ADUnloaderPickGui:populateCellForItemInSection(list, section, index, cell)
-    if list == self.settingsList then
-        local row = self.rows[index]
-        cell.attributes.listItemText:setText(row.text or "")
-        cell.attributes.listItemValue:setText(row.value or "")
-        cell.target = self
+function ADUnloaderPickGui:trailerTexts()
+    local texts = { t("gui_ad_unloaderPick_attached") }
+    for _, e in ipairs(self.trailerList or {}) do
+        texts[#texts + 1] = e.by ~= nil and (e.name .. " (" .. ADUnloaderPick.nameOf(e.by) .. ")") or e.name
     end
+    return texts
 end
 
-function ADUnloaderPickGui:entryOf(uid)
-    for i, p in ipairs(self.list) do
-        if p.tractor == uid then
-            return p, i
+local function indexOf(list, uid)
+    for i, e in ipairs(list or {}) do
+        if e.uid == uid then
+            return i
         end
     end
     return nil
 end
 
-local function trailerNames(p)
-    local names = {}
-    for _, u in ipairs(p.trailers or {}) do
-        names[#names + 1] = ADUnloaderPick.nameOf(ADUnloaderPick.byUid(u))
-    end
-    return #names > 0 and table.concat(names, " / ") or t("gui_ad_unloaderPick_attached")
-end
-
-function ADUnloaderPickGui:refreshItems(keepIndex)
-    self.rows = {}
-    local h = self:vehicle()
-    local current = t("gui_ad_trailerSwap_current")
-    if self.stage == nil then
-        self.rows[1] = { kind = "auto", text = t("gui_ad_unloaderPick_auto"), value = #self.list == 0 and current or "" }
-        local reserved = ADUnloaderPick.reservedBy(h, {})
-        for _, e in ipairs(ADUnloaderPick.tractors(h)) do
-            local p = self:entryOf(e.uid)
-            local value
-            if p ~= nil then
-                value = t("gui_ad_unloaderPick_chosen") .. " : " .. trailerNames(p)
-            elseif reserved[e.uid] ~= nil then
-                value = "→ " .. ADUnloaderPick.nameOf(reserved[e.uid])
-            else
-                value = e.trailer ~= nil and ADUnloaderPick.nameOf(e.trailer) or ""
-            end
-            self.rows[#self.rows + 1] = { kind = "tractor", uid = e.uid, text = e.name, value = value }
+function ADUnloaderPickGui:refreshRows()
+    local tTexts, rTexts = self:tractorTexts(), self:trailerTexts()
+    local shown = math.min(ADUnloaderPickGui.ROWS, #self.pairs + 1)
+    for i = 1, ADUnloaderPickGui.ROWS do
+        local optT, optR, lbl = self["optTractor" .. i], self["optTrailer" .. i], self["lblRow" .. i]
+        local visible = i <= shown
+        local p = self.pairs[i]
+        if optT ~= nil then
+            optT:setVisible(visible)
+            optT:setTexts(tTexts)
+            optT:setState(p ~= nil and ((indexOf(self.tractorList, p.tractor) or 0) + 1) or 1, false)
         end
-        self.infoText:setText(string.format(t("gui_ad_unloaderPick_info"), ADUnloaderPick.nameOf(h)))
-    else
-        local p = self:entryOf(self.stage)
-        local chosen = {}
-        for _, u in ipairs(p ~= nil and p.trailers or {}) do
-            chosen[u] = true
+        if optR ~= nil then
+            optR:setVisible(visible and p ~= nil) -- remorque : une fois le tracteur choisi
+            optR:setTexts(rTexts)
+            optR:setState(p ~= nil and p.trailer ~= nil and ((indexOf(self.trailerList, p.trailer) or 0) + 1) or 1, false)
         end
-        self.rows[1] = { kind = "back", text = t("gui_ad_unloaderPick_back") }
-        self.rows[2] = { kind = "remove", text = t("gui_ad_unloaderPick_remove") }
-        self.rows[3] = { kind = "any", text = t("gui_ad_unloaderPick_attached"), value = (p == nil or #p.trailers == 0) and current or "" }
-        for _, e in ipairs(ADUnloaderPick.trailers(h)) do
-            local value = chosen[e.uid] and t("gui_ad_unloaderPick_chosen") or (e.by ~= nil and ("→ " .. ADUnloaderPick.nameOf(e.by)) or "")
-            self.rows[#self.rows + 1] = { kind = "trailer", uid = e.uid, text = e.name, value = value }
+        if lbl ~= nil then
+            lbl:setVisible(visible)
         end
-        self.infoText:setText(string.format(t("gui_ad_unloaderPick_infoTractor"), ADUnloaderPick.nameOf(ADUnloaderPick.byUid(self.stage))))
-    end
-    self.settingsList:reloadData()
-    if keepIndex ~= nil and keepIndex <= #self.rows then
-        FarmPilotCall(self.settingsList.setSelectedIndex, self.settingsList, keepIndex)
     end
 end
 
--- ------------------------------------------------------------------------------------------------------------
--- Boutons
--- ------------------------------------------------------------------------------------------------------------
+-- liste de la machine (tracteur -> remorques) depuis les lignes ; envoyée au serveur
 function ADUnloaderPickGui:send()
     local h = self:vehicle()
-    if h ~= nil and ADUnloaderPickEvent ~= nil then
-        ADUnloaderPickEvent.send(h, ADUnloaderPick.toString(self.list))
-    end
-end
-
-function ADUnloaderPickGui:act(row, index)
-    if row == nil or self:vehicle() == nil then
+    if h == nil then
         return
     end
-    if row.kind == "auto" then
-        self.list = {}
-        self:send()
-        self:refreshItems(1)
-    elseif row.kind == "tractor" then
-        if self:entryOf(row.uid) == nil then
-            self.list[#self.list + 1] = { tractor = row.uid, trailers = {} }
-            self:send()
+    local list, byTractor = {}, {}
+    for _, p in ipairs(self.pairs) do
+        local e = byTractor[p.tractor]
+        if e == nil then
+            e = { tractor = p.tractor, trailers = {}, any = false }
+            byTractor[p.tractor] = e
+            list[#list + 1] = e
         end
-        self.stage = row.uid
-        self:refreshItems(1)
-    elseif row.kind == "back" then
-        self.stage = nil
-        self:refreshItems(1)
-    elseif row.kind == "remove" then
-        local _, i = self:entryOf(self.stage)
-        if i ~= nil then
-            table.remove(self.list, i)
-            self:send()
+        if p.trailer == nil then
+            e.any = true
+        else
+            e.trailers[#e.trailers + 1] = p.trailer
         end
-        self.stage = nil
-        self:refreshItems(1)
-    elseif row.kind == "any" then
-        local p = self:entryOf(self.stage)
-        if p ~= nil then
-            p.trailers = {}
-            self:send()
+    end
+    for _, e in ipairs(list) do
+        if e.any then
+            e.trailers = {} -- une ligne « Remorque attelée » : celle qu'il a, pas de remorque précise
         end
-        self:refreshItems(index)
-    elseif row.kind == "trailer" then
-        local p = self:entryOf(self.stage)
-        if p ~= nil then
-            local found = nil
-            for i, u in ipairs(p.trailers) do
-                if u == row.uid then
-                    found = i
-                end
-            end
-            if found ~= nil then
-                table.remove(p.trailers, found)
-            else
-                -- une remorque n'est qu'à un tracteur de la liste
-                for _, other in ipairs(self.list) do
-                    for i = #other.trailers, 1, -1 do
-                        if other.trailers[i] == row.uid then
-                            table.remove(other.trailers, i)
-                        end
-                    end
-                end
-                p.trailers[#p.trailers + 1] = row.uid
-            end
-            self:send()
-        end
-        self:refreshItems(index)
+    end
+    if ADUnloaderPickEvent ~= nil then
+        ADUnloaderPickEvent.send(h, ADUnloaderPick.toString(list))
     end
 end
 
-function ADUnloaderPickGui:onDoubleClick(list, section, index, cell)
-    self:act(self.rows[index], index)
+local function rowOf(self, element, prefix)
+    for i = 1, ADUnloaderPickGui.ROWS do
+        if self[prefix .. i] == element then
+            return i
+        end
+    end
+    return nil
 end
 
-function ADUnloaderPickGui:onClickChoose()
-    if #self.rows == 0 then
+function ADUnloaderPickGui:onClickTractor(state, element)
+    local i = rowOf(self, element, "optTractor")
+    if i == nil then
         return
     end
-    local index = self.settingsList:getSelectedIndexInSection()
-    self:act(self.rows[index], index)
+    local e = (self.tractorList or {})[state - 1]
+    if e == nil then
+        -- « — » : ligne retirée, les suivantes remontent
+        if self.pairs[i] ~= nil then
+            table.remove(self.pairs, i)
+        end
+    elseif self.pairs[i] ~= nil then
+        self.pairs[i].tractor = e.uid
+    else
+        self.pairs[i] = { tractor = e.uid }
+    end
+    self:send()
+    self:refreshRows()
+end
+
+function ADUnloaderPickGui:onClickTrailer(state, element)
+    local i = rowOf(self, element, "optTrailer")
+    local p = i ~= nil and self.pairs[i] or nil
+    if p == nil then
+        return
+    end
+    local e = (self.trailerList or {})[state - 1]
+    p.trailer = e ~= nil and e.uid or nil
+    self:send()
+end
+
+function ADUnloaderPickGui:onClickAuto()
+    self.pairs = {}
+    self:send()
+    self:refreshRows()
+end
+
+function ADUnloaderPickGui:onClickBack(forceBack, usedMenuButton)
+    return ADUnloaderPickGui:superClass().onClickBack(self, forceBack, usedMenuButton)
 end

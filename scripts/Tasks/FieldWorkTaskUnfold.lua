@@ -89,6 +89,7 @@ function T:updateUnfold(dt)
         log("%s : outil déplié en %.1f s : géométrie de départ gardée (fiche de l'outil illisible)", self:name(), elapsed / 1000)
     end
     self:setState("start")
+    if self.vineStartToolOn ~= nil then self:vineStartToolOn() end -- [FP Vigne-outil-pret-avant-rang 1.5.8.2] outil en route avant de rouler
     self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
 end
 

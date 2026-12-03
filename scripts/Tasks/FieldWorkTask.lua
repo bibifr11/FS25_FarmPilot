@@ -95,6 +95,7 @@ FieldWorkTask.LOWER_PATH = 30.0          -- m : chemin du plan restant jusqu'au 
 FieldWorkTask.LOWER_BEHIND = 15 -- m au plus entre une baisse au bout d'un recul déjà dépassée et le point suivi
 FieldWorkTask.LOWER_STOP = 0.3          -- m : outil pas prêt à moins de ça du début du rang = arrêt
 FieldWorkTask.LOWER_SLOW = 2.0          -- km/h par m restant quand l'outil n'est pas encore prêt
+FieldWorkTask.VINE_READY_EXTRA = 500    -- ms : vigne, attente après le temps de baisse avant d'entrer dans le rang
 FieldWorkTask.TOOL_TIMEOUT = 4000       -- ms au moins d'attente de l'outil (3 x lowerTime sinon) avant de passer outre
 FieldWorkTask.RAISE_SHORT_EXTRA = 500   -- ms : outil que le jeu ne dit jamais relevé, attente lowerTime + ça (18/11)
 FieldWorkTask.STOPPED_KMH = 0.3         -- km/h : arrêté
@@ -181,7 +182,8 @@ function FieldWorkTask:setUp()
         return
     end
     self.io:prepareTool()
-    if self.startUnfold ~= nil and self:startUnfold() then return end -- (18/11) outil replié au départ : dépli, puis géométrie relue, voir FieldWorkTaskUnfold.lua
+    if self.startUnfold ~= nil and self:startUnfold() then return end
+    self:vineStartToolOn() -- (18/11) outil replié au départ : dépli, puis géométrie relue, voir FieldWorkTaskUnfold.lua
     self:startJoin(self:joinIndexFrom(self.idx), nil, self.startIndex > 1 and "reprise" or "départ")
 end
 
@@ -699,7 +701,8 @@ function FieldWorkTask:toolReady()
             if self.lowerUnseen then
                 log("%s : outil jamais dit baissé par le jeu : %.1f s d'attente (temps de baisse), on continue", self:name(), wait / 1000)
             else
-                log("%s : ATTENTION outil pas baissé après %.0f s : on continue ; ensuite, attente du seul temps de baisse", self:name(), wait / 1000)
+                log("%s : ATTENTION outil pas baissé après %.0f s (%s) : on continue ; ensuite, attente du seul temps de baisse", self:name(), wait / 1000,
+                    tostring(FieldWorkTaskTool ~= nil and FieldWorkTaskTool.notLoweredWhy or "?"))
             end
         end
         self.lowerUnseen = true
@@ -811,6 +814,14 @@ end
 -- (01/12) vigne, outil porté : le tracteur suit la ligne de l'outil décalée de son côté (-gx), visée devant le
 -- tracteur ; renvoie la part de braquage
 FieldWorkTask.VINE_FOLLOW_LOG_MS = 1000
+FieldWorkTask.VINE_SLOPE_MAX = 0.3     -- m : vigne, décalage du tracteur au plus pour le dévers (capteur GM:vineSlopeShift)
+FieldWorkTask.VINE_SLOPE_SMOOTH = 0.05 -- part de la nouvelle mesure à chaque image (lissage)
+FieldWorkTask.VINE_SENSOR_MS = 200     -- ms : capteurs de rang relus
+FieldWorkTask.VINE_SENSOR_JUMP = 0.5    -- m : mesure outil -> rang plus loin que ça de la référence = autre rang, écartée
+FieldWorkTask.VINE_FLAT_ROLL = 1.0     -- degrés : dévers sous lequel la distance outil -> rang sert de référence
+function FieldWorkTask.fmtM(v)
+    return v ~= nil and string.format("%.2f m", v) or "rien"
+end
 function FieldWorkTask:steerVineTractor(leg, kmh, px, pz, hx, hz, ox, oz, ux, uz, e)
     local g = self.geo
     local st = F.Ref.project(leg.ref, px, pz, leg.vsHint, F.WINDOW)
@@ -821,7 +832,58 @@ function FieldWorkTask:steerVineTractor(leg, kmh, px, pz, hx, hz, ox, oz, ux, uz
     local tdx, tdz = F.Ref.tangent(leg.ref, sT, 1.5)
     local lx, lz = F.left(tdx, tdz)
     local gx = g.gx or 0
-    local tx, tz = lx0 - lx * gx, lz0 - lz * gx
+    -- [FP-DEBUT Vigne-devers 1.5.8.5]
+    -- (2/12 22h02, 1.5.8.1, prétailleuse en dévers bas à gauche : outil légèrement décalé du rang ; bas à droite : bon)
+    -- capteurs du tracteur, tous les outils de vigne portés, outil baissé :
+    -- - dévers (GM:vineSlopeShift) : l'outil penche avec le tracteur et part de côté de hauteur x inclinaison ;
+    -- - rangs (GM:vineSensors) : distance aux pieds de vigne à gauche et à droite du tracteur, et depuis l'outil de
+    --   son côté, à sa hauteur de travail. La distance outil -> rang vue à plat (dévers < VINE_FLAT_ROLL) sert de
+    --   référence ; ensuite l'écart à cette référence dit de combien l'outil s'est écarté (capteur prioritaire),
+    --   sans référence ni pied vu : calcul du dévers seul.
+    -- Le tracteur se décale d'autant de l'autre côté (VINE_SLOPE_MAX au plus, lissé) pour garder l'outil sur sa ligne.
+    local corr = 0
+    if self.toolCmd == "down" and self.io.vineSlopeShift ~= nil then
+        local shift, roll, h = self.io:vineSlopeShift()
+        if shift ~= nil and self.io.vineSensors ~= nil then
+            local side = gx < 0 and -1 or 1 -- outil à droite de la ligne du tracteur si gx < 0
+            local now = self.io.now ~= nil and self.io:now() or 0
+            local fresh = now - (leg.sensAt or -1e9) >= FieldWorkTask.VINE_SENSOR_MS -- rayons toutes les VINE_SENSOR_MS (petits PC)
+            if fresh then
+                leg.sensAt = now
+                leg.sensL, leg.sensR, leg.sensT = self.io:vineSensors(side)
+            end
+            -- distance mesurée = référence + side x décalage déjà donné au tracteur - side x écart de l'outil : on retire
+            -- le décalage déjà donné (sinon la correction s'annule d'elle-même)
+            local dT = leg.sensT
+            local done = leg.slopeCorr or 0
+            -- pied manquant : les rayons de l'outil touchent le rang suivant (un écartement plus loin) : mesure écartée,
+            -- calcul du dévers à la place
+            local ref0 = leg.sensRef or self.vineSensRef
+            if dT ~= nil and ref0 ~= nil and abs(dT - side * done - ref0) > FieldWorkTask.VINE_SENSOR_JUMP then
+                dT = nil
+            end
+            if fresh and dT ~= nil and abs(roll or 0) < FieldWorkTask.VINE_FLAT_ROLL then
+                local sample = dT - side * done
+                leg.sensRef = leg.sensRef == nil and sample or leg.sensRef + (sample - leg.sensRef) * FieldWorkTask.VINE_SLOPE_SMOOTH
+                self.vineSensRef = leg.sensRef -- gardée d'un rang à l'autre
+            end
+            local ref = leg.sensRef or self.vineSensRef
+            if dT ~= nil and ref ~= nil then
+                shift = (ref - dT) * side + done -- outil plus loin de son rang que la référence : il est parti de l'autre côté
+                leg.sensUsed = true
+            else
+                leg.sensUsed = false
+            end
+        end
+        if shift ~= nil then
+            shift = F.clamp(shift, -FieldWorkTask.VINE_SLOPE_MAX, FieldWorkTask.VINE_SLOPE_MAX)
+            leg.slopeCorr = (leg.slopeCorr or 0) + (shift - (leg.slopeCorr or 0)) * FieldWorkTask.VINE_SLOPE_SMOOTH
+            leg.slopeRoll, leg.slopeH = roll, h
+            corr = leg.slopeCorr
+        end
+    end
+    local tx, tz = lx0 - lx * (gx + corr), lz0 - lz * (gx + corr)
+    -- [FP-FIN Vigne-devers 1.5.8.5]
     local frac = F.steerForward(px, pz, hx, hz, tx, tz, g.wheelBase, g.maxSteer)
     if not leg.vineLogged then
         leg.vineLogged = true
@@ -834,8 +896,10 @@ function FieldWorkTask:steerVineTractor(leg, kmh, px, pz, hx, hz, ox, oz, ux, uz
         local sx, sz = F.Ref.point(leg.ref, st)
         local cx, cz = F.Ref.tangent(leg.ref, st, 1.5)
         local clx, clz = F.left(cx, cz)
-        log("%s : suivi tracteur (vigne) point %d : écart tracteur %.2f m, écart outil %.2f m, %.1f km/h, cap tracteur %.0f°, visée %.1f m",
-            self:name(), self.idx or 0, (px - sx) * clx + (pz - sz) * clz + gx, e or 0, kmh, math.deg(F.angle(cx, cz, hx, hz)), look)
+        log("%s : suivi tracteur (vigne) point %d : écart tracteur %.2f m, écart outil %.2f m, %.1f km/h, cap tracteur %.0f°, visée %.1f m, dévers %.1f° (outil à %.1f m), capteurs rang gauche %s droite %s outil %s (réf %s, %s) : tracteur décalé de %.2f m",
+            self:name(), self.idx or 0, (px - sx) * clx + (pz - sz) * clz + gx, e or 0, kmh, math.deg(F.angle(cx, cz, hx, hz)), look,
+            leg.slopeRoll or 0, leg.slopeH or 0, FieldWorkTask.fmtM(leg.sensL), FieldWorkTask.fmtM(leg.sensR), FieldWorkTask.fmtM(leg.sensT),
+            FieldWorkTask.fmtM(leg.sensRef or self.vineSensRef), leg.sensUsed and "capteur" or "calcul du dévers", -corr)
     end
     return frac
 end
@@ -874,6 +938,20 @@ function FieldWorkTask:handleLower(kmh)
     if i == nil then
         return nil
     end
+    -- [FP-DEBUT Vigne-baisse-apres-porte 1.5.7.9]
+    -- (2/12 21h12, 1.5.7.7 point 275 : virage fini tout près du rang, outil baissé avant que la porte d'entrée ait
+    -- contrôlé l'alignement, plus de contrôle ensuite : entré à 0,40 m / -7°, piquet touché. 1.5.7.8 contrôlait en plein
+    -- virage et prenait l'entrée d'en face pour une entrée de travers : retiré.) Vigne : pas de baisse au point d'entrée
+    -- d'un rang tant que la porte n'a pas dit « aligné » (ou « déjà dans le rang ») pour ce rang ; le virage continue.
+    local vi = self:vineEntry()
+    if vi ~= nil and vi == i and self.vineGateOk ~= i then
+        if self.vineHoldLog ~= i then
+            self.vineHoldLog = i
+            log("%s : vigne : baisse au point %d retenue jusqu'au contrôle d'alignement à l'entrée du rang", self:name(), i)
+        end
+        return nil
+    end
+    -- [FP-FIN Vigne-baisse-apres-porte 1.5.7.9]
     local ox, oz = self.io:toolPose()
     local along = (w.x - ox) * dx + (w.z - oz) * dz
     local lx, lz = F.left(dx, dz)
@@ -923,14 +1001,26 @@ function FieldWorkTask:handleLower(kmh)
             self.forceLower = nil
         end
     end
-    if self.loweredAt == i and self.toolCmd == "down" and not self:toolReady() then
+    -- [FP-DEBUT Vigne-outil-pret-avant-rang 1.5.8.2]
+    -- (2/12 21h44 et 21h46, 1.5.8.1, prétailleuse MP 122 : reprise puis sortie de demi-tour, outil baissé 0 à 4 m avant
+    -- le rang, le jeu le dit en bas et en route tout de suite, le tracteur entre dans le rang pendant les 2,5 s de
+    -- baisse) vigne : à l'entrée du rang, outil commandé en bas depuis moins que son temps de baisse (+ VINE_READY_EXTRA)
+    -- = pas prêt : arrêt avant le rang le temps qu'il soit en bas et en route, puis départ
+    local vineWait = false
+    if self.opts ~= nil and self.opts.vineRows ~= nil and self.loweredAt == i and self.toolCmd == "down" and self.toolCmdTime ~= nil
+        and along > -2 then
+        vineWait = self.io:now() - self.toolCmdTime < 1000 * (self.geo.lowerTime or 1) + FieldWorkTask.VINE_READY_EXTRA
+    end
+    if self.loweredAt == i and self.toolCmd == "down" and (vineWait or not self:toolReady()) then
         if along <= FieldWorkTask.LOWER_STOP then
             if not self.waitToolLogged then
                 self.waitToolLogged = true
-                log("%s : outil pas encore prêt au début du rang %s : arrêt", self:name(), tostring(w.row))
+                log("%s : outil pas encore prêt au début du rang %s : arrêt%s", self:name(), tostring(w.row),
+                    vineWait and " (vigne : temps de baisse et mise en route avant d'entrer)" or "")
             end
             return 0
         end
+    -- [FP-FIN Vigne-outil-pret-avant-rang 1.5.8.2]
         return max(0, (along - FieldWorkTask.LOWER_STOP) * FieldWorkTask.LOWER_SLOW)
     end
     self.waitToolLogged = false
@@ -1113,11 +1203,37 @@ function FieldWorkTask:legSpeed(leg, s)
     if leg.virtual and leg.reverse then
         speed = g.trailed and F.REVERSE_SPEED_TRAILED or F.REVERSE_SPEED
     end
+    -- [FP-DEBUT Vigne-vitesse-manoeuvre 1.5.7.7]
+    -- (2/12 21h00, log 1.5.7.6, 207 V Vario + prétailleuse, vigne 249) demi-tour remplacé par un chemin : 9,9 km/h
+    -- au départ, 4,6 puis 8,3 km/h dans le virage (chemin à TRANSIT_SPEED 15, borné seulement par le rayon).
+    -- En vigne, tout tronçon en avant hors travail (demi-tour, chemin, approche) au plus VINE_MOVE_SPEED km/h.
+    if self.opts ~= nil and self.opts.vineRows ~= nil and not leg.reverse
+        and not (leg.mode == "tool" and self.toolCmd == "down") then
+        speed = math.min(speed, FieldWorkTask.VINE_MOVE_SPEED)
+        -- roues braquées presque à fond : VINE_LOCK_SPEED km/h (capture 2/12 : accélère braqué à fond et ripe)
+        local v = self.vehicle
+        if v ~= nil and type(v.rotatedTime) == "number" and type(v.maxRotTime) == "number" and v.maxRotTime > 0.05 then
+            local minRot = type(v.minRotTime) == "number" and math.abs(v.minRotTime) > 0.05 and math.abs(v.minRotTime) or v.maxRotTime
+            local lim = v.rotatedTime >= 0 and v.maxRotTime or minRot
+            if math.abs(v.rotatedTime) >= FieldWorkTask.VINE_LOCK_SHARE * lim then
+                speed = math.min(speed, FieldWorkTask.VINE_LOCK_SPEED)
+                if not leg.vineLockLogged then
+                    leg.vineLockLogged = true
+                    log("%s : vigne : roues braquées à %.0f %%, vitesse bornée à %.0f km/h", self:name(), math.abs(v.rotatedTime) / lim * 100, FieldWorkTask.VINE_LOCK_SPEED)
+                end
+            end
+        end
+    end
+    -- [FP-FIN Vigne-vitesse-manoeuvre 1.5.7.7]
     if not leg.reverse then
         speed = F.curveSpeed(leg.ref, s, max(6, speed / 3.6 * 2), speed)
     end
     return speed
 end
+FieldWorkTask.KEEP_ON_MS = 1000 -- ms : contrôle outil en route au travail
+FieldWorkTask.VINE_MOVE_SPEED = 6 -- km/h : vigne, en avant hors travail
+FieldWorkTask.VINE_LOCK_SPEED = 3 -- km/h : vigne, roues braquées presque à fond
+FieldWorkTask.VINE_LOCK_SHARE = 0.8
 
 -- S devant ou juste derrière : la ligne tourne à gauche et à droite entre s - CURVE_S_BACK et s + CURVE_S_AHEAD
 function FieldWorkTask:curveIsS(ref, s)
@@ -1254,6 +1370,22 @@ function FieldWorkTask:driveLeg(dt)
         speed = F.stopSpeed(sEnd - s, speed)
     end
     local cap = self:handleLower(kmh)
+    -- [FP-DEBUT Outil-allume-au-travail 1.5.7.8] outil baissé au travail : remis en route s'il est arrêté (toutes les KEEP_ON_MS)
+    if self.toolCmd == "down" and leg.mode == "tool" and self.io.keepToolOn ~= nil then
+        local now = self.io:now()
+        if now - (self.keepOnAt or -1e9) >= FieldWorkTask.KEEP_ON_MS then
+            self.keepOnAt = now
+            local started, refused = self.io:keepToolOn()
+            if started ~= nil then
+                log("%s : outil baissé mais arrêté : remis en route (%s)", self:name(), started)
+            end
+            if refused ~= nil and refused ~= self.keepOnRefused then
+                log("%s : outil baissé mais arrêté, le jeu refuse la mise en route (%s)", self:name(), refused)
+            end
+            self.keepOnRefused = refused
+        end
+    end
+    -- [FP-FIN Outil-allume-au-travail 1.5.7.8]
     if cap ~= nil then
         speed = min(speed, cap)
         if cap <= 0 then
@@ -2092,6 +2224,33 @@ end
 
 FieldWorkTask.VINE_GATE = 1.0          -- m : avant du tracteur à cette distance du premier piquet : contrôle
 FieldWorkTask.VINE_LAT_OK = 0.25       -- m : écart du tracteur à l'axe du couloir accepté (0,10 refusait des entrées qui passaient)
+FieldWorkTask.VINE_LAT_OK_TAILLE = 0.08 -- m : prétailleuse (brosses à 0,3 m l'une de l'autre autour du rang)
+
+-- [FP-DEBUT Vigne-outil-pret-avant-rang 1.5.8.2]
+-- vigne : départ / reprise : outil mis en route avant de rouler (s'il le peut levé), au lieu d'attendre la baisse
+function FieldWorkTask:vineStartToolOn()
+    if self.opts == nil or self.opts.vineRows == nil or self.io.keepToolOn == nil then
+        return
+    end
+    local started, refused = self.io:keepToolOn()
+    if started ~= nil then
+        log("%s : vigne : outil mis en route avant de partir (%s)", self:name(), started)
+    elseif refused ~= nil then
+        log("%s : vigne : outil pas mis en route avant de partir, le jeu refuse outil levé (%s) : mise en route à la baisse", self:name(), refused)
+    end
+end
+-- [FP-FIN Vigne-outil-pret-avant-rang 1.5.8.2]
+
+function FieldWorkTask:vineTaille()
+    local p = self.opts ~= nil and self.opts.profile or nil
+    local g = self.geo
+    return (p ~= nil and p.kind == "taille") or (g ~= nil and g.profile ~= nil and g.profile.kind == "taille")
+end
+
+function FieldWorkTask:vineLatOk()
+    return self:vineTaille() and FieldWorkTask.VINE_LAT_OK_TAILLE or FieldWorkTask.VINE_LAT_OK
+end
+
 FieldWorkTask.VINE_ANG_OK = math.rad(4) -- cap accepté (02/12 : 2° avant)
 FieldWorkTask.VINE_LOOK_FWD = 1.5      -- m : point visé sur l'axe en avançant (redressement)
 FieldWorkTask.VINE_LOOK_REV = 1.0      -- m : point visé sur l'axe en reculant
@@ -2102,6 +2261,9 @@ FieldWorkTask.VINE_STALL = 2.5         -- (02/12) s : recul commandé sans bouge
 FieldWorkTask.VINE_STALL_KMH = 0.3
 FieldWorkTask.VINE_GATE_ANG = math.rad(60) -- au-delà (cap) ou VINE_GATE_LAT m (écart) : encore dans le demi-tour
 FieldWorkTask.VINE_GATE_LAT = 2.0
+FieldWorkTask.VINE_GATE_NEAR_LAT = 3.0 -- (2/12, 1.5.7.9) plus utilisé depuis 1.5.8.0 (baisse retenue jusqu'à la porte, Vigne-baisse-apres-porte)
+FieldWorkTask.VINE_GATE_NEAR_ANG = math.rad(100) -- (2/12, 1.5.7.9) plus utilisé depuis 1.5.8.0
+FieldWorkTask.VINE_GATE_LOWER = 2.5    -- m : porte au moins à (distance de baisse + ça) du premier piquet, avant la baisse
 FieldWorkTask.VINE_ARM_DIST = 12      -- m : avant du tracteur à moins de ça du premier pied, tourné vers le rang : pieds de vigne laissés à la porte
 FieldWorkTask.VINE_FWD_KMH = 4
 FieldWorkTask.VINE_REV_KMH = 3
@@ -2119,6 +2281,13 @@ function FieldWorkTask:vineEntry()
     local gx = self.geo.gx or 0
     local ax, az = w.x - lx * gx, w.z - lz * gx
     local before = FPPlanVines ~= nil and FPPlanVines.LOWER_BEFORE or 1.0
+    -- point de baisse avancé dans le rang (prétailleuse, FPPlanOrder.sideEntryAdvance) : porte au vrai premier pied
+    if FPPlanVines ~= nil and FPPlanVines.laneStakeDist ~= nil then
+        local d = FPPlanVines.laneStakeDist(self.opts.vineRows, ax, az, dx, dz)
+        if d ~= nil and d < before then
+            before = d
+        end
+    end
     return i, ax, az, dx, dz, ax + dx * before, az + dz * before
 end
 
@@ -2137,7 +2306,10 @@ function FieldWorkTask:vineGate()
     -- capteur (GM:vinePlantsOnly) : tracteur tourné vers l'entrée du rang, la porte l'arrêtera avant le premier pied
     self.io.vineGateArmed = false
     local leg = self.leg
-    if leg == nil or leg.reverse or self.toolCmd == "down" then
+    -- prétailleuse : contrôle aussi à la reprise d'un rang coupé (outil resté commandé en bas dans la coupure) : brosses
+    -- à 0,3 m l'une de l'autre, 0,1 m de côté suffit pour taper le premier piquet du morceau suivant
+    local taille = self:vineTaille()
+    if leg == nil or leg.reverse or self.toolCmd == "down" and not taille then
         return false
     end
     local i, ax, az, dx, dz, qx, qz = self:vineEntry()
@@ -2145,19 +2317,24 @@ function FieldWorkTask:vineGate()
         return false
     end
     local lat, ang, dF = self:vinePose(ax, az, dx, dz, qx, qz)
+    -- contrôle avant la baisse de l'outil : à vitesse de travail la baisse part plusieurs mètres avant le rang
+    -- (temps de baisse x vitesse) ; une fois l'outil commandé en bas la porte ne contrôlait plus rien et le tracteur
+    -- entrait de travers (0,65 m de côté à l'entrée après un demi-tour)
+    local kmh = self.io.speed ~= nil and abs(self.io:speed() or 0) or 0
+    local gate = max(FieldWorkTask.VINE_GATE, (self.geo.lowerTime or 1) * kmh / 3.6 + FieldWorkTask.VINE_GATE_LOWER)
     -- encore dans le demi-tour (pas tourné vers le rang, ou loin de son axe) : rien à contrôler
     if abs(ang) > FieldWorkTask.VINE_GATE_ANG or abs(lat) > FieldWorkTask.VINE_GATE_LAT then
         return false
     end
-    if dF > FieldWorkTask.VINE_GATE then
-        self.io.vineGateArmed = dF <= FieldWorkTask.VINE_ARM_DIST
+    if dF > gate then
+        self.io.vineGateArmed = dF <= max(FieldWorkTask.VINE_ARM_DIST, gate + 2) -- (vite : porte au-delà de 12 m)
         return false
     end
     if dF < -2 then
         self.vineGateOk = i -- déjà dans le rang (reprise en plein rang)
         return false
     end
-    if abs(lat) <= FieldWorkTask.VINE_LAT_OK and abs(ang) <= FieldWorkTask.VINE_ANG_OK then
+    if abs(lat) <= self:vineLatOk() and abs(ang) <= FieldWorkTask.VINE_ANG_OK then
         self.vineGateOk = i
         self.vineRepos = nil
         log("%s : vigne : tracteur aligné à l'entrée du rang (point %d) : écart %.2f m, cap %.1f°", self:name(), i, lat, math.deg(ang))
@@ -2250,7 +2427,7 @@ function FieldWorkTask:vineAlignTick(dt)
     if rev then
         va.rev = va.rev + abs((va.lastS or s) - s)
         va.lastS = s
-        local good = abs(lat) <= FieldWorkTask.VINE_LAT_OK / 2 and abs(ang) <= FieldWorkTask.VINE_ANG_OK / 2
+        local good = abs(lat) <= self:vineLatOk() / 2 and abs(ang) <= FieldWorkTask.VINE_ANG_OK / 2
         -- (02/12, Mach 4R + Disc-O-Vigne, vigne 249 : recul commandé 60 s sans bouger, outil contre des pieds de vigne
         -- que le capteur laisse passer) recul sans mouvement pendant VINE_STALL s : recul fini, comme sans place
         if abs(kmh) < FieldWorkTask.VINE_STALL_KMH then
@@ -2296,7 +2473,7 @@ function FieldWorkTask:vineAlignTick(dt)
     end
     -- avance jusqu'à la porte
     if dF <= FieldWorkTask.VINE_GATE then
-        if abs(lat) <= FieldWorkTask.VINE_LAT_OK and abs(ang) <= FieldWorkTask.VINE_ANG_OK then
+        if abs(lat) <= self:vineLatOk() and abs(ang) <= FieldWorkTask.VINE_ANG_OK then
             log("%s : vigne : tracteur aligné après %d redressement(s) (point %d) : écart %.2f m, cap %.1f°", self:name(), va.n, va.i, lat, math.deg(ang))
             self.vineGateOk = va.i
             self.vineAlign = nil
@@ -2308,7 +2485,7 @@ function FieldWorkTask:vineAlignTick(dt)
             return
         end
         log("%s : vigne : redressement %d (point %d) : toujours pas aligné à la porte : écart %.2f m, cap %.1f° (accepté %.2f m, %.1f°)",
-            self:name(), va.n, va.i, lat, math.deg(ang), FieldWorkTask.VINE_LAT_OK, math.deg(FieldWorkTask.VINE_ANG_OK))
+            self:name(), va.n, va.i, lat, math.deg(ang), self:vineLatOk(), math.deg(FieldWorkTask.VINE_ANG_OK))
         va.phase, va.next = "stop", "recul"
         io:hold(dt)
         return

@@ -216,6 +216,16 @@ function ADTrafficYieldModule:searchCrossingSpot(other, situation)
     return spot
 end
 
+-- true when the vehicle is at the crossing where its route leaves the track: slowed down for it, held at its line,
+-- backing out of it or already engaged (IntersectionModule)
+function ADTrafficYieldModule.isAtExitJunction(vehicle)
+    local c = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.intersection or nil
+    if c == nil or ADIntersectionModule == nil then
+        return false
+    end
+    return ADIntersectionModule.isWaiting(vehicle) or c.committed ~= nil
+end
+
 -- the plan in which 'yielder' gives way (waits at its end or pulls over in the track) and 'priority' drives on
 function ADTrafficYieldModule.createEarlyPlan(yielder, priority, options)
     options = options or {}
@@ -297,8 +307,17 @@ function ADTrafficYieldModule.startEarlyPlan(vehicleA, vehicleB)
     elseif sA.inside and not sB.inside then
         outside, inside, sOut, sIn = vehicleB, vehicleA, sB, sA
     end
-    if outside ~= nil and sOut.otherToEntrance <= ADTrafficYieldModule.EXIT_PRIORITY_DISTANCE then
+    -- (03/12, REX 4-070 au bout du chemin, à la ligne du croisement avec la route ; garé « à 6 m » pour l'ARION qui
+    -- tournait dans ce chemin : l'ARION s'arrête dans son virage, recule deux fois, tout reste bloqué) : jamais de
+    -- stationnement près d'un croisement. Celui du dedans qui arrive à son croisement (ralenti ou retenu par le
+    -- module croisement, ou déjà engagé) sort d'abord, l'autre attend avant d'entrer, quelle que soit la distance mesurée
+    local atJunction = inside ~= nil and ADTrafficYieldModule.isAtExitJunction(inside)
+    if outside ~= nil and (sOut.otherToEntrance <= ADTrafficYieldModule.EXIT_PRIORITY_DISTANCE or atJunction) then
         local outName, inName = ADTrafficYieldModule.getName(outside), ADTrafficYieldModule.getName(inside)
+        if atJunction then
+            print(string.format("[AD-Croise] %s: %s est au croisement de sortie du chemin (pas de stationnement pres d'un croisement) : il sort d'abord",
+                outName, inName))
+        end
         -- time I would lose waiting: until the whole train coming out is past the entrance, minus my own way to it
         local inSpeed = math.max(ADTrafficYieldModule.getSpeedKmh(inside) / 3.6, 2)
         local clearTime = (sOut.otherToEntrance + ADTrafficYieldModule.getTotalLength(inside) + ADTrafficYieldModule.EXIT_ROOM) / inSpeed

@@ -17,8 +17,10 @@ AutoDrive.settings = {}
 -- FarmPilot (14/11) : « Clignotant automatique » devient un simple Oui/Non (Oui = 70°, la valeur validée en jeu).
 -- L'angle reste utilisé par TurnLights.lua / TurnLightsBends.lua. Ancien index enregistré (3 à 17) : remis à
 -- Oui par AutoDrive.getSetting (index hors liste = défaut), voir aussi scripts/Utils/AutoDriveReglages.lua.
+-- [FP-DEBUT reglages-champ-culture 1.6.7.2] clignotant toujours actif, réglage retiré du menu (ligne cachée, AutoDriveAddon.lua)
 AutoDrive.settings.blinkValue = {
-    values = {0, 70},
+    values = {70, 70},
+-- [FP-FIN reglages-champ-culture 1.6.7.2]
     texts = {"gui_ad_no", "gui_ad_yes"},
     default = 2,
     current = 2,
@@ -607,7 +609,9 @@ AutoDrive.settings.showNextPath = {
 AutoDrive.settings.avoidFruit = {
     -- "strict": same as yes, but the pathfinder never drops it as a fallback
     values = {false, true, "strict"},
-    texts = {"gui_ad_no", "gui_ad_yes", "gui_ad_strict"},
+    -- [FP-DEBUT reglages-champ-culture 1.6.7.2] OFF / Moyen / Strict, Moyen par défaut
+    texts = {"gui_ad_off", "gui_fp_medium", "gui_ad_strict"},
+    -- [FP-FIN reglages-champ-culture 1.6.7.2]
     default = 2,
     current = 2,
     text = "gui_ad_avoidFruit",
@@ -948,9 +952,11 @@ AutoDrive.settings.activeUnloading = {
 AutoDrive.settings.restrictToField = {
     -- "strict": same as yes, but the pathfinder never drops it as a fallback
     values = {false, true, "strict"},
-    texts = {"gui_ad_no", "gui_ad_yes", "gui_ad_strict"},
-    default = 1,
-    current = 1,
+    -- [FP-DEBUT reglages-champ-culture 1.6.7.2] OFF / Moyen / Strict, Moyen par défaut
+    texts = {"gui_ad_off", "gui_fp_medium", "gui_ad_strict"},
+    default = 2,
+    current = 2,
+    -- [FP-FIN reglages-champ-culture 1.6.7.2]
     text = "gui_ad_restrictToField",
     tooltip = "gui_ad_restrictToField_tooltip",
     translate = true,
@@ -1042,8 +1048,10 @@ AutoDrive.settings.callSecondUnloader = {
 AutoDrive.settings.followOnlyOnField = {
     values = {false, true},
     texts = {"gui_ad_no", "gui_ad_yes"},
-    default = 1,
-    current = 1,
+    -- [FP-DEBUT reglages-champ-culture 1.6.7.2] Oui par défaut
+    default = 2,
+    current = 2,
+    -- [FP-FIN reglages-champ-culture 1.6.7.2]
     text = "gui_ad_followOnlyOnField",
     tooltip = "gui_ad_followOnlyOnField_tooltip",
     translate = true,
@@ -2167,7 +2175,9 @@ end
 -- seulement si le réglage est encore à l'ancien défaut : un choix du joueur (Strict, Oui...) est gardé et il peut
 -- ensuite le changer.
 -- ------------------------------------------------------------------------------------------------------------
-AutoDrive.FP_HARVEST_DEFAULTS = { restrictToField = { old = 1, new = 2 }, avoidFruit = { old = 2, new = 1 } }
+-- [FP-DEBUT reglages-champ-culture 1.6.7.2] plus de défaut spécial des machines de récolte : Moyen / Moyen comme les autres
+AutoDrive.FP_HARVEST_DEFAULTS = {}
+-- [FP-FIN reglages-champ-culture 1.6.7.2]
 
 function AutoDrive.fpHarvesterDefaults(vehicle)
     local ad = vehicle ~= nil and vehicle.ad or nil

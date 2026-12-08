@@ -40,6 +40,9 @@ function T:workSpeed()
         return self.opts.workSpeed
     end
     local io = self.io
+    if io == nil then
+        return F.WORK_SPEED -- [FP arracheuse-entree-cote] tâche pas encore installée (temps restant demandé avant setUp)
+    end
     local lim
     if io.workSpeedLimit ~= nil then
         lim = io:workSpeedLimit()

@@ -279,13 +279,16 @@ function ADFrontShunt.step(s, budget)
             for _, dir in ipairs({ 1, -1 }) do
                 -- pas de bout de trajet plus court que MIN_SEGMENT m entre deux changements de sens
                 local switchOk = n.dir == 0 or n.dir == dir or n.run >= ADFrontShunt.MIN_SEGMENT - 0.01
-                for _, curv in ipairs(switchOk and { 0, k, -k } or {}) do
+                -- (04/12) ctx.reverseStraight : recul tout droit seulement (outil traîné, FieldWorkTaskManeuver.lua)
+                local curves = (dir < 0 and s.ctx.reverseStraight) and { 0 } or { 0, k, -k }
+                for _, curv in ipairs(switchOk and curves or {}) do
                     local dh = curv * step * dir
                     local mid = n.h + dh / 2
                     local x = n.x + step * dir * math.cos(mid)
                     local z = n.z + step * dir * math.sin(mid)
                     local h = wrap(n.h + dh)
-                    if ADFrontShunt.poseFree(s, x, z, h) then
+                    -- (04/12) ctx.stepOk(x, z, h, dir) : refus en plus (vigne : pas de recul dans un couloir)
+                    if ADFrontShunt.poseFree(s, x, z, h) and (s.ctx.stepOk == nil or s.ctx.stepOk(x, z, h, dir)) then
                         local g = n.g + step * (dir < 0 and ADFrontShunt.REVERSE_COST or 1) + (curv ~= 0 and ADFrontShunt.TURN_COST or 0)
                         if n.dir ~= 0 and n.dir ~= dir then
                             g = g + ADFrontShunt.SWITCH_COST
@@ -368,6 +371,8 @@ local function makeCellBlocked(task)
         return false
     end
 end
+
+ADFrontShunt.makeCellBlocked = makeCellBlocked -- (04/12) aussi pour la manœuvre avant/arrière au champ (FieldWorkTaskManeuver.lua)
 
 local function log(fmt, ...)
     if ADHeaderFlow ~= nil and ADHeaderFlow.log ~= nil then

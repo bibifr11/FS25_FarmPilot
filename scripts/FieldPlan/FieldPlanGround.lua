@@ -941,6 +941,21 @@ local function store(job)
     end
     local z = { boundary = job.boundary, members = job.members, nums = job.memberNums, area = job.area,
         reads = job.reads, rawCount = job.rawCount, nodes = job.count, syncSoil = job.syncSoil, byGame = job.byGame }
+    -- [FP-DEBUT plan-ilots] îlots du champ lus par le détecteur du jeu : gardés avec le contour (FG.islandsOf)
+    if job.byGame and type(job.gameIslands) == "table" and #job.gameIslands > 0 then
+        z.islands = job.gameIslands
+        for k, isl in ipairs(z.islands) do
+            local cx, cz = 0, 0
+            for _, p in ipairs(isl) do
+                cx, cz = cx + p.x, cz + p.z
+            end
+            trace("champ %s : îlot %d du détecteur du jeu : %d points, %.0f m², centre (%.1f, %.1f)", tostring(numberOf(job.field)),
+                k, #isl, abs(signedArea(isl)), cx / #isl, cz / #isl)
+        end
+    else
+        trace("champ %s : aucun îlot (%s)", tostring(numberOf(job.field)), job.byGame and "détecteur du jeu" or "contour lu au sol, îlots pas lus")
+    end
+    -- [FP-FIN plan-ilots]
     if not job.byGame then
         -- (28/11) contour lu au sol : jamais à la place du contour du détecteur du jeu d'un champ du même sol continu
         for f, _ in pairs(job.members) do
@@ -1093,7 +1108,27 @@ end
 -- Fonctions principales
 -- ------------------------------------------------------------------------------------------------------------
 -- contour du travail pour le champ du jeu `field` : sol continu, sinon contour du jeu ; {{x,z}} (copie), zone ou nil
+-- [FP-DEBUT plan-ilots] îlots du champ (copie) : { { {x, z}, ... }, ... } ; liste vide si aucun ou pas lus
+function FG.islandsOf(field)
+    local out = {}
+    local z = FG.zoneOf(field)
+    if z ~= nil and type(z.islands) == "table" then
+        for k, isl in ipairs(z.islands) do
+            local c = {}
+            for i, p in ipairs(isl) do
+                c[i] = { x = p.x, z = p.z }
+            end
+            out[k] = c
+        end
+    end
+    return out
+end
+-- [FP-FIN plan-ilots]
+
 function FG.boundaryOf(field)
+    if field ~= nil and FG.zones[field] ~= nil then
+        call(FG.recheck, field)
+    end
     local z = FG.zoneOf(field)
     if z ~= nil and z.boundary ~= nil and #z.boundary >= 3 then
         local out = {}
@@ -1215,6 +1250,10 @@ function FG:update(dt)
             trace("contour des champs du joueur préparé d'avance : %s champ(s) en file", tostring(ok and n or "?"))
         end
     end
+    if not FG.farmlandSub and g_messageCenter ~= nil and MessageType ~= nil and MessageType.FARMLAND_OWNER_CHANGED ~= nil then
+        FG.farmlandSub = true
+        call(g_messageCenter.subscribe, g_messageCenter, MessageType.FARMLAND_OWNER_CHANGED, function(_, farmlandId) FG.onFarmlandChanged(farmlandId) end, FG)
+    end
     FG.sinceLook = FG.sinceLook + (dt or 0)
     if FG.sinceLook >= FG.PREFETCH_MS then
         FG.sinceLook = 0
@@ -1252,6 +1291,145 @@ function FG:update(dt)
             i = i + 1
         end
     end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (04/12) Champ changé en jeu (champs réunis, agrandis, rétrécis, parcelle achetée ou vendue) : contour gardé oublié
+-- et refait, sans redémarrer ; le plan rangé devient alors périmé au moindre écart d'empreinte (FPPlanStale,
+-- FG.wasChanged) et il est refait. Rien en tâche de fond : le contour gardé est relu quand on en a besoin
+-- (FG.boundaryOf : plan demandé ou recalculé, départ, reprise, fenêtre), au plus une fois tous les WATCH_MS par
+-- zone : points à WATCH_OFF m de part et d'autre du contour, tous les WATCH_STEP m ; changé si au moins WATCH_MIN
+-- points et WATCH_SHARE des points ne disent plus la même chose qu'à la première lecture (dehors : sol de champ du
+-- même propriétaire, pas d'herbe ; dedans : plus du champ).
+-- ------------------------------------------------------------------------------------------------------------
+FG.WATCH_MS = 10000
+FG.WATCH_STEP = 6.0
+FG.WATCH_OFF = 3.0
+FG.WATCH_MIN = 3
+FG.WATCH_SHARE = 0.03
+FG.changed = {}        -- numéro de champ -> true : contour changé en jeu pendant la partie (FPPlanStale : tout écart compte)
+FG.allChanged = false  -- parcelle achetée ou vendue pendant la partie
+
+-- true si le contour du champ (numéro) a changé en jeu pendant la partie
+function FG.wasChanged(fieldId)
+    return FG.allChanged or (fieldId ~= nil and FG.changed[tostring(fieldId)] == true)
+end
+
+-- nombre de points changés et de points lus autour du contour de la zone z
+function FG.changedPoints(z)
+    local b = z.boundary
+    if b == nil or #b < 3 then
+        return 0, 0
+    end
+    local n = #b
+    local area2 = 0
+    for i = 1, n do
+        local p, q = b[i], b[i % n + 1]
+        area2 = area2 + p.x * q.z - q.x * p.z
+    end
+    local sgn = area2 >= 0 and 1 or -1
+    local owner = nil
+    local changed, total = 0, 0
+    for i = 1, n do
+        local p, q = b[i], b[i % n + 1]
+        local dx, dz = q.x - p.x, q.z - p.z
+        local len = math.sqrt(dx * dx + dz * dz)
+        if len > 1e-6 then
+            local ux, uz = dx / len, dz / len
+            -- normale vers l'extérieur (contour dans le sens de sgn)
+            local ox, oz = uz * sgn, -ux * sgn
+            local k = math.max(1, floor(len / FG.WATCH_STEP))
+            for j = 0, k - 1 do
+                local t = (j + 0.5) * len / k
+                local mx, mz = p.x + ux * t, p.z + uz * t
+                local ix, iz = mx - ox * FG.WATCH_OFF, mz - oz * FG.WATCH_OFF
+                local ex, ez = mx + ox * FG.WATCH_OFF, mz + oz * FG.WATCH_OFF
+                if owner == nil then
+                    owner = FG.ownerAt(ix, iz)
+                end
+                total = total + 2
+                if not FG.isFieldGround(ix, iz) then
+                    changed = changed + 1
+                end
+                if FG.isFieldGround(ex, ez) and FG.isGrass(ex, ez) ~= true and owner ~= nil and FG.ownerAt(ex, ez) == owner then
+                    changed = changed + 1
+                end
+            end
+        end
+    end
+    return changed, total
+end
+
+-- oublie la zone z (tous les champs du jeu qui la partagent) et relance son calcul étalé
+function FG.forget(z, why)
+    local fields = {}
+    for f, zz in pairs(FG.zones) do
+        if zz == z then
+            fields[#fields + 1] = f
+        end
+    end
+    for _, f in ipairs(fields) do
+        FG.zones[f] = nil
+        FG.changed[tostring(numberOf(f))] = true
+    end
+    for _, f in ipairs(fields) do
+        FG.request(f)
+    end
+    trace("champ %s : %s : contour oublié, refait (le plan rangé sera refait s'il ne va plus)", tostring(fields[1] ~= nil and numberOf(fields[1]) or "?"), why)
+end
+
+-- relit la zone gardée du champ si elle n'a pas été relue depuis WATCH_MS ; true si elle a été oubliée
+function FG.recheck(field)
+    local z = FG.zones[field]
+    if z == nil or z.failed or z.boundary == nil or field.fpVine ~= nil then
+        return false
+    end
+    local now = FG.clock or 0
+    if z.checkedAt ~= nil and now - z.checkedAt < FG.WATCH_MS then
+        return false
+    end
+    z.checkedAt = now
+    local changed, total = FG.changedPoints(z)
+    -- première lecture : écart de base (contour simplifié, bandes étroites), seuls les écarts en plus comptent
+    if z.watchBase == nil then
+        z.watchBase = changed
+        return false
+    end
+    local more = changed - z.watchBase
+    if total > 0 and more >= FG.WATCH_MIN and more >= FG.WATCH_SHARE * total then
+        FG.forget(z, string.format("sol changé autour du contour (%d point(s) de plus sur %d)", more, total))
+        return true
+    end
+    return false
+end
+
+-- parcelle achetée ou vendue : contours des champs de cette parcelle oubliés (les voisins sont relus à la demande,
+-- FG.recheck) ; parcelle inconnue : tous
+function FG.onFarmlandChanged(farmlandId)
+    if farmlandId == nil then
+        FG.reset()
+        FG.allChanged = true
+        trace("parcelle achetée ou vendue : contours des champs oubliés, refaits à la demande")
+        return
+    end
+    local n = 0
+    for _, f in ipairs(FG.fields()) do
+        local land = f.farmland
+        if type(land) == "table" and land.id == farmlandId then
+            FG.changed[tostring(numberOf(f))] = true
+            local z = FG.zones[f]
+            if z ~= nil then
+                for g, zz in pairs(FG.zones) do
+                    if zz == z then
+                        FG.zones[g] = nil
+                        FG.changed[tostring(numberOf(g))] = true
+                    end
+                end
+            end
+            n = n + 1
+        end
+    end
+    trace("parcelle %s achetée ou vendue : %d champ(s) oublié(s), refaits à la demande", tostring(farmlandId), n)
 end
 
 function FG:deleteMap()

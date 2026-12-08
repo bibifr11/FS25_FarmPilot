@@ -43,6 +43,8 @@ FPPlanStale = {}
 FPPlanStale.AREA_TOL = 0.05   -- part de surface d'écart permise entre le contour du plan et celui d'aujourd'hui
 FPPlanStale.AREA_MIN = 300    -- m² d'écart permis au moins (lecture du sol au pas de 2 m)
 FPPlanStale.AREA_KNOWN = 1000 -- m² : surface rangée plus petite = inconnue (pas de contrôle de surface)
+FPPlanStale.CHANGED_AREA = 2  -- (04/12) m² : champ changé en jeu, écart de surface qui refait le plan
+FPPlanStale.CHANGED_MOVE = 0.5 -- (04/12) m : champ changé en jeu, déplacement du centre qui refait le plan
 FPPlanStale.CENTER_TOL = 25   -- m : centre du contour rangé (boundarySig) qui a bougé de plus = autre contour
 FPPlanStale.SAMPLE = 2        -- m entre deux points lus sur un morceau du nouveau plan
 FPPlanStale.COVERED_SHARE = 0.8 -- part des points d'un morceau déjà travaillés pour le sauter
@@ -185,6 +187,11 @@ function FPPlanStale.checkShape(key, plan, settings, fieldId, boundary)
         local d = math.sqrt((sig.cx - cx) ^ 2 + (sig.cz - cz) ^ 2)
         if d > FPPlanStale.CENTER_TOL then
             return true, string.format("contour déplacé de %.0f m depuis le plan", d)
+        end
+        -- (04/12) champ changé en jeu pendant la partie (FPFieldGround.watch) : tout écart d'empreinte refait le plan
+        if FPFieldGround ~= nil and FPFieldGround.wasChanged ~= nil and FPFieldGround.wasChanged(fieldId)
+            and (tonumber(sig.area) == nil or math.abs(sig.area - area) > FPPlanStale.CHANGED_AREA or d > FPPlanStale.CHANGED_MOVE) then
+            return true, string.format("champ changé en jeu (contour %.0f m², plan %.0f m², centre à %.1f m)", area, tonumber(sig.area) or 0, d)
         end
     end
     return false
@@ -355,6 +362,15 @@ function FPPlanStale.sameInput(key, plan, settings, input)
             tostring(key), tostring(plan.vineGen or 1), tostring(FPPlanVines.PLAN_VERSION))
         return false
     end
+    -- [FP-DEBUT arracheuse-plan-refait]
+    -- arracheuse : plan rangé fait sans les réglages arracheuse (entrée en bandes, coins) : refait une fois ; le
+    -- nouveau plan garde « arracheuse » dans sa signature
+    if input ~= nil and input.rootEntry == true
+        and (settings == nil or type(settings.signature) ~= "string" or string.find(settings.signature, "arracheuse", 1, true) == nil) then
+        trace("plan en mémoire « %s » jeté : arracheuse, plan rangé fait sans les réglages arracheuse, refait", tostring(key))
+        return false
+    end
+    -- [FP-FIN arracheuse-plan-refait]
     if h ~= nil and tostring(h) ~= tostring(plan.hash) then
         trace("plan en mémoire rejoué : « %s » (empreinte %s) gardé tel quel ; entrée d'aujourd'hui (arrivée, sens des tours, réglages) %s ignorée",
             tostring(key), tostring(plan.hash), tostring(h))

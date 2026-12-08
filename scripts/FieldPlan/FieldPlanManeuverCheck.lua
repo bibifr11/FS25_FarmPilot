@@ -405,6 +405,12 @@ end
 -- zone = { from = { x, z, dx, dz, u }, to = { x, z, dx, dz, u }, halfW, toolLen, working }
 -- renvoie bad (nombre de poses fautives : on passe à la pose suivante dès le premier point fautif), raison du
 -- premier, avancée max (m, le long de frame)
+C.LANE_BACK_SIN = math.sin(math.rad(3)) -- recul droit dans l'axe du couloir (outil traîné en vigne) : écart de cap toléré
+
+-- [FP-DEBUT arracheuse-demi-tours] arracheuse (arracheur devant) qui entre en avant dans le rang en finissant son
+-- virage, arracheur baissé : débord toléré de ses roues sur le rang voisin (m), comme conduit à la main
+C.ROOT_ENTRY_SPILL = 1.0
+-- [FP-FIN arracheuse-demi-tours]
 function C.sweep(ctx, m, poses, zone, frame)
     local bad, reason, maxU, rowConflict = 0, nil, -math.huge, nil
     local xs, zs, isTool = {}, {}, {}
@@ -420,11 +426,33 @@ function C.sweep(ctx, m, poses, zone, frame)
     end
     local nIsl = #isl
     local np = #poses
+    -- (04/12, vigne 249, Rex + WinAir traîné face au muret) outil traîné : le recul droit dans l'axe du couloir qu'il
+    -- vient de faire, avant tout le reste de la manœuvre, est permis (il recule dans la vigne pour prendre de l'angle)
+    local backLane = m.trailed and ctx.vineRows ~= nil and frame ~= nil
+    -- (05/12, vérification 1.6.4.6 : rayon de vigne au braquage du tracteur, l'outil traîné coupe le bout du rang
+    -- voisin et seul le demi-tour en étoile testait les rangs) vigne : toute pose après la première dont le centre du
+    -- tracteur ou de l'outil est sur un rang est refusée (centres seulement : bras aériens au-dessus des rangs permis) ;
+    -- outil traîné seulement (prétailleuse, vendangeuse : sur le rang ou le long du rang, c'est leur travail)
+    local rowsT = m.trailed and type(ctx.vineRows) == "function" and ctx.vineRows or nil
+    local fwdSeen = false
     for i = 1, np do
         local pose = poses[i]
+        if not pose.reverse then
+            fwdSeen = true
+        end
+        local laneBack = backLane and pose.reverse and not fwdSeen and pose.h ~= nil
+            and math.abs(math.sin(pose.h) * frame.ux - math.cos(pose.h) * frame.uz) < C.LANE_BACK_SIN
+            and math.cos(pose.h) * frame.ux + math.sin(pose.h) * frame.uz > 0
         if (i - 1) % C.CHECK_EVERY == 0 or i == np or (i < np and poses[i + 1].reverse ~= pose.reverse) then
             local n = C.K.samples(m, pose, C.EDGE_TOL, xs, zs, isTool)
             local poseBad = false
+            if rowsT ~= nil and i > 1 and (rowsT(pose.x, pose.z) or (pose.tx ~= nil and rowsT(pose.tx, pose.tz))) then
+                poseBad = true
+                bad = bad + 1
+                if reason == nil then
+                    reason = "sur un rang de vigne"
+                end
+            end
             for j = 1, n do
                 local x, z = xs[j], zs[j]
                 if frame ~= nil then
@@ -468,7 +496,13 @@ function C.sweep(ctx, m, poses, zone, frame)
                         why = nil
                         inField = false
                     end
-                    if why == nil and ctx.obstacleAt ~= nil then
+                    if why == nil and pose.reverse and not laneBack and ctx.vineRows ~= nil and FPPlanVines ~= nil and FPPlanVines.inCouloir ~= nil
+                        and FPPlanVines.inCouloir(ctx.vineRows, x, z) then
+                        why = "recul dans un couloir de vigne" -- jamais de marche arrière entre les rangs (tracteur ou outil)
+                    end
+                    -- (05/12, vigne 249 : demi-tours refusés sur le muret dès la pose de départ, tracteur à l'arrêt au bout de la
+                    -- passe, là où il était déjà en finissant le rang) vigne : la pose de départ est imposée par la passe
+                    if why == nil and ctx.obstacleAt ~= nil and not (i == 1 and ctx.vineRows ~= nil) then
                         local what = C.obstacle(ctx, fieldIdx, x, z)
                         if what ~= nil then
                             why = "obstacle (" .. what .. ")"
@@ -496,9 +530,18 @@ function C.sweep(ctx, m, poses, zone, frame)
                                     exempt = true
                                 end
                             end
-                        elseif C.inFromPass(fz, x, z, hw, reachFrom) then
+                        -- [FP-DEBUT arracheuse-demi-tours] arracheuse : roues plus larges que le rang fini
+                        elseif C.inFromPass(fz, x, z, (ctx.rootTurn and m.a < 0) and max(hw, (m.tw or 0) / 2 + C.CORRIDOR_TOL) or hw, reachFrom) then
+                        -- [FP-FIN arracheuse-demi-tours]
                             -- bande de la passe qui vient d'être récoltée, derrière la coupe
                             exempt = true
+                        -- [FP-DEBUT arracheuse-demi-tours] arracheuse : la machine entre en avant dans le rang derrière
+                        -- son arracheur baissé, roues plus larges que le rang
+                        elseif ctx.rootTurn and not pose.reverse and m.a < 0 and not isTool[j]
+                            and abs(-rx * tz.dz + rz * tz.dx) <= max(hw, (m.tw or 0) / 2 + C.CORRIDOR_TOL) + C.ROOT_ENTRY_SPILL
+                            and rx * tz.dx + rz * tz.dz >= -reachFrom then
+                            exempt = true
+                        -- [FP-FIN arracheuse-demi-tours]
                         elseif inTo and m.a > 0 then
                             -- tracteur devant un outil arrière, sur la bande de la passe que l'outil va récolter
                             -- (inévitable pour entrer dans la passe : faucheuse, andaineur...)
@@ -510,6 +553,12 @@ function C.sweep(ctx, m, poses, zone, frame)
                             -- coin au travail : le tracteur roule sur la bande que l'outil récolte (ou vient de récolter)
                             exempt = true
                         end
+                        -- [FP-DEBUT arracheuse-demi-tour-main] arracheuse, demi-tour au bout de la ligne : permis sur la
+                        -- culture des rangs suivants, comme à la main
+                        if not exempt and ctx.rootTurn and ctx.liveTurn and m.a < 0 then
+                            exempt = true
+                        end
+                        -- [FP-FIN arracheuse-demi-tour-main]
                         if not exempt then
                             why = "sur la culture debout"
                         end

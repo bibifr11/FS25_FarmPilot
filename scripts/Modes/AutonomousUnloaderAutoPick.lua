@@ -1109,6 +1109,12 @@ function ADUnloaderAutoPick.check(h)
         return
     end
     w.offTold = nil
+    -- [FP-DEBUT bennes-apres-entree] passes d'entrée pas finies : aucune benne choisie ni envoyée avant leur fin
+    if ADFpHarvestSignals ~= nil and ADFpHarvestSignals.entryPending ~= nil and ADFpHarvestSignals.entryPending(h) then
+        w.since = nil
+        return
+    end
+    -- [FP-FIN bennes-apres-entree]
     if w.since == nil then
         w.since = g_time
         return

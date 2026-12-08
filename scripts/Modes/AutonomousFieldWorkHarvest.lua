@@ -125,6 +125,42 @@ if FPToolProfile ~= nil and FPToolProfile.read ~= nil then
     end
 end
 
+-- [FP-DEBUT arracheuse-plan] arracheuse (automotrice ou attelée) : récolte de racines ; withTank : trémie > 0
+local function rootOne(o, withTank)
+    if o == nil or o.spec_combine == nil or ADHarvesterBuiltIn == nil or ADHarvesterBuiltIn.isRootHarvester == nil then
+        return false
+    end
+    local okR, root = pcall(ADHarvesterBuiltIn.isRootHarvester, o)
+    if not okR or not root then
+        return false
+    end
+    if not withTank then
+        return true
+    end
+    if o.getFillUnitCapacity == nil then
+        return false
+    end
+    return (tonumber(o:getFillUnitCapacity(o.spec_combine.fillUnitIndex or 1)) or 0) > 0
+end
+
+function ADFieldWorkMode.isRootHarvester(v, withTank)
+    if v == nil then
+        return false
+    end
+    if rootOne(v, withTank) then
+        return true
+    end
+    if v.getAttachedImplements ~= nil then
+        for _, imp in ipairs(v:getAttachedImplements() or {}) do
+            if imp.object ~= nil and rootOne(imp.object, withTank) then
+                return true
+            end
+        end
+    end
+    return false
+end
+-- [FP-FIN arracheuse-plan]
+
 -- réglages du plan : côté de la goulotte (et dans la signature)
 local baseSettings = ADFieldWorkMode.makeSettings
 function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
@@ -150,6 +186,22 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
             s.pipeSide = side
             s.signature = s.signature .. ";goulotte=" .. side
         end
+        -- [FP Moissonneuse-2-passes-entree] moissonneuse à coupe attelée : 2 passes d'entrée (arracheuse : inchangée)
+        if slots[1].vehicle ~= nil and slots[1].vehicle.spec_combine ~= nil and ADHeaderFlow ~= nil and ADHeaderFlow.attachedHeader ~= nil
+            and ADHeaderFlow.attachedHeader(slots[1].vehicle) ~= nil then
+            s.headerHarvest = true
+        end
+        -- [FP-DEBUT arracheuse-plan] arracheuse : entrée en bandes, aperçus cachés ; à trémie : coins en coin droit
+        if ADFieldWorkMode.isRootHarvester(slots[1].vehicle, false) then
+            s.rootEntry = true
+            s.signature = s.signature .. ";arracheuse"
+            if s.cornerStyle == "auto" and ADFieldWorkMode.isRootHarvester(slots[1].vehicle, true) then
+                s.cornerStyle = "droit"
+                s.signature = s.signature .. ";coin=droit"
+            end
+            trace("champ %s : arracheuse : entrée en bandes depuis le bord, coins %s", tostring(fieldNum), tostring(s.cornerStyle))
+        end
+        -- [FP-FIN arracheuse-plan]
         trace("champ %s : récolte, goulotte à %s : fourrières et lignes conduites goulotte vers le récolté, carré d'entrée %s",
             tostring(fieldNum), side == "right" and "droite" or (side == "left" and "gauche" or "? (gauche supposée)"),
             s.entrySquare and "oui" or "non")
@@ -163,6 +215,12 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside)
     if settings ~= nil and settings.pipeSide ~= nil then
         input.pipeSide = settings.pipeSide
     end
+    if settings ~= nil and settings.headerHarvest == true then
+        input.headerHarvest = true -- [FP Moissonneuse-2-passes-entree]
+    end
+    if settings ~= nil and settings.rootEntry == true then
+        input.rootEntry = true -- [FP arracheuse-plan]
+    end
     if settings ~= nil and settings.vineStraddle == true then
         input.vineStraddle = true
     end
@@ -170,6 +228,11 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside)
     -- un passage par couloir ou tous les deux couloirs (FieldPlanVines)
     if settings ~= nil and settings.kind == "traitement" then
         input.vineWide = true
+    end
+    -- (04/12) vigne : genre de travail pour les réglages propres à la vigne (FPPlan : vineKind ; pulvé à la largeur
+    -- de la cuve, 3 temps du travail du sol), sans toucher input.kind (règles de récolte hors vigne)
+    if settings ~= nil and type(settings.kind) == "string" then
+        input.vineKind = settings.kind
     end
     if settings ~= nil and settings.vineSide ~= nil then
         input.vineSide = settings.vineSide

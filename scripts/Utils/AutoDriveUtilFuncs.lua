@@ -113,9 +113,31 @@ function AutoDrive.getMinLookaheadByVehicleType(vehicle)
             -- front steering
             local maxAxleDiff = 0
             local spec = vehicle.spec_wheels
+            -- [FP-DEBUT ventor-visee 1.6.8.3]
+            -- roues d'appui (roues de coupe, roues folles de transport) : pas un essieu, elles ne comptent pas pour
+            -- la visée (Ventor 4150 : roue folle 9,8 m devant le repère -> visée 19,6 m au lieu de ~7,7 m)
+            local maxLoad = 0
+            if spec and spec.wheels then
+                for _, wheel in ipairs(spec.wheels) do
+                    local physics = wheel.physics or wheel
+                    if type(physics.restLoad) == "number" then
+                        maxLoad = math.max(maxLoad, physics.restLoad)
+                    end
+                end
+            end
+            local skipped = 0
+            -- [FP-FIN ventor-visee 1.6.8.3]
             if spec and spec.wheels then
                 for i, wheel in ipairs(spec.wheels) do
-                    if wheel.repr then
+                    -- [FP-DEBUT ventor-visee 1.6.8.3]
+                    local physics = wheel.physics or wheel
+                    local support = physics.versatileYRot == true
+                        or (maxLoad > 0 and type(physics.restLoad) == "number" and physics.restLoad < 0.25 * maxLoad)
+                    if support then
+                        skipped = skipped + 1
+                    end
+                    -- [FP-FIN ventor-visee 1.6.8.3]
+                    if wheel.repr and not support then
                         local _, _, diffZ = localToLocal(wheel.repr, vehicle:getAISteeringNode(), 0, 0, 0)
                         if diffZ > maxAxleDiff then
                             maxAxleDiff = diffZ
@@ -128,6 +150,14 @@ function AutoDrive.getMinLookaheadByVehicleType(vehicle)
             else
                 min_lookAhead = vehicle.size.length
             end
+            -- [FP-DEBUT ventor-visee 1.6.8.3]
+            -- ligne de suivi (catégorie demi-tours, coupée en public), une fois par valeur
+            if skipped > 0 and vehicle.fpLookAheadLogged ~= min_lookAhead then
+                vehicle.fpLookAheadLogged = min_lookAhead
+                print(string.format("[AD-Virage] %s: visée %.1f m (roue la plus en avant %.1f m devant le repère de conduite), %d roue(s) d'appui pas comptée(s)",
+                    tostring(vehicle.getName ~= nil and vehicle:getName() or "?"), min_lookAhead, maxAxleDiff, skipped))
+            end
+            -- [FP-FIN ventor-visee 1.6.8.3]
         else
             -- back steering
             min_lookAhead = 4

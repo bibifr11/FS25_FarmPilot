@@ -149,6 +149,7 @@ function ADTrafficYieldModule.startPlan(vehicleA, vehicleB)
         if history.failures >= 2 then
             for _, vehicle in pairs({vehicleA, vehicleB}) do
                 vehicle.ad.trafficYieldModule.cooldownUntil = g_time + ADTrafficYieldModule.GIVE_UP_TIME
+                vehicle.ad.trafficYieldModule.giveUpUntil = vehicle.ad.trafficYieldModule.cooldownUntil -- (03/12) écart et contournement restent permis
                 vehicle.ad.trafficYieldModule.blockedTimer:timer(false)
             end
             AutoDriveMessageEvent.sendMessageOrNotification(vehicleA, ADMessagesManager.messageTypes.ERROR, "$l10n_AD_Driver_of; %s $l10n_AD_trafficYield_giveUp;", 10000, ADTrafficYieldModule.getName(vehicleA))

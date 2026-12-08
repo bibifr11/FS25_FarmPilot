@@ -293,6 +293,20 @@ function ADTrafficYieldModule:isBusy()
     return self.state ~= ADTrafficYieldModule.STATE_IDLE or g_time < self.cooldownUntil
 end
 
+-- (03/12, REX 4-070 arrêté 1 min 40 devant des cônes, ni écart ni contournement) : après 2 échecs avec l'ARION, la
+-- paire est laissée tranquille GIVE_UP_TIME ms (5 min) par cooldownUntil ; isBusy restait vrai tout ce temps, sans
+-- aucun plan en cours. Pour l'écart et le contournement : occupé seulement pendant un plan ou sa courte pause de fin,
+-- jamais pendant cet abandon
+function ADTrafficYieldModule:isBusyForManoeuvres()
+    if self.state ~= ADTrafficYieldModule.STATE_IDLE then
+        return true
+    end
+    if g_time >= self.cooldownUntil then
+        return false
+    end
+    return not (self.giveUpUntil ~= nil and self.cooldownUntil <= self.giveUpUntil)
+end
+
 function ADTrafficYieldModule:setState(newState)
     if newState ~= self.state then
         self:log("-> %s (partner %s)", ADTrafficYieldModule.STATE_NAMES[newState] or tostring(newState), ADTrafficYieldModule.getName(self.partner))

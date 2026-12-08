@@ -515,6 +515,8 @@ fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanUnloadSide" -- (18/11) ensileuse
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanDirection" -- (18/11) sens des tours : Auto d'après l'arrivée, horaire, anti-horaire
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanSlit" -- (18/11) contour : petit trou relié au bord (poteau) et fentes de largeur nulle retirés
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanVines" -- (01/12) vigne : lignes du plan = couloirs entre les rangs
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanArms" -- [FP plan-bras] pulvérisateur à rampe : demi-largeur permise des bras le long du plan (obstacles, bord, îlots)
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanNarrow" -- [FP plan-etroit] pulvérisateur à rampe : passes en plus bras repliés dans les zones trop étroites pour la rampe
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanGround" -- (18/11) contour du champ = sol de champ continu (champs labourés d'un seul tenant), le même pour plan, bordure et chemin
 for _, name in ipairs({"FieldPlanGenerator", "FieldPlanRemainder", "FieldPlanToolProfile", "FieldPlanStore", "FieldPlanPreview", "FieldPlanBorder", "FieldPlanTeamPreview", "FieldPlanWindow", "FieldPlanWindowAhead", "FieldPlanWindowDraw", "FieldPlanShown"}) do -- (17/11) fenêtre « Plan du champ » : FieldPlanWindow, FieldPlanWindowDraw ; (18/11) préparée à l'avance : FieldPlanWindowAhead ; bordure permise : FieldPlanBorder ; plan dessiné = plan conduit : FieldPlanShown
     fieldPlanFiles[#fieldPlanFiles + 1] = name
@@ -528,7 +530,7 @@ for _, name in ipairs(fieldPlanFiles) do
     if fileExists(file) then source(file) end
 end
 -- (17/11) tâche de conduite du plan au champ (suivi, outil, obstacles, approche, blocages, liens avec le jeu, vitesse, entrée depuis la route d'accès, dépli au départ, raison de chaque arrêt, trajet dessiné : FieldWorkTaskDraw), avant le mode qui la lance
-for _, name in ipairs({"FieldWorkTaskFollow", "FieldWorkTask", "FieldWorkTaskObstacle", "FieldWorkTaskApproach", "FieldWorkTaskStuck", "FieldWorkTaskFuel", "FieldWorkTaskTool", "FieldWorkTaskGame", "FieldWorkTaskSpeed", "FieldWorkTaskEntry", "FieldWorkTaskUnfold", "FieldWorkTaskWait", "FieldWorkTaskMakeWay", "FieldWorkTaskDraw"}) do
+for _, name in ipairs({"FieldWorkTaskFollow", "FieldWorkTask", "FieldWorkTaskObstacle", "FieldWorkTaskApproach", "FieldWorkTaskStuck", "FieldWorkTaskFuel", "FieldWorkTaskTool", "FieldWorkTaskGame", "FieldWorkTaskSpeed", "FieldWorkTaskEntry", "FieldWorkTaskManeuver", "FieldWorkTaskArms", "FieldWorkTaskUnfold", "FieldWorkTaskArmsField", "FieldWorkTaskWait", "FieldWorkTaskMakeWay", "FieldWorkTaskDraw"}) do
     local file = Utils.getFilename("scripts/Tasks/" .. name .. ".lua", g_currentModDirectory)
     if fileExists(file) then source(file) end
 end
@@ -540,7 +542,7 @@ for _, name in ipairs({"AutonomousFieldWork", "AutonomousFieldWorkSource", "Auto
     if fileExists(file) then source(file) end
 end
 -- (17/11) récolte avec notre plan (moissonneuse, récolteuses ; jamais l'ensileuse) : trémie et goulotte, mode Autonome, signaux lus par les bennes
-for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketSense", "Tasks/FieldWorkTaskPocket", "Tasks/FieldWorkTaskStartClear", "Tasks/FieldWorkTaskFieldAvoid", "Modes/AutonomousFieldWorkHarvest", "Modes/CombineUnloaderModeFpPlan", "Modes/CombineUnloaderModeVine"}) do -- (18/11) poche de vidage : FieldWorkTaskPocketSense (capteurs), FieldWorkTaskPocket (poche, recul de côté)
+for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketSense", "Tasks/FieldWorkTaskPocket", "Tasks/FieldWorkTaskPipe", "Tasks/FieldWorkTaskStartClear", "Tasks/FieldWorkTaskFieldAvoid", "Modes/AutonomousFieldWorkHarvest", "Modes/CombineUnloaderModeFpPlan", "Modes/CombineUnloaderModeVine"}) do -- (18/11) poche de vidage : FieldWorkTaskPocketSense (capteurs), FieldWorkTaskPocket (poche, recul de côté)
     local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory)
     if fileExists(file) then source(file) end
 end

@@ -504,6 +504,29 @@ function ADApproachModule:getSpeedLimit(dt)
         self:log("'%s' %.1f m ahead on the route (range %.0f m, %s, side %s): speed limited to %.0f km/h (driving %.0f km/h)",
             tostring(self.hitName), distance, self.scanRange or 0, hit ~= nil and (hit.isVehicle and "vehicle" or "object") or "?",
             hit ~= nil and tostring(hit.side) or "?", limit, math.abs(self.vehicle.lastSpeedReal or 0) * 3600)
+        -- [FP-DEBUT ventor-roues-appui 1.6.8.0]
+        -- objet fixe : où il est, sa lignée de noeuds, et si un ancêtre plus haut appartient à un véhicule (mesure)
+        if hit ~= nil and not hit.isVehicle and hit.node ~= nil and hit.node ~= 0 and entityExists ~= nil and entityExists(hit.node) then
+            local ox, _, oz = getWorldTranslation(hit.node)
+            local names, owner, depth = {}, nil, nil
+            local n = hit.node
+            for i = 0, 6 do
+                if n == nil or n == 0 then
+                    break
+                end
+                table.insert(names, tostring(getName(n)))
+                local o = g_currentMission.nodeToObject[n]
+                if owner == nil and o ~= nil then
+                    owner, depth = o, i
+                end
+                n = getParent(n)
+            end
+            local nx, _, nz = self:getFrontPosition()
+            self:log("objet '%s' a %.1f,%.1f (nez du vehicule %.1f,%.1f, %.1f m) ; noeuds %s ; vehicule proprietaire %s",
+                tostring(self.hitName), ox, oz, nx, nz, MathUtil.vector2Length(ox - nx, oz - nz), table.concat(names, " < "),
+                owner ~= nil and string.format("%s (%d parent(s) plus haut)", tostring(owner.getName ~= nil and owner:getName() or "?"), depth) or "aucun")
+        end
+        -- [FP-FIN ventor-roues-appui 1.6.8.0]
     elseif g_time - self.lastLogTime > ADApproachModule.LOG_INTERVAL then
         self.lastLogTime = g_time
         self:log("'%s' %.1f m ahead: speed limited to %.0f km/h (driving %.0f km/h)",

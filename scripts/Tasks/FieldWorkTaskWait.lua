@@ -73,6 +73,37 @@ function T:stopReason()
     return string.format("n'avance pas (%s)", tostring(self.state))
 end
 
+-- [FP-DEBUT Raison-arret 1.6.5.4]
+-- (5/12 13h11, 1.6.5.2, vigne 249 point 236 : « n'avance pas (manoeuvre) », de 2,9 à 0 km/h, aucun capteur à moins de
+-- 2,2 m, rien dans le log pour dire pourquoi) arrêt sans frein de la tâche : dernière consigne donnée au jeu, plafond
+-- de capteur, braquage, moteur et vitesse de l'outil traîné
+function T:logDriveDetail()
+    local io = self.io
+    if io == nil or self.heldThisFrame then
+        return
+    end
+    local d = io.lastDrive
+    local v = io.vehicle
+    local motor = "?"
+    if v ~= nil and v.getIsMotorStarted ~= nil then
+        local okM, on = pcall(v.getIsMotorStarted, v)
+        motor = okM and (on and "en marche" or "arrêté") or "?"
+    end
+    local toolKmh = "?"
+    local okT, tool = pcall(function() return io:trailedObject() end)
+    if okT and tool ~= nil and tool.lastSpeedReal ~= nil then
+        toolKmh = string.format("%.1f", tool.lastSpeedReal * 3600)
+    end
+    if d == nil then
+        log("%s : arrêt sans frein : aucune consigne de conduite donnée (moteur %s)", self:name(), motor)
+        return
+    end
+    log("%s : arrêt sans frein : consigne %.1f km/h (voulu %.1f%s), %s, braquage %.2f, il y a %.1f s ; moteur %s ; outil %s km/h",
+        self:name(), d.kmh, d.asked or 0, d.cap ~= nil and (", plafond capteur " .. d.cap) or "", d.forward and "avant" or "arrière",
+        d.frac or 0, ((g_time or 0) - (d.at or 0)) / 1000, motor, toolKmh)
+end
+-- [FP-FIN Raison-arret 1.6.5.4]
+
 function T:watchStop(dt)
     local io = self.io
     if io == nil or self.aborted or self.state == "fini" then
@@ -106,10 +137,12 @@ function T:watchStop(dt)
     if not w.noted or w.reason ~= reason then
         w.noted, w.reason, w.last = true, reason, now
         log("%s : arrêté au point %d/%d (%s) : %s", self:name(), self:getProgress(), #self.wps, tostring(self.state), reason)
+        self:logDriveDetail() -- [FP Raison-arret 1.6.5.4]
     elseif now - w.last >= T.WAIT_REPEAT then
         w.last = now
         log("%s : toujours arrêté depuis %.0f s au point %d/%d (%s) : %s", self:name(), dur / 1000, self:getProgress(), #self.wps, tostring(self.state),
             reason)
+        self:logDriveDetail() -- [FP Raison-arret 1.6.5.4]
     end
 end
 

@@ -546,6 +546,7 @@ function ADFieldWorkMode.stepJob(key)
         return "wait"
     end
     entry.steppedAt = now
+    entry.steppedTime = g_time or 0 -- (03/12) calcul abandonné (tracteur arrêté) : voir placeInPlan, étape 4
     entry.frames = entry.frames + 1
     local ok, done
     local clock = ADFieldWorkMode.clockSec()
@@ -716,6 +717,14 @@ function ADFieldWorkMode.startWork(mode)
         end)(),
         outside = ctx.field ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field, nil, vehicle) or nil -- (28/11) Strict : aucune bordure
     }
+    -- (03/12) tracteur articulé : pas encore compatible vigne (demi-tours trop larges au bout des rangs)
+    local aa = vehicle.spec_articulatedAxis
+    if opts.vineRows ~= nil and aa ~= nil and aa.componentJoint ~= nil then
+        trace("vigne : tracteur articulé, pas encore compatible vigne : arrêt et attente")
+        message(vehicle, "ERROR", "AD_fpField_vineArticulated", ctx.fieldId)
+        ADFieldWorkMode.stopAndWait(mode)
+        return
+    end
     local ok, task = FarmPilotCall(FieldWorkTask.new, FieldWorkTask, vehicle, taskPlan, ctx.vid, index, opts)
     if not ok or task == nil then
         trace("ERREUR tâche de travail : %s", tostring(task))

@@ -957,6 +957,23 @@ function FPToolProfile.read(vehicle)
     local turnRadius, radiusDetail, chains, cornerRadius, tractorRadius = FPToolProfile.readRadius(vehicle, objects, notes)
     local hitch = FPToolProfile.hitchOf(vehicle, hitchObject, chains)
     local bodyWidth = FPToolProfile.bodyWidthOf(best.object, kind, best.width)
+    -- (04/12) pulvé : largeur de la machine (cuve) gardée à part ; en vigne les bras sont aériens, les manœuvres se
+    -- font à cette largeur (FieldPlanGenerator)
+    if kind == "traitement" and best.object ~= nil and best.object.spec_sprayer ~= nil and type(best.object.size) == "table" then
+        local tw = tonumber(best.object.size.width)
+        -- (04/12, vigne 249, WinAir 1000 : largeur du jeu 2,3 m bras repliés compris, aucun demi-tour au bout côté
+        -- muret) largeur aux pneus de l'outil quand elle est plus petite : les bras passent au-dessus des rangs
+        if ADPathCalculator ~= nil and ADPathCalculator.getWheelsWidth ~= nil then
+            local okW, ww = pcall(ADPathCalculator.getWheelsWidth, best.object)
+            if okW and type(ww) == "number" and ww > 0.5 and (tw == nil or ww < tw) then
+                notes[#notes + 1] = string.format("pulve : largeur aux pneus %.2f m (largeur du jeu %.1f m, bras replies compris)", ww, tw or 0)
+                tw = ww
+            end
+        end
+        if tw ~= nil and tw > 0.5 and tw < best.width then
+            hitch.tankWidth = round(tw, 0.1)
+        end
+    end
     if bodyWidth ~= nil then
         hitch.bodyWidth = bodyWidth
         notes[#notes + 1] = string.format("machine etroite : %.1f m de large pour %.1f m de travail (manoeuvres a l'encombrement)", bodyWidth, best.width)

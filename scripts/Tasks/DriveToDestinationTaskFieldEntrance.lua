@@ -59,7 +59,7 @@ end
 function DriveToDestinationTask:isZoneBusyHold(dt)
     if self.isOffFieldWaitPoint ~= nil and self:isOffFieldWaitPoint() then return false end -- point d'attente hors du champ : elle y va, voir WaitForCallTaskOffFieldPoint.lua
     local mode = self.vehicle.ad.modes ~= nil and self.vehicle.ad.modes[AutoDrive.MODE_UNLOAD] or nil
-    if mode == nil or ADFieldPark == nil or not ADFieldPark.isEnabled() or self.vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD
+    if mode == nil or ADFieldPark == nil or not ADFieldPark.isEnabled(self.vehicle) or self.vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD
         or mode.state ~= mode.STATE_DRIVE_TO_START or self.routeIsPartial then
         return false
     end
@@ -136,7 +136,7 @@ end
 function DriveToDestinationTask:isFieldFullStop(dt)
     if self.isOffFieldWaitPoint ~= nil and self:isOffFieldWaitPoint() then return false end -- point d'attente hors du champ : elle y va, voir WaitForCallTaskOffFieldPoint.lua
     local mode = self.vehicle.ad.modes ~= nil and self.vehicle.ad.modes[AutoDrive.MODE_UNLOAD] or nil
-    if mode == nil or ADFieldPark == nil or not ADFieldPark.isEnabled() or self.vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD
+    if mode == nil or ADFieldPark == nil or not ADFieldPark.isEnabled(self.vehicle) or self.vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD
         or mode.state ~= mode.STATE_DRIVE_TO_START or self.routeIsPartial then
         return false
     end
@@ -206,7 +206,7 @@ function DriveToDestinationTask:isNoPlaceStop(dt)
         return false
     end
     local mode = self.vehicle.ad.modes ~= nil and self.vehicle.ad.modes[AutoDrive.MODE_UNLOAD] or nil
-    if mode == nil or ADFieldPark == nil or ADFieldPark.findWayFromEntrance == nil or not ADFieldPark.isEnabled()
+    if mode == nil or ADFieldPark == nil or ADFieldPark.findWayFromEntrance == nil or not ADFieldPark.isEnabled(self.vehicle)
         or self.vehicle.ad.stateModule:getMode() ~= AutoDrive.MODE_UNLOAD or mode.state ~= mode.STATE_DRIVE_TO_START
         or self.routeIsPartial or self.vehicle.ad.trafficYieldModule == nil or AutoDrive:getIsCPActive(self.vehicle) then
         return false

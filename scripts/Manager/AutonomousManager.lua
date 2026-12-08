@@ -431,8 +431,9 @@ end
 function ADAutonomousManager:setAssignment(fieldNum, tool, width, e, manual)
     self:loadFromXml()
     local k = ADAutonomousManager.key(fieldNum, tool.key)
-    if tool.legacyKey ~= nil then
-        -- ancienne clé (masses comprises) remplacée par la nouvelle
+    if tool.legacyKey ~= nil and not tool.keepLegacy then
+        -- ancienne clé (masses comprises) remplacée par la nouvelle ; (05/12) l'ancienne clé commune reste pour les
+        -- autres véhicules (keepLegacy, toolIdentity)
         self.assignments[ADAutonomousManager.key(fieldNum, tool.legacyKey)] = nil
     end
     if e == nil then

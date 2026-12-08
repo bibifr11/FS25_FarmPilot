@@ -467,11 +467,71 @@ function PathFinderModule:isTrainSideAllowed(x, z)
     return self:isFieldPositionAllowed(x, z, isOnField), isOnField
 end
 
+-- [FP-DEBUT Sortie-culture-pulve 1.6.7.0]
+-- ------------------------------------------------------------------------------------------------------------
+-- Épandeur, pulvé, automoteur : sortie du champ par-dessus la culture
+-- ------------------------------------------------------------------------------------------------------------
+-- exception à « ne pas traverser la culture » : un outil qui travaille par-dessus la culture (spec_sprayer :
+-- épandeur, pulvé, automoteur) peut rouler sur la culture du champ où il est, seulement pour en sortir
+-- (trajet de sortie seulement : départ sur le champ, cible hors champ ou au bord de ce même champ)
+function PathFinderModule.hasCropCrossingTool(vehicle)
+    local vehicles = vehicle.getChildVehicles ~= nil and vehicle:getChildVehicles() or {vehicle}
+    for _, v in pairs(vehicles) do
+        if v.spec_sprayer ~= nil and v.spec_sowingMachine == nil then
+            return true
+        end
+    end
+    return false
+end
+
+function PathFinderModule.isNearFieldEdge(x, z)
+    local d = PathFinderModule.FIELD_EDGE_DISTANCE
+    for k = 0, 15 do
+        local a = k * math.pi / 8
+        for _, r in ipairs({d * 0.5, d}) do
+            if not AutoDrive.checkIsOnField(x + math.cos(a) * r, 0, z + math.sin(a) * r) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function PathFinderModule:allowOwnFieldCropForSprayer(vehicleWorldX, vehicleWorldZ, targetX, targetZ)
+    self.sprayerFieldExit = false
+    local exitTrip = self.fieldExitTrip == true -- posé par les seuls trajets de sortie (réseau, points de sortie)
+    self.fieldExitTrip = nil
+    if not exitTrip or not self.avoidFruitSetting or not self.startIsOnField or self.vehicle == nil then
+        return
+    end
+    if not PathFinderModule.hasCropCrossingTool(self.vehicle) then
+        return
+    end
+    local area = PathFinderModule.getConnectedFieldArea(vehicleWorldX, vehicleWorldZ)
+    if area == nil then
+        return
+    end
+    if self.endIsOnField then
+        -- vraie sortie seulement : cible sur le bord de ce champ (hors champ à moins de FIELD_EDGE_DISTANCE) ;
+        -- une cible à l'intérieur du champ (approche, reprise, retour) ou sur un autre champ garde la culture évitée
+        if not PathFinderModule.isInFieldArea(area, targetX, targetZ) or not PathFinderModule.isNearFieldEdge(targetX, targetZ) then
+            return
+        end
+    end
+    self.sprayerFieldExit = true
+    self.avoidFruitSetting = false
+    print(string.format("[AD-Fin] %s: epandeur/pulve/automoteur, sortie du champ : culture du champ permise (cible %.0f,%.0f)", tostring(self.vehicle:getName()), targetX, targetZ))
+end
+-- [FP-FIN Sortie-culture-pulve 1.6.7.0]
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglages stricts au départ d'un trajet
 -- ------------------------------------------------------------------------------------------------------------
 -- accroche de startPathPlanningTo (après le réglage avoidFruit)
 function PathFinderModule:setupStrictChecks(vehicleWorldX, vehicleWorldZ, targetX, targetZ)
+    -- [FP-DEBUT Sortie-culture-pulve 1.6.7.0]
+    self:allowOwnFieldCropForSprayer(vehicleWorldX, vehicleWorldZ, targetX, targetZ)
+    -- [FP-FIN Sortie-culture-pulve 1.6.7.0]
     -- strict settings are never dropped by the fallback modes, whatever the trip
     self.strictField = AutoDrive.getSetting("restrictToField", self.vehicle) == "strict"
     self.combineFieldId = nil -- (22/11) posé plus bas en strict, benne de moissonneuse

@@ -253,6 +253,27 @@ function AutonomousMode.alreadyInField(vehicle)
     local x, _, z = getWorldTranslation(vehicle.components[1].node)
     local f = ADAutonomousManager.fieldAt(x, z)
     if f == nil then
+        -- [FP Reprise-champ-vigne] (4/12 22h19, vigne 249 : champ inconnu du jeu à cet endroit, « Redémarrer au début »
+        -- repartait vers le point « cHAMP 249 » par le réseau, aucun chemin, arrêt) contour des plans FarmPilot rangés
+        -- du champ voulu
+        local okS = FPPlanStore ~= nil and FPPlanStore.entries ~= nil and FPPlanGeometry ~= nil and FPPlanGeometry.inside ~= nil
+        if okS and FPPlanStore.loadFromXml ~= nil then
+            FarmPilotCall(FPPlanStore.loadFromXml)
+        end
+        for key, e in pairs(okS and FPPlanStore.entries or {}) do
+            local n = tonumber(string.match(tostring(key), "^(%d+)|"))
+            local b = type(e) == "table" and type(e.plan) == "table" and e.plan.boundary or nil
+            if n ~= nil and type(b) == "table" and #b >= 3 then
+                for _, w in ipairs(wanted) do
+                    if tonumber(w) == n then
+                        local okI, inside = FarmPilotCall(FPPlanGeometry.inside, b, x, z)
+                        if okI and inside then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
         return false
     end
     local num = tonumber(ADAutonomousManager.fieldNumber(f))
@@ -1045,6 +1066,10 @@ end
 --   puis Courseplay repart au dernier point (startCpAtLastWp, comme le mode Chargement avec Courseplay)
 
 function AutonomousMode:startRefill(plan, after)
+    if after == "back" and plan ~= nil and plan.kind == "sprayer" and ADSprayerManager ~= nil and (plan.onEmpty == ADSprayerManager.ON_EMPTY_WAIT or plan.onEmpty == ADSprayerManager.ON_EMPTY_PARK) then -- [FP cuve-vide-attente] voir startEmptyWait
+        self:startEmptyWait(plan)
+        return
+    end
     local vehicle = self.vehicle
     local name = tostring(vehicle.ad.stateModule:getName())
     self.refillPlan = plan
@@ -1092,6 +1117,70 @@ function AutonomousMode:monitorRefill(dt)
     end
 end
 
+-- [FP-DEBUT cuve-vide-attente]
+-- (07/12) épandeur / pulvé réglé « Cuve vide » sur « Sortir du champ et attendre » ou « Rentrer au parking » : pas de
+-- plein, sortie du champ (sans condition de distance : REFILL_EXIT_DISTANCE est infini depuis AutonomousRefill.lua) ;
+-- « attendre » : arrêt là, message ; « parking » : place de parking du véhicule (« P » du HUD) puis arrêt, sans place
+-- réglée : arrêt au bord du champ avec message. Le joueur remplit la cuve et relance. Point retenu du plan gardé
+-- (AutonomousFieldWorkTank.lua).
+function AutonomousMode:startEmptyWait(plan)
+    local vehicle = self.vehicle
+    local name = tostring(vehicle.ad.stateModule:getName())
+    self.refillPlan = plan
+    self.refillThen = "wait"
+    local level, ft, cap = ADSprayerManager.content(plan.tool)
+    local x, y, z = getWorldTranslation(vehicle.components[1].node)
+    local onField = AutoDrive.checkIsOnField(x, y, z)
+    local park = plan.onEmpty == ADSprayerManager.ON_EMPTY_PARK
+    ADAutonomousManager.log("%s : cuve vide (%.0f / %.0f L, %s), réglage « %s » : %s", name, level or 0, cap or 0,
+        ft ~= nil and tostring(g_fillTypeManager:getFillTypeNameByIndex(ft)) or "aucun produit", park and "rentrer au parking" or "sortir du champ et attendre",
+        onField and "sortie du champ d'abord" or "déjà hors du champ")
+    AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.INFO, 15000, park and "AD_autonomous_sprayerPark" or "AD_autonomous_sprayerWait")
+    self.fpEmptyPark = park
+    if onField then
+        self.refillStage = "emptyWait"
+        self.refillTask = ExitFieldTask:new(vehicle)
+        vehicle.ad.taskModule:addTask(self.refillTask)
+        return
+    end
+    self:afterEmptyExit()
+end
+
+-- hors du champ : « parking » = route vers la place du véhicule, sinon arrêt
+function AutonomousMode:afterEmptyExit()
+    local vehicle = self.vehicle
+    local name = tostring(vehicle.ad.stateModule:getName())
+    if self.fpEmptyPark then
+        self.fpEmptyPark = nil
+        local idx = vehicle.ad.stateModule:getParkDestinationAtJobFinished()
+        local marker = idx ~= nil and idx >= 1 and ADGraphManager:getMapMarkerById(idx) or nil
+        if marker ~= nil and marker.id ~= nil then
+            ADAutonomousManager.log("%s : cuve vide, route vers le parking « %s »", name, tostring(marker.name))
+            self.refillStage = "emptyPark"
+            self.refillTask = DriveToDestinationTask:new(vehicle, marker.id)
+            vehicle.ad.taskModule:addTask(self.refillTask)
+            return
+        end
+        ADAutonomousManager.log("%s : cuve vide, pas de place de parking réglée (%s) : arrêt ici", name, tostring(idx))
+        AutonomousMode.message(vehicle, ADMessagesManager.messageTypes.ERROR, 15000, "AD_autonomous_sprayerNoPark")
+    end
+    self:finishEmptyWait()
+end
+
+function AutonomousMode:finishEmptyWait()
+    local vehicle = self.vehicle
+    local x, y, z = getWorldTranslation(vehicle.components[1].node)
+    ADAutonomousManager.log("%s : en attente cuve vide (%s), arrêt à %.1f %.1f", tostring(vehicle.ad.stateModule:getName()),
+        AutoDrive.checkIsOnField(x, y, z) and "encore dans le champ" or "hors du champ", x, z)
+    self.refillStage = nil
+    self.refillPlan = nil
+    self.refillThen = nil
+    self.refillTask = nil
+    self.fpEmptyPark = nil
+    vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))
+end
+-- [FP-FIN cuve-vide-attente]
+
 -- étapes : « exit » (sortie du champ) -> « load » (plein) -> « back » (retour au champ) ou départ au champ
 function AutonomousMode:handleRefillStage()
     local vehicle = self.vehicle
@@ -1104,7 +1193,11 @@ function AutonomousMode:handleRefillStage()
         vehicle.ad.taskModule:addTask(StopAndDisableADTask:new(vehicle, ADTaskModule.DONT_PROPAGATE))
         return
     end
-    if stage == "exit" then
+    if stage == "emptyWait" then -- [FP cuve-vide-attente] sorti du champ, cuve vide : attente ou parking
+        self:afterEmptyExit()
+    elseif stage == "emptyPark" then -- [FP cuve-vide-attente] arrivé au parking : arrêt
+        self:finishEmptyWait()
+    elseif stage == "exit" then
         self:startRefillLoad()
     elseif stage == "load" then
         local plan = self.refillPlan

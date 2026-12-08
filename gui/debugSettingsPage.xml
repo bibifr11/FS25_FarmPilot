@@ -93,7 +93,7 @@
 				</BinaryOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_ad_debugChannelAll"/>
 			</Bitmap>
-			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="8388607">
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="16777215">
 				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_all">
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_all_tip"/>
 				</BinaryOption>
@@ -236,6 +236,12 @@
 					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_arracheuse_tip"/>
 				</BinaryOption>
 				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_arracheuse"/>
+			</Bitmap>
+			<Bitmap profile="fs25_multiTextOptionContainer" onCreate="onCreateFarmPilotLogRow" onCreateArgs="8388608">
+				<BinaryOption profile="fs25_settingsBinaryOption" onClick="onClickFarmPilotLog" id="fp_log_capteurs">
+					<Text profile="fs25_multiTextOptionTooltip" name="ignore" text="$l10n_gui_fp_log_capteurs_tip"/>
+				</BinaryOption>
+				<Text profile="fs25_settingsMultiTextOptionTitle" text="$l10n_gui_fp_log_capteurs"/>
 			</Bitmap>
 		</ScrollingLayout>
 	</GuiElement>

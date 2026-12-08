@@ -183,6 +183,7 @@ end
 -- k, distance ; nil si la culture est illisible ou rien n'est debout
 ADFieldWorkMode.UNCUT_BACK_PEN = 15
 ADFieldWorkMode.UNCUT_PROBE = 2
+ADFieldWorkMode.VINE_HERE_DIST = 1.2 -- [FP Vigne-reprise-couloir] (05/12) m : vigne, tracteur à moins de ça de côté d'une ligne = dans son couloir (demi-écart des rangs ~1,5 m)
 ADFieldWorkMode.HERE_DIST = 3 -- (1.2.3.3) m : machine de récolte à moins de ça de côté d'un morceau du plan dans son cap = reprise là
 function ADFieldWorkMode.nearestUncutStart(wps, from, to, x, z, hx, hz)
     local crop = PathFinderModule ~= nil and PathFinderModule.getMapCropAt or nil
@@ -223,7 +224,7 @@ end
 
 -- (1.2.3.3) morceau outil baissé du plan sous la machine : dans son cap (NEAREST_ANGLE), à moins de HERE_DIST m de côté,
 -- machine entre son début - 2 m et sa fin + 2 m ; le plus proche de côté. k (début du morceau), écart ; nil sinon
-function ADFieldWorkMode.onPlanSegment(wps, from, to, x, z, hx, hz)
+function ADFieldWorkMode.onPlanSegment(wps, from, to, x, z, hx, hz, maxSide)
     if type(wps) ~= "table" or hx == nil or hz == nil then
         return nil
     end
@@ -244,7 +245,7 @@ function ADFieldWorkMode.onPlanSegment(wps, from, to, x, z, hx, hz)
                 local ux, uz = sx / sl, sz / sl
                 local along = (x - w.x) * ux + (z - w.z) * uz
                 local side = math.abs((x - w.x) * uz - (z - w.z) * ux)
-                if along >= -2 and along <= sl + 2 and side <= ADFieldWorkMode.HERE_DIST and side < bestSide then
+                if along >= -2 and along <= sl + 2 and side <= (maxSide or ADFieldWorkMode.HERE_DIST) and side < bestSide then
                     best, bestSide = i, side
                 end
             end
@@ -352,6 +353,24 @@ function ADFieldWorkMode.startPointIndex(mode, ctx, pv, index, from, to)
                 trace("%s : récolte : début de partie pas coupée le plus proche : point %d à %.0f m", name, k, d)
             end
         end
+-- [FP-DEBUT Vigne-reprise-couloir]
+        -- (05/12, vigne 249, Fendt 207 V + Mercury, 14:37 : reprise au point 177 à 10 m, 3,4 m de côté = couloir
+        -- voisin, chemin refusé par les pieds de vigne) vigne : reprise sur la ligne du couloir où est le tracteur
+        -- (morceau outil baissé dans son cap, à moins de VINE_HERE_DIST m de côté), là où il est ; clic droit
+        -- (reprendre au début) inchangé ; aucun morceau trouvé : point le plus proche comme avant
+        if k == nil and FPPlanStore ~= nil and ctx.key ~= nil then
+            local plan = FPPlanStore.get(ctx.key)
+            if type(plan) == "table" and plan.vine == true then
+                local kv, dv = ADFieldWorkMode.onPlanSegment(wps, math.max(from, lo), math.min(to, hi), pos.x, pos.z, hx, hz, ADFieldWorkMode.VINE_HERE_DIST)
+                if kv ~= nil then
+                    k, d, here = kv, dv, true
+                    trace("%s : vigne : tracteur dans le couloir de la ligne du point %d (%.1f m de côté) : reprise là où il est", name, k, d)
+                else
+                    trace("%s : vigne : tracteur sur aucune ligne du plan (%.1f m de côté au plus) : point le plus proche", name, ADFieldWorkMode.VINE_HERE_DIST)
+                end
+            end
+        end
+-- [FP-FIN Vigne-reprise-couloir]
         local uncutPicked = k ~= nil and not here
         if k == nil then
             k, d = ADFieldWorkMode.nearestWorkPoint(wps, from, to, pos.x, pos.z, lo, hi, hx, hz)
@@ -439,6 +458,25 @@ function ADFieldWorkMode.straightStartIndex(mode, ctx, pv, index, from, to)
     end
     local name = nameOf(vehicle)
     local k, lat, along = ADFieldWorkMode.straightStartPoint(pv.waypoints, from, to, pos.x, pos.z, hx, hz)
+    -- (04/12 soir, vigne 249 : départ tout droit au point 9, 26 m devant, début de la ligne 1 jamais traité) vigne :
+    -- aucun morceau outil baissé sauté au départ, sinon départ habituel au début de la part
+    if k ~= nil and k > from and FPPlanStore ~= nil and ctx.key ~= nil then
+        local plan = FPPlanStore.get(ctx.key)
+        if type(plan) == "table" and plan.vine == true then
+            local skipped = false
+            for i = from, k - 1 do
+                local w = pv.waypoints[i]
+                if w ~= nil and w.lower then
+                    skipped = true
+                    break
+                end
+            end
+            if skipped then
+                trace("%s : vigne : départ tout droit au point %d refusé (début de rang sauté), départ habituel au point %d", name, k, index)
+                return index
+            end
+        end
+    end
     if k == nil then
         trace("%s : départ tout droit : aucun des %d premiers points devant lui, départ habituel au point %d", name,
             ADFieldWorkMode.STRAIGHT_POINTS, index)

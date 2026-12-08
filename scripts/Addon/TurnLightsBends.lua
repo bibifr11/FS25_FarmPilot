@@ -304,7 +304,9 @@ function ADAddonTurnLightsBends.update(module, minAngle, dt)
         end
         return
     end
-    local maxDistance = setting("blinkDistance", 50)
+    -- [FP-DEBUT clignotant-aleatoire 1.6.7.2]
+    local maxDistance = ADAddonTurnLights.randomDistance(module)
+    -- [FP-FIN clignotant-aleatoire 1.6.7.2]
     local current = module.adAddonBlinkDir or 0
     local direction, bend = 0, nil
     if ADAddonTurnLightsBends.isOnRoute(module) then

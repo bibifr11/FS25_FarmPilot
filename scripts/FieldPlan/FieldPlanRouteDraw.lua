@@ -220,9 +220,12 @@ function R.build(plan, opts)
     for vi, id in ipairs(ids) do
         local pv = plan.perVehicle[id]
         local wps = pv.waypoints or {}
-        if FPPlan ~= nil and FPPlan.expandLive ~= nil then
+        -- [FP-DEBUT arracheuse-plan] arracheuse : aperçus des demi-tours plus dessinés ; autres machines inchangées
+        local cutLive = plan.rootHarvest == true
+        if not cutLive and FPPlan ~= nil and FPPlan.expandLive ~= nil then
             wps = FPPlan.expandLive(wps) -- (23/11, 1.2.5.0) demi-tours calculés sur place : aperçu dessiné
         end
+        -- [FP-FIN arracheuse-plan]
         local vc = opts.vehicleColors or {}
         local rowColor = pv.color or (multi and vc[(vi - 1) % math.max(1, #vc) + 1] or nil)
         for _, w in ipairs(wps) do
@@ -232,7 +235,22 @@ function R.build(plan, opts)
             end
         end
         route.starts[#route.starts + 1] = #route.conns + 1 -- (18/11) début du parcours du véhicule (vue 30 m / 10 m, FieldPlanRouteView.lua)
-        addPath(route, wps, rowColor, false, nil)
+        -- [FP-DEBUT arracheuse-plan] arracheuse : tracé coupé à chaque repère de demi-tour, rien entre deux lignes
+        if cutLive then
+            local piece = {}
+            for _, w in ipairs(wps) do
+                if w.liveTurn then
+                    addPath(route, piece, rowColor, false, nil)
+                    piece = {}
+                else
+                    piece[#piece + 1] = w
+                end
+            end
+            addPath(route, piece, rowColor, false, nil)
+        else
+            addPath(route, wps, rowColor, false, nil)
+        end
+        -- [FP-FIN arracheuse-plan]
         -- numéro d'ordre au début de chaque ligne
         local order, seen = 0, {}
         for i, w in ipairs(wps) do

@@ -214,12 +214,14 @@ function ADHeaderFlow.tractorFor(trailer, combine, quiet, prefer)
         end
     end
     local best, bestD = nil, math.huge
+    local free = {} -- [FP Tracteur-coupe-puissance]
     for _, v in pairs(vehicles()) do
         if v ~= chosenBusy and v ~= combine and v.ad ~= nil and v.ad.stateModule ~= nil and v.spec_combine == nil and not isGone(v)
             and (farm == nil or farmOf(v) == farm) then
             local why = ADHeaderFlow.tractorRefusal(v, trailer, combine, false)
             if why == nil then
                 local d = distance(v, trailer)
+                free[#free + 1] = { v = v, d = d }
                 if d < bestD then
                     best, bestD = v, d
                 end
@@ -234,8 +236,58 @@ function ADHeaderFlow.tractorFor(trailer, combine, quiet, prefer)
         end
         return nil, "none", chosenBusy
     end
+    best = ADHeaderFlow.bySize(free, trailer, quiet) or best -- [FP Tracteur-coupe-puissance]
     return best, nil, chosenBusy
 end
+
+-- [FP-DEBUT Tracteur-coupe-puissance] (5/12) tracteur de la taille adaptée, puissance juste suffisante : parmi
+-- les tracteurs libres : ceux qui ont au moins POWER_PER_TONNE ch par tonne
+-- (remorque + barre posée dessus, règle des bennes : ADUnloaderAutoPick), le moins puissant, à égalité le plus
+-- proche ; aucun assez puissant : le plus puissant ; puissance illisible partout : nil (le plus proche, comme avant)
+local function massOf(o)
+    if o == nil or o.getTotalMass == nil then
+        return 0
+    end
+    local ok, m = FarmPilotCall(o.getTotalMass, o, true)
+    return ok and type(m) == "number" and m or 0
+end
+
+function ADHeaderFlow.bySize(free, trailer, quiet)
+    if ADUnloaderAutoPick == nil or ADUnloaderAutoPick.tractorHp == nil or free == nil or #free == 0 then
+        return nil
+    end
+    local load = massOf(trailer)
+    for _, h in pairs(vehicles()) do
+        if h ~= trailer and ADHeaderFlow.isHeader(h) and not isGone(h) and attacherOf(h) == nil
+            and ADHeaderFlow.trailerOf(h) == trailer then
+            load = load + massOf(h)
+            break
+        end
+    end
+    local need = load * (tonumber(ADUnloaderAutoPick.POWER_PER_TONNE) or 5)
+    local fit, strong, info = nil, nil, {}
+    for _, c in ipairs(free) do
+        local okH, hp = FarmPilotCall(ADUnloaderAutoPick.tractorHp, c.v)
+        hp = okH and type(hp) == "number" and hp or nil
+        info[#info + 1] = string.format("« %s » %s ch, %.0f m", ADHeaderFlow.vehicleName(c.v), hp ~= nil and string.format("%.0f", hp) or "?", c.d)
+        if hp ~= nil then
+            if hp >= need and (fit == nil or hp < fit.hp or (hp == fit.hp and c.d < fit.d)) then
+                fit = { v = c.v, hp = hp, d = c.d }
+            end
+            if strong == nil or hp > strong.hp or (hp == strong.hp and c.d < strong.d) then
+                strong = { v = c.v, hp = hp, d = c.d }
+            end
+        end
+    end
+    local pick = fit or strong
+    if not quiet then
+        log("remorque de coupe « %s » : %.1f t avec la barre, %.0f ch au moins ; libres : %s ; pris : %s%s", label(trailer), load, need,
+            table.concat(info, ", "), pick ~= nil and ADHeaderFlow.vehicleName(pick.v) or "le plus proche (puissance illisible)",
+            (fit == nil and strong ~= nil) and " (aucun assez puissant, le plus puissant)" or "")
+    end
+    return pick ~= nil and pick.v or nil
+end
+-- [FP-FIN Tracteur-coupe-puissance]
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Roue dentée de la ligne « Outil » (moissonneuse en Autonome) : véhicule de la remorque porte-barre

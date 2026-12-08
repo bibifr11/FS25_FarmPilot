@@ -102,22 +102,35 @@ end
 -- (15/11) champ fini avec du grain : tant qu'elle n'est pas vide, elle reste une moissonneuse qui appelle ses bennes
 -- (goulotte sortie, comptée « en travail ») ; vide, fin du chantier. Elle reprend le travail : rien de plus.
 ADHarvestManager.COMBINE_EMPTY_LOG = 60000 -- ms entre deux lignes « attend d'être vidée »
+ADHarvestManager.COMBINE_EMPTY_DELAY = 5000 -- ms goulotte encore sortie après la trémie vue vide
 
 function ADHarvestManager:updateCombineEmptyFirst(harvester, vehicle)
     local ad = harvester.ad
     if g_time - ad.combineEmptyFirst >= ADHarvestManager.COMBINE_RESTART_GUARD and ADHarvestManager.isCombineDriverWorking(vehicle) then
         ad.combineEmptyFirst = nil
         ad.combineEmptyFirstLogged = nil
+        ad.combineEmptySince = nil
         print(string.format("[AD-Chantier] %s: la moissonneuse reprend le travail avant d'etre videe", tostring(harvester:getName())))
         return
     end
     local level = ADHarvestManager.tankLevel(harvester)
     if level < ADHarvestManager.COMBINE_LAST_LOAD_MIN then
+        -- trémie vue vide : la goulotte reste sortie encore COMBINE_EMPTY_DELAY avant le repli et la fin du chantier
+        if ad.combineEmptySince == nil then
+            ad.combineEmptySince = g_time
+            print(string.format("[AD-Chantier] %s: tremie vue vide (%.0f l), repli dans %d s", tostring(harvester:getName()), level, ADHarvestManager.COMBINE_EMPTY_DELAY / 1000))
+            return
+        end
+        if g_time - ad.combineEmptySince < ADHarvestManager.COMBINE_EMPTY_DELAY then
+            return
+        end
+        ad.combineEmptySince = nil
         print(string.format("[AD-Chantier] %s: tremie videe (%.0f l)", tostring(harvester:getName()), level))
         AutoDrive.setAugerPipeOpen({ harvester }, false)
         self:markCombineJobDone(harvester)
         return
     end
+    ad.combineEmptySince = nil
     if not AutoDrive.isPipeOut(harvester) then
         AutoDrive.setAugerPipeOpen({ harvester }, true)
     end

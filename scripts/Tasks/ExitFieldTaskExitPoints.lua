@@ -342,6 +342,7 @@ function ExitFieldTask:startExitPlanning()
     pf.stayOnField = self:shouldStayOnField(candidate)
     self.stayOnFieldUsed = pf.stayOnField
     local approach, appended = self:buildApproach(candidate)
+    pf.fieldExitTrip = true -- [FP Sortie-culture-pulve 1.6.7.0] (épandeur/pulvé/automoteur), voir PathFinderModuleField.lua
     if approach ~= nil then
         -- 25/10: the point is reached along the axis of the network (the gate), the grid only has to
         -- bring the train to an approach point in the open field, aligned with that axis
@@ -351,6 +352,7 @@ function ExitFieldTask:startExitPlanning()
     else
         pf:startPathPlanningTo(candidate.wp, {x = candidate.vector.x, z = candidate.vector.z})
     end
+    pf.fieldExitTrip = nil -- [FP Sortie-culture-pulve 1.6.7.0]
     self.exitPoint = {x = candidate.wp.x, z = candidate.wp.z, id = candidate.wp.id}
     self.state = ExitFieldTask.STATE_PATHPLANNING
     return true

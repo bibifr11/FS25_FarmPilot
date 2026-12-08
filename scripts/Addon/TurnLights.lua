@@ -26,6 +26,22 @@ ADAddonTurnLights = {}
 -- ------------------------------------------------------------------------------------------------------------
 ADAddonTurnLights.DISTANCES = { 20, 30, 40, 50, 60, 70, 80, 100 }
 ADAddonTurnLights.DEFAULT_INDEX = 4     -- 50 m
+-- [FP-DEBUT clignotant-aleatoire 1.6.7.2] distance tirée au hasard entre 20 et 70 m pour chaque virage ou
+-- croisement (gardée jusqu'à ce que le clignotant s'éteigne) ; réglage « Distance clignotant » retiré du menu
+ADAddonTurnLights.RANDOM_MIN = 20
+ADAddonTurnLights.RANDOM_MAX = 70
+
+function ADAddonTurnLights.randomDistance(module)
+    local current = module.adAddonBlinkDir or 0
+    if module.adAddonBlinkRandom == nil or (current == 0 and module.adAddonBlinkRandomUsed) then
+        module.adAddonBlinkRandom = math.random(ADAddonTurnLights.RANDOM_MIN, ADAddonTurnLights.RANDOM_MAX)
+        module.adAddonBlinkRandomUsed = false
+    elseif current ~= 0 then
+        module.adAddonBlinkRandomUsed = true
+    end
+    return module.adAddonBlinkRandom
+end
+-- [FP-FIN clignotant-aleatoire 1.6.7.2]
 ADAddonTurnLights.KEEP_ANGLE = 15       -- degrés de virage encore devant qui gardent le clignotant
 -- (07/11) après le virage, le clignotant reste allumé le temps de remettre droit :
 -- éteint quand le tracteur est de nouveau dans l'axe de la route (STRAIGHT_ANGLE) après AFTER_MIN m, au plus AFTER_MAX m
@@ -146,7 +162,9 @@ end
 function ADAddonTurnLights.update(module, minAngle, dt)
     if ADAddonTurnLightsBends ~= nil then return ADAddonTurnLightsBends.update(module, minAngle, dt) end -- 08/11 virages, ecarts, distance, marche arriere : TurnLightsBends.lua
     local vehicle = module.vehicle
-    local maxDistance = ADAddonTurnLights.autoDrive.getSetting("blinkDistance") or 50
+    -- [FP-DEBUT clignotant-aleatoire 1.6.7.2]
+    local maxDistance = ADAddonTurnLights.randomDistance(module)
+    -- [FP-FIN clignotant-aleatoire 1.6.7.2]
     local direction = 0
     if module:isOnRoadNetwork() then
         direction = ADAddonTurnLights.getUpcomingTurnDirection(module, maxDistance, minAngle)
@@ -241,8 +259,10 @@ function ADAddonTurnLights.install(autoDrive)
         if ((g_updateLoopIndex + vehicle.id) % autoDrive.PERF_FRAMES == 0) then
             if not self.adAddonBlinkSeen then
                 self.adAddonBlinkSeen = true
-                log(vehicle, "suivi des virages actif (angle %d, distance %d m, setTurnLightState %s)", minAngle,
-                    autoDrive.getSetting("blinkDistance") or -1, tostring(vehicle.setTurnLightState ~= nil))
+                -- [FP-DEBUT clignotant-aleatoire 1.6.7.2]
+                log(vehicle, "suivi des virages actif (angle %d, distance au hasard %d-%d m, setTurnLightState %s)", minAngle,
+                    ADAddonTurnLights.RANDOM_MIN, ADAddonTurnLights.RANDOM_MAX, tostring(vehicle.setTurnLightState ~= nil))
+                -- [FP-FIN clignotant-aleatoire 1.6.7.2]
             end
             ADAddonTurnLights.update(self, minAngle, dt * autoDrive.PERF_FRAMES)
         end

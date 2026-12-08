@@ -36,6 +36,18 @@ ADSprayerManager.MARGIN = 0.10          -- « juste ce qu'il faut » : +10 % (do
 ADSprayerManager.MIN_TARGET = 100       -- L : plus petit plein demandé en « juste ce qu'il faut »
 ADSprayerManager.QUANTITY_FULL = "full"
 ADSprayerManager.QUANTITY_FIELD = "field"
+-- [FP-DEBUT cuve-vide-attente]
+ADSprayerManager.ON_EMPTY_REFILL = "refill" -- cuve vide au champ : plein à la zone, puis retour au champ
+ADSprayerManager.ON_EMPTY_WAIT = "wait"     -- cuve vide au champ : sortie du champ, puis arrêt (le joueur remplit et relance)
+ADSprayerManager.ON_EMPTY_PARK = "park"     -- cuve vide au champ : sortie du champ, puis place de parking du véhicule, arrêt
+-- réglage lu (anciennes sauvegardes, valeur inconnue : aller remplir)
+function ADSprayerManager.onEmptyValue(v)
+    if v == ADSprayerManager.ON_EMPTY_WAIT or v == ADSprayerManager.ON_EMPTY_PARK then
+        return v
+    end
+    return ADSprayerManager.ON_EMPTY_REFILL
+end
+-- [FP-FIN cuve-vide-attente]
 
 local function log(fmt, ...)
     local ok, s = FarmPilotCall(string.format, fmt, ...)
@@ -370,6 +382,37 @@ function ADSprayerManager.remainingShare(vehicle)
     return math.max(0, math.min(1, 1 - progress))
 end
 
+-- [FP-DEBUT depart-part-restante]
+-- (07/12, retour joueur : « pas assez de charge » au départ alors que la cuve suffit pour finir) départ relancé DANS
+-- le champ de destination : part restante du travail (plan FarmPilot du même champ, sinon Courseplay), au lieu du
+-- champ entier. Hors du champ, ou plan retenu d'un autre champ : champ entier (1). Renvoie part, raison (log).
+function ADSprayerManager.startShare(vehicle)
+    if AutonomousMode == nil or AutonomousMode.alreadyInField == nil then
+        return 1, "champ entier (test du champ absent)"
+    end
+    local okIn, inField = FarmPilotCall(AutonomousMode.alreadyInField, vehicle)
+    if not okIn or not inField then
+        return 1, "champ entier (départ hors du champ)"
+    end
+    local ref = vehicle.ad ~= nil and vehicle.ad.fpFieldWork or nil
+    if ref ~= nil and ADAutonomousManager.markerFieldNumbers ~= nil then
+        local n = tonumber(string.match(tostring(ref.key), "^(%d+)|"))
+        local okW, wanted = FarmPilotCall(ADAutonomousManager.markerFieldNumbers, vehicle)
+        local same = false
+        for _, w in ipairs(okW and wanted or {}) do
+            if n ~= nil and tonumber(w) == n then
+                same = true
+            end
+        end
+        if not same then
+            return 1, string.format("champ entier (plan retenu d'un autre champ : %s)", tostring(ref.key))
+        end
+    end
+    local share = ADSprayerManager.remainingShare(vehicle) or 1
+    return share, string.format("départ dans le champ, part restante %.0f %% (%s)", share * 100, ref ~= nil and "plan FarmPilot" or "Courseplay ou inconnue")
+end
+-- [FP-FIN depart-part-restante]
+
 -- litres à prendre pour finir le champ : { liters, lha, area, share } ou nil si la dose ou la surface manque
 function ADSprayerManager.estimate(vehicle, tool, fillTypeIndex, marker, share)
     local lha = ADSprayerManager.litersPerHa(tool, fillTypeIndex, vehicle)
@@ -410,11 +453,13 @@ function ADSprayerManager:set(field, tool, s)
     local entry = {
         field = field, tool = toolKey, toolName = ADAutonomousManager.toolLabel(tool), fillType = s.fillType,
         quantity = s.quantity == ADSprayerManager.QUANTITY_FIELD and ADSprayerManager.QUANTITY_FIELD or ADSprayerManager.QUANTITY_FULL,
-        refill = s.refill, stamp = self.stamp
+        refill = s.refill, stamp = self.stamp,
+        onEmpty = ADSprayerManager.onEmptyValue(s.onEmpty) -- [FP cuve-vide-attente]
     }
     self.settings[ADSeederManager.key(field, toolKey)] = entry
     log("« %s », machine %s : produit %s, quantité %s, ravitaillement « %s »", tostring(field), toolKey, tostring(entry.fillType),
         entry.quantity == ADSprayerManager.QUANTITY_FIELD and "juste ce qu'il faut" or "plein", tostring(entry.refill))
+    log("« %s », machine %s : cuve vide au champ = %s", tostring(field), toolKey, entry.onEmpty == ADSprayerManager.ON_EMPTY_WAIT and "sortir du champ et attendre" or entry.onEmpty == ADSprayerManager.ON_EMPTY_PARK and "rentrer au parking" or "aller remplir") -- [FP cuve-vide-attente]
     return entry
 end
 
@@ -569,7 +614,7 @@ function ADSprayerManager.plan(vehicle, after)
         local unit = ADSprayerManager.fillUnit(tool)
         return {
             kind = "sprayer", tool = tool, settings = { fillTypes = { s.fillType } }, marker = s.refill ~= nil and ADGraphManager:getMapMarkerByName(s.refill) or nil,
-            fillTypes = {}, field = ctx.field, needsFill = false, gameBuys = true, fillUnit = unit,
+            fillTypes = {}, field = ctx.field, needsFill = false, gameBuys = true, fillUnit = unit, onEmpty = s.onEmpty, -- [FP cuve-vide-attente] onEmpty
             fillKey = "AD_autonomous_sprayerFill", emptyKey = "AD_autonomous_sprayerEmpty"
         }
     end
@@ -582,7 +627,14 @@ function ADSprayerManager.plan(vehicle, after)
     end
     local target = nil
     if s.quantity == ADSprayerManager.QUANTITY_FIELD then
-        local share = after == "back" and ADSprayerManager.remainingShare(vehicle) or 1
+        local share = 1
+        if after == "back" then
+            share = ADSprayerManager.remainingShare(vehicle)
+        else -- [FP depart-part-restante] départ : part restante si on est déjà dans le champ
+            local why
+            share, why = ADSprayerManager.startShare(vehicle)
+            log("%s : quantité au départ, %s", name, tostring(why))
+        end
         local est, lha, area = ADSprayerManager.estimate(vehicle, tool, ftIndex, ctx.marker, share)
         if est == nil then
             log("%s : « juste ce qu'il faut » impossible (dose %s, surface %s) : plein", name, lha ~= nil and string.format("%.0f L/ha", lha) or "inconnue",
@@ -602,10 +654,23 @@ function ADSprayerManager.plan(vehicle, after)
         needsFill = level < target - math.max(5, cap * 0.005)
     else
         needsFill = not ADSeederManager.productsFull(tool, { ftIndex }, vehicle)
+        -- [FP-DEBUT depart-part-restante] « Plein » relancé dans le champ : pas de plein si la cuve suffit pour la part restante
+        if needsFill and after ~= "back" then
+            local share, why = ADSprayerManager.startShare(vehicle)
+            if share < 1 then
+                local est = ADSprayerManager.estimate(vehicle, tool, ftIndex, ctx.marker, share)
+                if est ~= nil and level >= est.liters then
+                    needsFill = false
+                end
+                log("%s : « plein », %s : cuve %.0f L, il faut %s : %s", name, tostring(why), level,
+                    est ~= nil and string.format("%.0f L", est.liters) or "inconnu", needsFill and "plein" or "pas de plein, la cuve suffit")
+            end
+        end
+        -- [FP-FIN depart-part-restante]
     end
     return {
         kind = "sprayer", tool = tool, settings = { fillTypes = { s.fillType } }, marker = ADGraphManager:getMapMarkerByName(s.refill),
-        fillTypes = { ftIndex }, field = ctx.field, needsFill = needsFill, target = target, fillUnit = unit,
+        fillTypes = { ftIndex }, field = ctx.field, needsFill = needsFill, target = target, fillUnit = unit, onEmpty = s.onEmpty, -- [FP cuve-vide-attente] onEmpty
         fillKey = "AD_autonomous_sprayerFill", emptyKey = "AD_autonomous_sprayerEmpty"
     }
 end
@@ -708,6 +773,7 @@ function ADSprayerManager:loadFromXml()
             fillType = getXMLString(xml, key .. "#fillType"),
             quantity = getXMLString(xml, key .. "#quantity"),
             refill = getXMLString(xml, key .. "#refill"),
+            onEmpty = getXMLString(xml, key .. "#onEmpty"), -- [FP cuve-vide-attente]
             stamp = getXMLInt(xml, key .. "#stamp") or 0
         }
         if s.fillType == "" then
@@ -719,6 +785,7 @@ function ADSprayerManager:loadFromXml()
         if s.quantity ~= ADSprayerManager.QUANTITY_FIELD then
             s.quantity = ADSprayerManager.QUANTITY_FULL
         end
+        s.onEmpty = ADSprayerManager.onEmptyValue(s.onEmpty) -- [FP cuve-vide-attente] absent (anciennes sauvegardes) = aller remplir
         if s.field ~= nil and s.tool ~= nil then
             self.settings[ADSeederManager.key(s.field, s.tool)] = s
             self.stamp = math.max(self.stamp, s.stamp)
@@ -755,6 +822,7 @@ function ADSprayerManager:saveToXml()
         setXMLString(xml, key .. "#fillType", s.fillType or "")
         setXMLString(xml, key .. "#quantity", s.quantity or ADSprayerManager.QUANTITY_FULL)
         setXMLString(xml, key .. "#refill", s.refill or "")
+        setXMLString(xml, key .. "#onEmpty", s.onEmpty or ADSprayerManager.ON_EMPTY_REFILL) -- [FP cuve-vide-attente]
         setXMLInt(xml, key .. "#stamp", s.stamp or 0)
     end
     saveXMLFile(xml)

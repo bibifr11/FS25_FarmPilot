@@ -202,6 +202,10 @@ function GM:geometry(profile)
     g.isPlough = g.isPlough or TT.isPlough(self.tools)
     local v = self.vehicle
     g.front = (v.size ~= nil and v.size.length ~= nil and v.size.length / 2 + (v.size.lengthOffset or 0)) or GM.FRONT
+    -- [FP Vigne-attelage-60] vigne : angle d'attelage voulu en avant jusqu'au plafond des demi-tours prévus
+    if self.opts ~= nil and self.opts.vineRows ~= nil and F.HITCH_FWD_MAX_VINE ~= nil then
+        g.hitchFwdMax = F.HITCH_FWD_MAX_VINE
+    end
     self.geo = g
     if profile ~= nil and profile.followObject ~= nil then self:followCombined(profile) end -- (17/11) faucheuses combinées (FieldPlanGrass.lua)
 
@@ -309,11 +313,22 @@ function GM:toolPose()
             if (px - fx) * ux + (pz - fz) * uz < 0 and t ~= self.vehicle then
                 ux, uz = -ux, -uz
             end
-            if b ~= nil then
+            -- [FP-DEBUT arracheuse-avant-sur-ligne] arracheuse : l'arracheur est à l'avant des repères ; le point suivi reste
+            -- sur les repères avant (sinon le milieu de la machine tient la ligne et l'avant sort en virage)
+            local rootFront = ADRootHarvester ~= nil and ADRootHarvester.isRoot ~= nil and safe(ADRootHarvester.isRoot, t) == true
+            if b ~= nil and not rootFront then
                 local bx, _, bz = getWorldTranslation(b)
                 local back = (bx - fx) * ux + (bz - fz) * uz
                 fx, fz = fx + ux * back / 2, fz + uz * back / 2
+            elseif b ~= nil and rootFront and self.fpRootFrontLogged ~= true then
+                self.fpRootFrontLogged = true
+                local bx, _, bz = getWorldTranslation(b)
+                local back = (bx - fx) * ux + (bz - fz) * uz
+                local px2, pz2 = self:tractorPose()
+                print(string.format("[FP-Plan] %s : arracheuse : point suivi = repères avant (%.1f m devant le véhicule), milieu des repères laissé (%.1f m plus en arrière)",
+                    self:name(), (fx - px2) * ux + (fz - pz2) * uz, -back / 2))
             end
+            -- [FP-FIN arracheuse-avant-sur-ligne]
             -- outils combinés : milieu de l'ensemble (décalé de followShiftX vers la gauche de l'outil suivi)
             local sx = self.followShiftX or 0
             return fx + uz * sx, fz - ux * sx, ux, uz
@@ -393,16 +408,24 @@ function GM:drive(dt, frac, kmh, forward)
     -- [FP Capteur-recul-braquage] capteur qui suit la courbe ; roues à gauche : lx >= 0 en avant, lx < 0 en recul
     self.lastSteerAng, self.lastSteerLeft = ang, (lx >= 0) == (forward == true)
     -- [FP-DEBUT Capteur-progressif 1.5.9.0] niveaux 2 à 7 du capteur progressif : vitesse plafonnée dans le sens du capteur (AV / AR)
-    local pc = self.progCaps ~= nil and self.progCaps[forward and "AV" or "AR"] or nil
-    if pc ~= nil then
-        if (g_time or 0) - pc.at <= GM.PROG_CAP_MS then
-            kmh = math.min(kmh, pc.kmh)
-        else
-            self.progCaps[forward and "AV" or "AR"] = nil
-            if self.progLevel ~= nil then self.progLevel[forward and "AV" or "AR"] = nil end
+    -- [FP Capteurs-cotes] plafonds des capteurs gauche (G) et droite (D) aussi, dans les deux sens
+    local kmhAsked, capBy = kmh, nil -- [FP Raison-arret 1.6.5.4]
+    for _, lab in ipairs({ forward and "AV" or "AR", "G", "D" }) do
+        local pc = self.progCaps ~= nil and self.progCaps[lab] or nil
+        if pc ~= nil then
+            if (g_time or 0) - pc.at <= GM.PROG_CAP_MS then
+                if pc.kmh < kmh then capBy = lab end -- [FP Raison-arret 1.6.5.4]
+                kmh = math.min(kmh, pc.kmh)
+            else
+                self.progCaps[lab] = nil
+                if self.progLevel ~= nil then self.progLevel[lab] = nil end
+            end
         end
     end
     -- [FP-FIN Capteur-progressif 1.5.9.0]
+    -- [FP-DEBUT Raison-arret 1.6.5.4] dernière consigne donnée au jeu, pour dire pourquoi il n'avance pas
+    self.lastDrive = { at = g_time or 0, asked = kmhAsked, kmh = math.max(0.5, kmh), cap = capBy, frac = frac, forward = forward }
+    -- [FP-FIN Raison-arret 1.6.5.4]
     local stored = AutoDrive.smootherDriving
     AutoDrive.smootherDriving = false
     AutoDrive.driveInDirection(v, dt, GM.STEER_LIMIT, GM.ACCEL, 0.2, 90, true, forward, lx, lz, math.max(0.5, kmh), 1)
@@ -439,8 +462,12 @@ function GM:lowerTool()
 end
 
 -- [FP-DEBUT Outil-allume-au-travail 1.5.7.8]
-function GM:keepToolOn()
-    return TT.keepOn(self.tools)
+function GM:keepToolOn(skipSprayer)
+    -- [FP Bras-repli-cote-pulve] un bras replié seul (FieldWorkTaskArms.lua) : pulvé laissé coupé jusqu'à sa réouverture
+    if self.arms ~= nil and self.arms.sprayWasOn then
+        return nil
+    end
+    return TT.keepOn(self.tools, skipSprayer)
 end
 -- [FP-FIN Outil-allume-au-travail 1.5.7.8]
 
@@ -547,13 +574,55 @@ end
 -- (01/12) vigne : aussi le passage du tracteur à la vigne (GM.vineCorridor)
 function GM.pathArea(io, sx, sz, ax, az)
     local corridor = GM.vineCorridor(io, sx, sz, ax, az)
+    local entry = GM.rootEntryCorridor(io, sx, sz, ax, az) -- [FP arracheuse-entree-cote]
     return function(x, z)
         if GM.onField(io, x, z) == true then
+            return true
+        end
+        if entry ~= nil and entry(x, z) == true then
             return true
         end
         return corridor ~= nil and corridor(x, z) == true
     end
 end
+
+-- [FP-DEBUT arracheuse-entree-cote] (07/12, 1.6.8.2, Varitron champ 56 : « aucun chemin vers le point 1 », cible
+-- (-90, -548) à ~14 m hors du champ, case refusée « champ » : l'arracheur est 9 m devant la machine, elle doit se
+-- placer dans le passage pour entrer dans le couloir d'entrée) arracheuse, point visé hors du champ et de sa bordure :
+-- elle peut rejoindre le passage par l'herbe ou le chemin, dans une ellipse entre elle et le point visé (mêmes bornes
+-- que la vigne), jamais sur un autre champ ; obstacles et cultures restent refusés par le chercheur de chemin
+function GM.rootEntryCorridor(io, sx, sz, ax, az)
+    if io == nil or sx == nil or ax == nil or io.opts == nil or io.opts.vineRows ~= nil then
+        return nil
+    end
+    if ADRootHarvester == nil or ADRootHarvester.isRoot == nil or safe(ADRootHarvester.isRoot, io.vehicle) ~= true then
+        return nil
+    end
+    if GM.onField(io, ax, az) == true then
+        return nil
+    end
+    local d = math.sqrt((ax - sx) ^ 2 + (az - sz) ^ 2)
+    if d > GM.CORRIDOR_MAX then
+        return nil
+    end
+    local lim = d * GM.CORRIDOR_K + GM.CORRIDOR_EXTRA
+    if io.fpRootEntryLogged ~= true then
+        io.fpRootEntryLogged = true
+        print(string.format("[FP-Plan] %s : arracheuse : point visé (%.0f, %.0f) hors du champ et de sa bordure : passage permis par l'herbe ou le chemin jusqu'à lui (%.0f m), jamais sur un autre champ",
+            io:name(), ax, az, d))
+    end
+    return function(x, z)
+        if math.sqrt((x - sx) ^ 2 + (z - sz) ^ 2) + math.sqrt((x - ax) ^ 2 + (z - az) ^ 2) > lim then
+            return false
+        end
+        local okMap, other = false, nil
+        if PathFinderModule ~= nil and PathFinderModule.getMapOnFieldAt ~= nil then
+            okMap, other = pcall(PathFinderModule.getMapOnFieldAt, x, z)
+        end
+        return not (okMap and other == true)
+    end
+end
+-- [FP-FIN arracheuse-entree-cote]
 
 -- (01/12, parcelle 249 : marqueur posé de l'autre côté du chemin, tracteur arrivé à 6 m de la vigne, « aucun chemin
 -- vers le point de départ » 8 fois, même en cases de 0,5 m : seules les cases à 3 m du départ étaient permises)
@@ -721,7 +790,22 @@ GM.PROG_CHUNK = 0.5          -- m : tronçon de rayon au plus (le capteur suit l
 GM.PROG_CAP_MS = 500         -- ms : plafond du niveau gardé tant que le capteur le redit
 GM.PROG_RADIUS = 0.5         -- m : rayon de l'obstacle posé au point touché
 GM.PROG_LEN = 8              -- m : longueur des rayons
-GM.PROG_HEIGHTS = { 0.4, 1.0 } -- m au-dessus du sol
+GM.PROG_HEIGHTS = { 0.25, 1.0 } -- m au-dessus du sol (5/12 : rayon bas à 25 cm, voit les murets)
+-- [FP-DEBUT Capteur-ignore-trigger] (5/12, champ 80, LEXION 6900 + Convio Flex 1080 : capteur AV « objet à 0.00 m,
+-- niveau 1 » sur trailerTrigger6900 / trailerTrigger8900, zones de détection de la moissonneuse elle-même, arrêt
+-- « Obstacle au demi-tour » en boucle) un trigger (zone de détection sans matière) n'est pas un obstacle
+function GM.isTriggerNode(node)
+    if CollisionFlag ~= nil and CollisionFlag.TRIGGER ~= nil and CollisionFlag.getHasGroupFlagSet ~= nil then
+        local ok, r = pcall(CollisionFlag.getHasGroupFlagSet, node, CollisionFlag.TRIGGER)
+        if ok and r == true then
+            return true
+        end
+    end
+    local okN, nm = pcall(getName, node)
+    return okN and type(nm) == "string" and string.find(string.lower(nm), "trigger", 1, true) ~= nil
+end
+-- [FP-FIN Capteur-ignore-trigger]
+
 function GM:frontRayCb(hitObjectId, x, y, z, distance)
     if hitObjectId == nil or hitObjectId == 0 or distance == nil then
         return true
@@ -729,15 +813,23 @@ function GM:frontRayCb(hitObjectId, x, y, z, distance)
     if g_currentMission ~= nil and hitObjectId == g_currentMission.terrainRootNode then
         return true
     end
+    if GM.isTriggerNode(hitObjectId) then
+        return true -- [FP Capteur-ignore-trigger] zone de détection, pas un obstacle
+    end
     local o = g_currentMission ~= nil and g_currentMission.getNodeObject ~= nil and g_currentMission:getNodeObject(hitObjectId) or nil
     if o ~= nil and o.getRootVehicle ~= nil then
         return true -- engins : boîte devant (frontBoxObstacle)
     end
     if FPPlanBorder ~= nil and FPPlanBorder.isPlant ~= nil and FPPlanBorder.isPlant(hitObjectId, o) then
+        -- [FP Vigne-contact-piquet] pied / piquet gardé à part : contact en vigne
+        if self.frontRayPlant == nil or distance < self.frontRayPlant then
+            self.frontRayPlant, self.frontRayPX, self.frontRayPZ = distance, x, z
+        end
         return true -- pieds de vigne : tenus par le tracé
     end
     if self.frontRayDist == nil or distance < self.frontRayDist then
         self.frontRayDist, self.frontRayX, self.frontRayZ = distance, x, z
+        self.frontRayObj = hitObjectId -- [FP Capteur-avant-mesure] nom dans la trace
     end
     return true
 end
@@ -752,19 +844,56 @@ function GM.progLevelOf(d, label)
     return GM.PROG_LEVELS + 1
 end
 
--- débogage « capteurs » d'AutoDrive allumé (DC_SENSORINFO) : capteurs affichés à la demande
+-- nos capteurs affichés à la demande (catégorie « Capteurs FarmPilot » des logs FarmPilot, coupée par défaut)
 function GM.sensorDebug()
-    return AutoDrive ~= nil and AutoDrive.getDebugChannelIsSet ~= nil and AutoDrive.DC_SENSORINFO ~= nil
-        and AutoDrive.getDebugChannelIsSet(AutoDrive.DC_SENSORINFO) == true
+    -- [FP Capteurs-categorie-FP] nos capteurs : catégorie à nous « Capteurs FarmPilot » (logs FarmPilot de la page
+    -- débogage), séparée de la case « Capteurs » d'AutoDrive ; coupée par défaut
+    return ADLogSwitches ~= nil and ADLogSwitches.isSet ~= nil and ADLogSwitches.CATS ~= nil and ADLogSwitches.CATS.capteurs ~= nil
+        and ADLogSwitches.isSet(ADLogSwitches.CATS.capteurs) == true
 end
 
 -- courbure du trajet (1/m, + vers la gauche du véhicule) d'après le dernier braquage donné au jeu (GM:drive)
 function GM:steerCurvature()
     local W = self.geo ~= nil and self.geo.wheelBase or nil
-    if W == nil or W <= 0.5 or self.lastSteerAng == nil then
+    if W == nil or W <= 0.5 then
+        return 0
+    end
+    -- [FP-DEBUT Capteur-roues-reelles] (4/12 20h13 : le capteur suit la courbe que l'avant du tracteur décrit avec
+    -- le braquage RÉEL des roues) angle des roues directrices lu dans le jeu (moyenne des roues qui braquent), côté
+    -- donné par rotatedTime (+ = gauche) ; sinon le dernier braquage demandé comme avant
+    local real, left = self:wheelSteer()
+    if real ~= nil then
+        return math.tan(math.min(real, math.rad(60))) / W * (left and 1 or -1)
+    end
+    -- [FP-FIN Capteur-roues-reelles]
+    if self.lastSteerAng == nil then
         return 0
     end
     return math.tan(math.min(self.lastSteerAng, math.rad(60))) / W * (self.lastSteerLeft and 1 or -1)
+end
+
+-- braquage réel des roues : angle (rad, >= 0) et gauche (bool), ou nil si illisible
+function GM:wheelSteer()
+    local v = self.vehicle
+    local rt = v ~= nil and v.rotatedTime or nil
+    local spec = v ~= nil and v.spec_wheels or nil
+    if type(rt) ~= "number" or spec == nil or type(spec.wheels) ~= "table" then
+        return nil
+    end
+    local sum, n = 0, 0
+    for _, w in ipairs(spec.wheels) do
+        local a = (type(w.physics) == "table" and w.physics.steeringAngle) or w.steeringAngle
+        if type(a) == "number" and math.abs(a) > 1e-4 then
+            sum, n = sum + math.abs(a), n + 1
+        end
+    end
+    if n == 0 then
+        if math.abs(rt) < 1e-4 then
+            return 0, true -- roues droites
+        end
+        return nil
+    end
+    return sum / n, rt > 0
 end
 
 -- distance (m, le long du trajet) et point du plus proche objet fixe depuis (fx, fz) dans le sens (dx, dz) ; le
@@ -780,9 +909,19 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
     self.rayCache = self.rayCache or {}
     local c = self.rayCache[label]
     if c ~= nil and now0 - c.t < GM.PROG_RAY_MS and not GM.sensorDebug() then -- débogage : dessin à chaque image
+        self.rayHitSide = c.side
+        self.rayPlant = c.plant
         return c.best, c.bx, c.bz
     end
+    -- [FP Capteur-largeur-outil] rayons en travers : gauche, milieu, droite comme avant ; largeur de l'outil au bout
+    -- (GM:endWidth) : un rayon tous les END_RAY_STEP m environ
+    local sides = self.raySides ~= nil and self.raySides[label] or nil
+    if sides == nil or sides.half ~= half then
+        sides = { -half, 0, half }
+    end
     local best, bx, bz, hitK
+    local pBest, pbx, pbz -- [FP Vigne-contact-piquet] pied de vigne / piquet le plus proche
+    self.rayHitSide = nil -- [FP Capteur-avant-couple] rayon touché : -1 droit, 0 milieu, 1 gauche
     local px, pz, ux, uz = fx, fz, dx, dz
     local marks = {}
     local s0 = 0
@@ -791,19 +930,36 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
         local len = GM.PROG[label].bounds[k] - s0
         local n = math.max(1, math.ceil(len / GM.PROG_CHUNK - 1e-6))
         local L = len / n
-        local turn = (curv or 0) * L
+        local turn = type(curv) == "number" and curv * L or 0
         local ct, st = math.cos(turn), math.sin(turn)
         for _ = 1, n do
+            -- [FP Capteur-avant-trajet] curv fonction : tournant de chaque tronçon pris sur le trajet prévu
+            if type(curv) == "function" then
+                turn = curv(s0, L)
+                ct, st = math.cos(turn), math.sin(turn)
+            end
             if best == nil then
                 local lx, lz = uz, -ux
-                for _, side in ipairs({ -half, 0, half }) do
+                for _, side in ipairs(sides) do
                     local sx, sz = px + lx * side, pz + lz * side
                     local gy = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, sx, 0, sz)
                     for _, h in ipairs(GM.PROG_HEIGHTS) do
-                        self.frontRayDist = nil
+                        self.frontRayDist, self.frontRayPlant = nil, nil
                         raycastAll(sx, gy + h, sz, ux, 0, uz, L + 0.05, "frontRayCb", self, 4294967295)
+                        if self.frontRayPlant ~= nil and (pBest == nil or s0 + self.frontRayPlant < pBest) then
+                            pBest, pbx, pbz = s0 + self.frontRayPlant, self.frontRayPX, self.frontRayPZ
+                        end
                         if self.frontRayDist ~= nil and (best == nil or s0 + self.frontRayDist < best) then
                             best, bx, bz = s0 + self.frontRayDist, self.frontRayX, self.frontRayZ
+                            self.rayHitSide = side < 0 and -1 or (side > 0 and 1 or 0)
+                            -- [FP Capteur-avant-mesure] trace privée : rayon (côté, hauteur), départ, objet touché
+                            if GM.sensorDebug() then
+                                local okN, nm = pcall(getName, self.frontRayObj)
+                                local okP, tx, tz, thx, thz = pcall(self.tractorPose, self)
+                                self.rayHitInfo = string.format("rayon %s à %.1f m, parti de (%.1f, %.1f), %s en (%.1f, %.1f), tracteur (%.1f, %.1f) cap %.0f°",
+                                    side < 0 and "droit" or (side > 0 and "gauche" or "milieu"), h, sx, sz, okN and tostring(nm) or "?", bx, bz,
+                                    okP and tx or 0, okP and tz or 0, okP and math.deg(math.atan2(thx, thz)) or 0)
+                            end
                         end
                     end
                 end
@@ -820,7 +976,7 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
     -- au-delà des niveaux : un rayon droit dit seulement « objet plus loin » (pas encore un obstacle)
     if best == nil then
         local lx, lz = uz, -ux
-        for _, side in ipairs({ -half, 0, half }) do
+        for _, side in ipairs(sides) do
             local sx, sz = px + lx * side, pz + lz * side
             local gy = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, sx, 0, sz)
             self.frontRayDist = nil
@@ -833,27 +989,48 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
     if GM.sensorDebug() then
         local draw = (DebugUtil ~= nil and DebugUtil.drawDebugLine) or drawDebugLine
         if draw ~= nil then
-            for k = 1, GM.PROG_LEVELS do
+            -- [FP-DEBUT Capteur-boite-vitesse] (5/12) boîte dessinée : longueur selon la vitesse (niveaux jusqu'au
+            -- premier dont la vitesse permise atteint la vitesse du moment, + 1 niveau de marge), hauteur = celle des
+            -- rayons (bas PROG_HEIGHTS[1], haut PROG_HEIGHTS[dernier]) ; dessin seulement, la mesure ne change pas
+            local kmhNow = math.abs(self:speed())
+            local nDraw = GM.PROG_LEVELS
+            for k = 2, GM.PROG_LEVELS do
+                local lim = GM.PROG[label].kmh[k]
+                if lim ~= nil and lim >= kmhNow then
+                    nDraw = math.min(GM.PROG_LEVELS, k + 1)
+                    break
+                end
+            end
+            local hLo, hHi = GM.PROG_HEIGHTS[1], GM.PROG_HEIGHTS[#GM.PROG_HEIGHTS]
+            for k = 1, nDraw do
                 local m, n = marks[k], marks[k + 1]
-                local gy = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, n[1], 0, n[2]) + 0.3
+                local gm = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, m[1], 0, m[2])
+                local gn = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, n[1], 0, n[2])
                 local t = (k - 1) / (GM.PROG_LEVELS - 1)
                 local r, g, b = t, 1 - t, 0
                 if k == 1 then r, g, b = 1, 0, 0 end
                 if hitK == k then r, g, b = 1, 1, 1 end
-                draw(n[1] - n[3] * half, gy, n[2] - n[4] * half, n[1] + n[3] * half, gy, n[2] + n[4] * half, r, g, b)
-                draw(m[1] - m[3] * half, gy, m[2] - m[4] * half, n[1] - n[3] * half, gy, n[2] - n[4] * half, r, g, b)
-                draw(m[1] + m[3] * half, gy, m[2] + m[4] * half, n[1] + n[3] * half, gy, n[2] + n[4] * half, r, g, b)
+                for _, h in ipairs({ hLo, hHi }) do
+                    local ym, yn = gm + h, gn + h
+                    draw(n[1] - n[3] * half, yn, n[2] - n[4] * half, n[1] + n[3] * half, yn, n[2] + n[4] * half, r, g, b)
+                    draw(m[1] - m[3] * half, ym, m[2] - m[4] * half, n[1] - n[3] * half, yn, n[2] - n[4] * half, r, g, b)
+                    draw(m[1] + m[3] * half, ym, m[2] + m[4] * half, n[1] + n[3] * half, yn, n[2] + n[4] * half, r, g, b)
+                end
+                draw(n[1] - n[3] * half, gn + hLo, n[2] - n[4] * half, n[1] - n[3] * half, gn + hHi, n[2] - n[4] * half, r, g, b)
+                draw(n[1] + n[3] * half, gn + hLo, n[2] + n[4] * half, n[1] + n[3] * half, gn + hHi, n[2] + n[4] * half, r, g, b)
             end
+            -- [FP-FIN Capteur-boite-vitesse]
         end
         local now = g_time or 0
         self.levelLogAt = self.levelLogAt or {}
         if now - (self.levelLogAt[label] or -1e9) >= 1000 then
             self.levelLogAt[label] = now
             print(string.format("[FP-Capteur] %s : capteur %s (courbe %.3f/m) : %s", tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"),
-                tostring(label), curv or 0, best ~= nil and string.format("objet à %.2f m, niveau %s", best, hitK ~= nil and tostring(hitK) or "au-delà du 7") or "rien"))
+                tostring(label), type(curv) == "number" and curv or 0, best ~= nil and string.format("objet à %.2f m, niveau %s (%s)", best, hitK ~= nil and tostring(hitK) or "au-delà du 7", tostring(self.rayHitInfo)) or "rien"))
         end
     end
-    self.rayCache[label] = { t = now0, best = best, bx = bx, bz = bz }
+    self.rayPlant = pBest and { d = pBest, x = pbx, z = pbz } or nil
+    self.rayCache[label] = { t = now0, best = best, bx = bx, bz = bz, side = self.rayHitSide, plant = self.rayPlant }
     return best, bx, bz
 end
 
@@ -869,10 +1046,44 @@ function GM:frontRay(front)
     end
     local ox, oz = self:toolPose()
     local toolEnd = (ox - fx) * hx + (oz - fz) * hz + ((self.geo ~= nil and self.geo.toolLen) or 1) / 2
-    if (ox - x) * hx + (oz - z) * hz > 0 and toolEnd > 0 then
+    -- [FP-DEBUT Capteur-depart-automoteur] (7/12, Varitron 470, 1.6.8.2 : boîtes du capteur dessinées 2 à 3 m devant
+    -- l'arracheur ; journal : « outil suivi à -8.9 m » pour une fiche à -6.2 m) machine dont l'outil est elle-même
+    -- (automotrice) : ses repères de travail sont devant son avant réel ; le départ reste l'avant de sa fiche.
+    -- Outil attelé devant : comme avant (bout de l'outil s'il dépasse)
+    local own = self.mainTool == nil or self.mainTool == self.vehicle
+    if not own and (ox - x) * hx + (oz - z) * hz > 0 and toolEnd > 0 then
         fx, fz = fx + hx * toolEnd, fz + hz * toolEnd
     end
-    return self:levelRay(fx, fz, hx, hz, self:tractorHalf(), "AV", self:steerCurvature())
+    if GM.sensorDebug() then
+        local d0 = (fx - x) * hx + (fz - z) * hz
+        if self.frontStartLog == nil or math.abs(self.frontStartLog - d0) > 0.2 then
+            self.frontStartLog = d0
+            print(string.format("[FP-Capteur] %s : départ du capteur AV à %.1f m devant le point de conduite (%s ; repères de l'outil à %.1f m, bout %.1f m)",
+                tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), d0,
+                own and "avant de la fiche, machine automotrice" or "avant de la fiche ou bout de l'outil attelé devant",
+                (ox - x) * hx + (oz - z) * hz, (ox - x) * hx + (oz - z) * hz + ((self.geo ~= nil and self.geo.toolLen) or 1) / 2))
+        end
+    end
+    -- [FP-FIN Capteur-depart-automoteur]
+    -- [FP Capteur-roues-reelles] passage réel de l'avant : cercle autour du centre du virage (point du tracteur sur son
+    -- axe arrière), rayon sqrt(R² + d²) pour l'avant à d m devant, départ tourné de atan(d / R) vers l'intérieur
+    local k = self:steerCurvature()
+    local dx0, dz0 = hx, hz
+    if math.abs(k) > 1e-4 then
+        local R = 1 / math.abs(k)
+        local d = math.max(0, (fx - x) * hx + (fz - z) * hz)
+        local t = math.atan(d / R) * (k > 0 and 1 or -1)
+        local ct, st = math.cos(t), math.sin(t)
+        dx0, dz0 = hx * ct + hz * st, hz * ct - hx * st -- même sens que levelRay (+ vers la gauche du sens de marche)
+        k = (k > 0 and 1 or -1) / math.sqrt(R * R + d * d)
+    end
+    -- [FP Capteur-largeur-outil] largeur de ce qui est au bout avant (barre de coupe, outil porté devant)
+    local half
+    -- [FP Capteur-largeur-axe] (7/12, Varitron 470 : « décalage -0.69 m » puis « 0.68 m » d'un virage à l'autre,
+    -- largeur 3.81 à 4.88 m pour un outil de 3 m) largeur et décalage mesurés en travers de l'AXE de la machine
+    -- (hx, hz), pas en travers du rayon tourné par le braquage
+    fx, fz, half = self:endWidth("AV", fx, fz, hx, hz, self:frontHalf()) -- [FP Capteurs-roues-avant]
+    return self:levelRay(fx, fz, dx0, dz0, half, "AV", k)
 end
 
 -- bout avant (sens 1) ou arrière (sens -1) du tracteur d'après sa fiche (size.length, lengthOffset) ; nil si illisible
@@ -894,6 +1105,42 @@ function GM:tractorHalf()
     return ((sz ~= nil and tonumber(sz.width)) or 2.0) / 2
 end
 
+-- [FP-DEBUT Capteurs-roues-avant] (5/12) roues avant souvent moins larges que l'arrière : demi-largeur de l'avant =
+-- roues qui braquent (bord extérieur : position + demi-largeur du pneu), lue une fois ; tractorHalf si illisible.
+-- Sert au départ du capteur avant et des capteurs de côté de l'avant (3/4 avant, avant)
+function GM:frontHalf()
+    if self.frontHalfV ~= nil then
+        return self.frontHalfV
+    end
+    local half
+    local spec = self.vehicle ~= nil and self.vehicle.spec_wheels or nil
+    if spec ~= nil and type(spec.wheels) == "table" and self.node ~= nil then
+        for _, w in ipairs(spec.wheels) do
+            local ph = w.physics
+            if w.node ~= nil and ph ~= nil and ph.positionZ ~= nil and math.abs(ph.rotMax or 0) > 0.01 then
+                local ok, x, y, z = pcall(localToWorld, w.node, ph.positionX or 0, ph.positionY or 0, ph.positionZ)
+                if ok and x ~= nil then
+                    local okL, lx = pcall(worldToLocal, self.node, x, y, z)
+                    local wd = tonumber(ph.width) or tonumber(w.width) or 0
+                    if okL and type(lx) == "number" then
+                        local e = math.abs(lx) + wd / 2
+                        if half == nil or e > half then half = e end
+                    end
+                end
+            end
+        end
+    end
+    local full = self:tractorHalf()
+    if half == nil or half <= 0.3 or half > full then
+        half = full
+    end
+    self.frontHalfV = half
+    if GM.sensorDebug() then print(string.format("[FP-Capteur] %s : demi-largeur avant %.2f m (roues qui braquent), arrière %.2f m",
+        tostring(self.vehicle ~= nil and self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), half, full)) end
+    return half
+end
+-- [FP-FIN Capteurs-roues-avant]
+
 -- arrière de l'attelage, vers l'arrière, sur la largeur du tracteur : bout de l'outil s'il est derrière, sinon
 -- arrière du tracteur (outil porté devant : prétailleuse)
 function GM:rearRay()
@@ -908,13 +1155,411 @@ function GM:rearRay()
         end
     end
     -- en marche arrière le centre du virage reste du même côté du véhicule : courbe inversée dans le sens de marche
-    return self:levelRay(rx, rz, dx, dz, self:tractorHalf(), "AR", -self:steerCurvature())
+    -- [FP Capteur-largeur-outil] largeur de ce qui est au bout arrière (outil derrière, en recul)
+    local half
+    rx, rz, half = self:endWidth("AR", rx, rz, dx, dz, self:tractorHalf())
+    return self:levelRay(rx, rz, dx, dz, half, "AR", -self:steerCurvature())
 end
+
+-- [FP-DEBUT Capteur-largeur-outil]
+-- Largeur des capteurs avant et arrière au travail du champ : celle de ce qui est au bout de l'attelage (barre de
+-- coupe d'une moissonneuse, outil porté devant, outil derrière en recul), dans son état du moment (déplié : largeur
+-- de travail ; replié : largeur de transport), jamais moins que la largeur du tracteur (base).
+-- Inchangé : vigne (largeur des roues) ; rampes des pulvérisateurs / épandeurs repliables (capteurs de contact des
+-- bras) ; attelage sans outil plus large que le tracteur à ce bout.
+GM.END_W_MS = 1000           -- ms : largeur relue (dépliage, repli)
+GM.END_RAY_STEP = 1.0        -- m : écart entre deux rayons au plus, tant que END_RAY_MAX suffit
+GM.END_RAY_MAX = 15          -- rayons en travers au plus (petits PC)
+GM.END_HALF_MAX = 20         -- m : garde-fou
+GM.END_FOLDED_W = 2.4        -- m : largeur de transport d'un outil replié, au plus (comme le calcul de route)
+
+-- outil replié (plus qu'à moitié) ; faux si illisible ou sans repli
+function GM.endFolded(u)
+    if ADPathCalculator ~= nil and ADPathCalculator.isToolFolded ~= nil then
+        local ok, f = pcall(ADPathCalculator.isToolFolded, u)
+        return ok and f == true
+    end
+    return false
+end
+
+-- rampe gérée par les capteurs de contact des bras : outil qui pulvérise / épand et qui se replie
+function GM.endIsBoom(u)
+    local f = u ~= nil and u.spec_foldable or nil
+    return u ~= nil and u.spec_sprayer ~= nil and f ~= nil and type(f.foldingParts) == "table" and #f.foldingParts > 0
+end
+
+-- points du bord gauche et droit d'une unité de l'attelage (liste de { x, z }) et son milieu ; nil si illisible
+function GM:endUnitPoints(u)
+    local root = rootNode(u)
+    if root == nil or not entityExists(root) then
+        return nil
+    end
+    local pts = {}
+    local folded = GM.endFolded(u)
+    local foldable = u.spec_foldable ~= nil and type(u.spec_foldable.foldingParts) == "table" and #u.spec_foldable.foldingParts > 0
+    local l, r
+    if not folded and u.getAIMarkers ~= nil then
+        l, r = safe(u.getAIMarkers, u)
+    end
+    if l ~= nil and r ~= nil and entityExists(l) and entityExists(r) then
+        local lx, _, lz = getWorldTranslation(l)
+        local rx, _, rz = getWorldTranslation(r)
+        pts[#pts + 1] = { lx, lz }
+        pts[#pts + 1] = { rx, rz }
+    end
+    -- fiche de l'unité : repliée = largeur de transport ; sans repli = sa taille ; dépliée sans repères = sa taille
+    local w = u.size ~= nil and tonumber(u.size.width) or nil
+    if w ~= nil and u ~= self.vehicle and (folded or not foldable or #pts == 0) then
+        if folded then
+            w = math.min(w, GM.END_FOLDED_W)
+        end
+        local off = tonumber(u.size.widthOffset) or 0
+        for _, sx in ipairs({ -1, 1 }) do
+            local x, _, z = localToWorld(root, off + sx * w / 2, 0, 0)
+            pts[#pts + 1] = { x, z }
+        end
+    end
+    if #pts == 0 then
+        return nil
+    end
+    local cx, cz = 0, 0
+    for _, p in ipairs(pts) do
+        cx, cz = cx + p[1], cz + p[2]
+    end
+    return pts, cx / #pts, cz / #pts, folded
+end
+
+-- départ (x, z) et demi-largeur du capteur label (« AV » / « AR ») parti de (fx, fz) dans le sens (dx, dz), base =
+-- demi-largeur du tracteur. Les unités de l'attelage du côté du capteur élargissent à gauche et à droite du rayon ;
+-- le départ est recentré sur l'ensemble (outil déporté). Mesure gardée END_W_MS.
+function GM:endWidth(label, fx, fz, dx, dz, base)
+    if self.opts ~= nil and self.opts.vineRows ~= nil then
+        return fx, fz, base -- vigne : monde à part, largeur des roues
+    end
+    local now = g_time or 0
+    self.endW = self.endW or {}
+    local c = self.endW[label]
+    if c == nil or now - c.t >= GM.END_W_MS or c.base ~= base then
+        local left, right = base, base -- m à gauche / à droite du sens du rayon
+        local names = {}
+        local ok, err = pcall(function()
+            local x, z, hx, hz = self:tractorPose()
+            local sens = label == "AV" and 1 or -1
+            local lx, lz = dz, -dx -- gauche du sens du rayon (comme levelRay)
+            local units = self.vehicle.getChildVehicles ~= nil and safe(self.vehicle.getChildVehicles, self.vehicle) or nil
+            if type(units) ~= "table" then
+                units = { self.vehicle }
+            end
+            for _, u in pairs(units) do
+                if type(u) == "table" and not GM.endIsBoom(u) then
+                    local pts, cx, cz, folded = self:endUnitPoints(u)
+                    if pts ~= nil and ((cx - x) * hx + (cz - z) * hz) * sens > 0 then
+                        local wide = false
+                        for _, p in ipairs(pts) do
+                            local e = (p[1] - fx) * lx + (p[2] - fz) * lz
+                            if e > left then left, wide = e, true end
+                            if -e > right then right, wide = -e, true end
+                        end
+                        if wide then
+                            names[#names + 1] = string.format("%s%s", tostring(u.getName ~= nil and safe(u.getName, u) or "?"), folded and " (replié)" or "")
+                        end
+                    end
+                end
+            end
+        end)
+        left, right = math.min(left, GM.END_HALF_MAX), math.min(right, GM.END_HALF_MAX)
+        local half, shift = (left + right) / 2, (left - right) / 2
+        local sides
+        if half > base + 0.05 then
+            -- nombre pair d'intervalles : un rayon au milieu, comme avant
+            local n = math.ceil(2 * half / GM.END_RAY_STEP / 2) * 2
+            n = math.max(2, math.min(n, GM.END_RAY_MAX - 1))
+            sides = { half = half }
+            for i = 0, n do
+                sides[#sides + 1] = -half + 2 * half * i / n
+            end
+        else
+            half, shift = base, 0
+        end
+        local old = c
+        c = { t = now, base = base, half = half, shift = shift, sides = sides }
+        self.endW[label] = c
+        if not ok or old == nil or math.abs(old.half - half) > 0.1 or math.abs(old.shift - shift) > 0.1 then
+            if not ok then
+                print(string.format("[FP-Plan] %s : capteur %s : largeur de l'outil illisible (%s), largeur du tracteur gardée",
+                    tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), label, tostring(err)))
+            elseif sides ~= nil or old ~= nil then
+                print(string.format("[FP-Plan] %s : capteur %s : largeur %.2f m (tracteur %.2f m), %d rayons, décalage %.2f m%s",
+                    tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), label, half * 2, base * 2,
+                    sides ~= nil and #sides or 3, shift, #names > 0 and (" : " .. table.concat(names, ", ")) or " : pas d'outil plus large à ce bout"))
+            end
+        end
+    end
+    self.raySides = self.raySides or {}
+    self.raySides[label] = c.sides
+    if c.shift ~= 0 then
+        fx, fz = fx + dz * c.shift, fz - dx * c.shift
+    end
+    return fx, fz, c.half
+end
+-- [FP-FIN Capteur-largeur-outil]
+
+
+-- [FP-DEBUT Capteurs-cotes]
+-- (3/12 21h25) deuxième série de capteurs, à gauche et à droite du tracteur :
+-- - obstacle : mêmes niveaux que l'avant et l'arrière, mais de 0,05 à 0,75 m ; freinage toujours, en ligne droite aussi ;
+-- - positionnement : distance à l'objet le plus proche de chaque côté (jusqu'à SIDE_LEN), depuis le 3/4 avant, l'avant,
+--   le milieu, l'arrière et le 3/4 arrière du flanc : il sait où il est par rapport à l'obstacle ; coins (3/4) en
+--   rayon à 45° vers l'avant / l'arrière.
+-- Comptent : tout objet fixe, les pieds de vigne et les autres engins ; pas le sol ni son propre attelage. Dans l'axe
+-- d'un couloir de vigne, les pieds de vigne sont mesurés mais ne freinent pas.
+GM.PROG.G = { bounds = { 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75 }, kmh = { nil, 1, 2, 3, 4, 5, 6 } }
+GM.PROG.D = { bounds = { 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75 }, kmh = { nil, 1, 2, 3, 4, 5, 6 } }
+GM.SIDE_LEN = 5.0            -- m : portée des rayons de côté (positionnement)
+GM.SIDE_END_LOW = 0.1        -- m : rayon bas des côtés, hauteur au-dessus du sol au bout (Capteurs-cotes-sol)
+GM.PROG_WHAT = { AV = "devant", AR = "derrière", G = "à gauche", D = "à droite" }
+GM.SIDE_INSET = 0.3          -- m : points avant et arrière du flanc, en retrait des bouts du tracteur
+GM.SIDE_POINTS = { "3/4 avant", "avant", "milieu", "arrière", "3/4 arrière" }
+
+function GM:sideRayCb(hitObjectId, x, y, z, distance)
+    if hitObjectId == nil or hitObjectId == 0 or distance == nil then
+        return true
+    end
+    if g_currentMission ~= nil and hitObjectId == g_currentMission.terrainRootNode then
+        return true
+    end
+    if GM.isTriggerNode(hitObjectId) then
+        return true -- [FP Capteur-ignore-trigger] zone de détection, pas un obstacle
+    end
+    local o = g_currentMission ~= nil and g_currentMission.getNodeObject ~= nil and g_currentMission:getNodeObject(hitObjectId) or nil
+    if o ~= nil and o.getRootVehicle ~= nil then
+        local v = self.vehicle
+        local myRoot = v.getRootVehicle ~= nil and safe(v.getRootVehicle, v) or v
+        local root = safe(o.getRootVehicle, o) or o
+        if o == v or root == myRoot then
+            return true -- son propre attelage
+        end
+    end
+    if self.sideRayDist == nil or distance < self.sideRayDist then
+        self.sideRayDist, self.sideRayX, self.sideRayZ = distance, x, z
+        self.sideRayObj = hitObjectId -- [FP Capteurs-cotes-sol] nom dans la trace des côtés
+    end
+    -- objet le plus proche hors pieds de vigne (freinage dans un couloir de vigne)
+    if (self.sideRayDistNP == nil or distance < self.sideRayDistNP)
+        and not (FPPlanBorder ~= nil and FPPlanBorder.isPlant ~= nil and FPPlanBorder.isPlant(hitObjectId, o)) then
+        self.sideRayDistNP, self.sideRayXNP, self.sideRayZNP = distance, x, z
+    end
+    return true
+end
+
+-- side = 1 gauche, -1 droite : distance (m) de l'objet le plus proche sur ce flanc, son point, et la distance depuis
+-- chaque point du flanc (3/4 avant, avant, milieu, arrière, 3/4 arrière ; nil = rien sur SIDE_LEN m). Relu au plus toutes les
+-- PROG_RAY_MS (sauf débogage : dessin à chaque image)
+function GM:sideRays(side)
+    if raycastAll == nil or getTerrainHeightAtWorldPos == nil or g_currentMission == nil or g_currentMission.terrainRootNode == nil then
+        return nil
+    end
+    local label = side == 1 and "G" or "D"
+    local now = g_time or 0
+    self.sideCache = self.sideCache or {}
+    local c = self.sideCache[label]
+    if c ~= nil and now - c.t < GM.PROG_RAY_MS and not GM.sensorDebug() then
+        return c.best, c.bx, c.bz, c.list, c.np
+    end
+    local x, z, hx, hz = self:tractorPose()
+    local lx, lz = hz * side, -hx * side -- gauche à plat : (hz, -hx)
+    local fx, fz = self:bodyEnd(1)
+    local rx, rz = self:bodyEnd(-1)
+    if fx == nil or rx == nil then
+        fx, fz, rx, rz = x + hx * 1.5, z + hz * 1.5, x - hx * 1.5, z - hz * 1.5
+    end
+    -- coins (3/4 avant et 3/4 arrière : rayon à 45° vers l'avant / l'arrière), flanc (avant, milieu, arrière : rayon
+    -- droit vers le côté)
+    local q = math.sqrt(0.5)
+    local pts = {
+        { fx, fz, (lx + hx) * q, (lz + hz) * q },
+        { fx - hx * GM.SIDE_INSET, fz - hz * GM.SIDE_INSET, lx, lz },
+        { (fx + rx) / 2, (fz + rz) / 2, lx, lz },
+        { rx + hx * GM.SIDE_INSET, rz + hz * GM.SIDE_INSET, lx, lz },
+        { rx, rz, (lx - hx) * q, (lz - hz) * q },
+    }
+    local half = self:tractorHalf()
+    local len = GM.SIDE_LEN
+    local best, bx, bz
+    local np -- objet le plus proche hors pieds de vigne : { d, x, z }
+    local list = {}
+    local pos = {} -- [FP Capteurs-cotes-courbe] point touché de chaque rayon
+    -- [FP-DEBUT Capteurs-cotes-sol] (5/12, vigne 249 : muret à 2-3 m à droite, « droite … rien », traits verts à
+    -- travers le muret) rayons plus à plat depuis le départ (sol plus bas côté obstacle = rayon au-dessus de lui) : le
+    -- bas part à 0,4 m et finit à SIDE_END_LOW au-dessus du sol au bout (il balaie jusqu'au sol), le haut garde sa
+    -- hauteur au-dessus du sol aux deux bouts. Distance rendue à plat. Trace privée : objet touché et hauteur, ou sol
+    -- au bout par rapport au départ
+    local info = GM.sensorDebug() and {} or nil
+    -- [FP-FIN Capteurs-cotes-sol]
+    local draw = GM.sensorDebug() and ((DebugUtil ~= nil and DebugUtil.drawDebugLine) or drawDebugLine) or nil
+    for i, p in ipairs(pts) do
+        local hp = i <= 2 and self:frontHalf() or half -- [FP Capteurs-roues-avant] 3/4 avant et avant : largeur de l'avant
+        local sx, sz = p[1] + lx * hp, p[2] + lz * hp
+        local gy = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, sx, 0, sz)
+        local di
+        local ex, ez = sx + p[3] * len, sz + p[4] * len
+        local okE, ey = pcall(getTerrainHeightAtWorldPos, g_currentMission.terrainRootNode, ex, 0, ez)
+        ey = okE and type(ey) == "number" and ey or gy
+        local dy, nrm
+        for hi, h in ipairs(GM.PROG_HEIGHTS) do
+            dy = (ey + (hi == 1 and GM.SIDE_END_LOW or h) - gy - h) / len
+            nrm = math.sqrt(1 + dy * dy)
+            self.sideRayDist, self.sideRayDistNP = nil, nil
+            raycastAll(sx, gy + h, sz, p[3] / nrm, dy / nrm, p[4] / nrm, len * nrm, "sideRayCb", self, 4294967295)
+            if self.sideRayDist ~= nil then self.sideRayDist = self.sideRayDist / nrm end
+            if self.sideRayDistNP ~= nil then self.sideRayDistNP = self.sideRayDistNP / nrm end
+            if self.sideRayDistNP ~= nil and (np == nil or self.sideRayDistNP < np.d) then
+                np = { d = self.sideRayDistNP, x = self.sideRayXNP, z = self.sideRayZNP }
+            end
+            if self.sideRayDist ~= nil and (di == nil or self.sideRayDist < di) then
+                di = self.sideRayDist
+                pos[i] = { self.sideRayX, self.sideRayZ }
+                if info ~= nil then
+                    local okN, nm = pcall(getName, self.sideRayObj)
+                    info[i] = string.format("%s à %.1f m", okN and tostring(nm) or "?", h)
+                end
+                if best == nil or di < best then
+                    best, bx, bz = di, self.sideRayX, self.sideRayZ
+                end
+            end
+        end
+        list[i] = di
+        if info ~= nil and di == nil then
+            info[i] = string.format("sol au bout %+.2f m", ey - gy)
+        end
+        if draw ~= nil then
+            local l = di or len
+            local r, g, b = 0, 1, 0
+            if di ~= nil then
+                local k = GM.progLevelOf(di, label)
+                local t = math.min(1, (k - 1) / GM.PROG_LEVELS) -- rouge près, vert au-delà des niveaux
+                r, g, b = 1 - t, t, 0
+            end
+            local dyL = (ey + GM.SIDE_END_LOW - gy - GM.PROG_HEIGHTS[1]) / len
+            pcall(draw, sx, gy + GM.PROG_HEIGHTS[1], sz, sx + p[3] * l, gy + GM.PROG_HEIGHTS[1] + dyL * l, sz + p[4] * l, r, g, b)
+        end
+    end
+    self.sideCache[label] = { t = now, best = best, bx = bx, bz = bz, list = list, np = np, pos = pos, info = info }
+    return best, bx, bz, list, np
+end
+
+-- positionnement : distances à gauche et à droite (m, nil = rien) et le détail par point du flanc
+function GM:sideDistances()
+    local dL, _, _, listL = self:sideRays(1)
+    local dR, _, _, listR = self:sideRays(-1)
+    return dL, dR, listL, listR
+end
+
+-- capteurs des flancs : objet dans les niveaux = arrêt (niveau 1) ou vitesse plafonnée, en ligne droite aussi
+-- [FP-DEBUT Capteurs-cotes-courbe] (4/12 21h15, vigne 249, entrée de rang braquée à gauche : poteau à droite contre
+-- l'avant droit, « capteur progressif D : 0.00 m, arrêt », alors que l'avant s'en écartait) en virage, le flanc qui
+-- s'écarte (à droite quand le tracteur tourne à gauche, et l'inverse ; en recul le sens de rotation s'inverse) ne
+-- compte que par ses points arrière (3/4 arrière, arrière : la queue du tracteur balaie vers l'extérieur) ; ligne
+-- droite : tout compte, comme avant
+GM.SIDE_TURN_CURV = 0.02 -- 1/m : en dessous, ligne droite
+function GM:sideAway(reverse)
+    local ok, k = pcall(self.steerCurvature, self)
+    if not ok or type(k) ~= "number" or math.abs(k) < GM.SIDE_TURN_CURV then
+        return nil
+    end
+    local yawLeft = (k > 0) == (reverse ~= true)
+    return yawLeft and "D" or "G"
+end
+-- [FP-FIN Capteurs-cotes-courbe]
+
+-- trace des côtés (capteurs dessinés), une fois par seconde [FP Capteurs-toujours-affiches]
+function GM:sideLog(listL, listR)
+    if GM.sensorDebug() then
+        local now = g_time or 0
+        if self.sideLogAt == nil or now - self.sideLogAt >= 1000 then
+            self.sideLogAt = now
+            local inf -- [FP Capteurs-cotes-sol]
+            local function fmt(list)
+                local t = {}
+                for i, n in ipairs(GM.SIDE_POINTS) do
+                    t[#t + 1] = string.format("%s %s", n, list ~= nil and list[i] ~= nil and string.format("%.2f m", list[i]) or "rien")
+                    if inf ~= nil and inf[i] ~= nil then t[#t] = t[#t] .. " (" .. inf[i] .. ")" end
+                end
+                return table.concat(t, ", ")
+            end
+            local cG, cD = self.sideCache ~= nil and self.sideCache.G or nil, self.sideCache ~= nil and self.sideCache.D or nil
+            inf = cG ~= nil and cG.info or nil
+            local sG = fmt(listL)
+            inf = cD ~= nil and cD.info or nil
+            print(string.format("[FP-Capteur] %s : côtés : gauche %s ; droite %s",
+                tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), sG, fmt(listR)))
+        end
+    end
+end
+
+function GM:sideObstacle(reverse)
+    local dL, dR, listL, listR = self:sideDistances()
+    self:sideLog(listL, listR)
+    -- (vérification 3/12 : prétaille, rang à 1,30 m du centre = flanc à moins de 0,75 m ; couloir étroit sous 0,05 m)
+    -- tracteur dans l'axe d'un couloir de vigne : les pieds de vigne ne freinent pas (rangs tenus par le tracé, comme
+    -- à l'avant), ils restent mesurés ; tout autre objet freine
+    local inVineLane = false
+    local vr = self.opts ~= nil and self.opts.vineRows or nil
+    if vr ~= nil and FPPlanVines ~= nil and FPPlanVines.inLane ~= nil then
+        local tx, tz, thx, thz = self:tractorPose()
+        local okL, inside = pcall(FPPlanVines.inLane, vr, tx, tz, thx, thz)
+        inVineLane = okL and inside == true
+    end
+    local stop
+    local away = not inVineLane and self:sideAway(reverse) or nil
+    for _, s in ipairs({ { 1, "G", dL }, { -1, "D", dR } }) do
+        local c = self.sideCache ~= nil and self.sideCache[s[2]] or nil
+        local d, px, pz = s[3], c ~= nil and c.bx or 0, c ~= nil and c.bz or 0
+        if away == s[2] and c ~= nil and c.list ~= nil then
+            -- flanc qui s'écarte : points arrière seulement
+            d = nil
+            for i = 4, 5 do
+                local di = c.list[i]
+                if di ~= nil and (d == nil or di < d) then
+                    d = di
+                    local q = c.pos ~= nil and c.pos[i] or nil
+                    px, pz = q ~= nil and q[1] or px, q ~= nil and q[2] or pz
+                end
+            end
+            if d == nil and s[3] ~= nil and s[3] < GM.PROG[s[2]].bounds[GM.PROG_LEVELS]
+                and (GM.sensorDebug() or (ADTraces ~= nil and ADTraces.isOn ~= nil and safe(ADTraces.isOn) == true)) then
+                local now = g_time or 0
+                if self.sideAwayLogAt == nil or now - self.sideAwayLogAt >= 2000 then
+                    self.sideAwayLogAt = now
+                    print(string.format("[FP-Plan] %s : capteur %s : objet à %.2f m sur l'avant du flanc, ignoré (virage, ce flanc s'en écarte)",
+                        tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), s[2], s[3]))
+                end
+            end
+        elseif inVineLane then
+            local np = c ~= nil and c.np or nil
+            d, px, pz = np ~= nil and np.d or nil, np ~= nil and np.x or 0, np ~= nil and np.z or 0
+        end
+        if d ~= nil and d < GM.PROG[s[2]].bounds[GM.PROG_LEVELS] then
+            local o = self:progressLevel(d, px, pz, s[2])
+            stop = stop or o
+        elseif self.progLevel ~= nil then
+            self.progLevel[s[2]] = nil
+        end
+    end
+    return stop
+end
+-- [FP-FIN Capteurs-cotes]
 
 -- niveau du capteur progressif pour la distance d (AV ou AR) : obstacle (niveau 1), plafond posé (niveaux 2..7) ou rien
 function GM:progressLevel(d, px, pz, label)
     local P = GM.PROG[label]
     local level = GM.progLevelOf(d, label)
+    -- [FP-DEBUT Capteur-vigne-5cm] (5/12) en vigne, arrêt seulement sous VINE_STOP (en deçà ça touche) ; de VINE_STOP
+    -- au bout du niveau 1 : niveau 2 (1 km/h). Hors vigne : niveaux validés inchangés
+    if level == 1 and d >= GM.VINE_STOP and (label == "AV" or label == "AR") and self.opts ~= nil and self.opts.vineRows ~= nil then
+        level = 2
+    end
+    -- [FP-FIN Capteur-vigne-5cm]
     local cap
     if level > GM.PROG_LEVELS then
         -- objet vu plus loin que le dernier niveau (le capteur du jeu l'a vu aussi) : plafond du dernier niveau déjà,
@@ -935,14 +1580,72 @@ function GM:progressLevel(d, px, pz, label)
         self.progCaps[label] = { kmh = cap, at = g_time or 0 }
         return nil, true
     end
-    return { x = px, z = pz, r = GM.PROG_RADIUS, what = string.format("%s (%.1f m, capteur)", label == "AR" and "derrière" or "devant", d) }, true
+    return { x = px, z = pz, r = GM.PROG_RADIUS, what = string.format("%s (%.1f m, capteur)", GM.PROG_WHAT[label] or "devant", d) }, true
 end
 -- [FP-FIN Capteur-progressif 1.5.9.0]
+
+-- [FP-DEBUT Capteurs-toujours-affiches] (5/12) « Capteurs FarmPilot » sur oui : capteurs relus et dessinés à chaque
+-- image, même tracteur arrêté (attente, calcul, alignement) ; mesure seulement, aucune réaction ici. Rien si l'option
+-- est coupée (petits PC)
+function GM:sensorShow()
+    if not GM.sensorDebug() then
+        return
+    end
+    local okD, _, _, listL, listR = pcall(self.sideDistances, self)
+    if okD then
+        self:sideLog(listL, listR)
+    end
+    -- [FP Capteur-sens-marche] (5/12) capteur AR dessiné seulement en recul, capteur AV seulement en marche avant
+    if self:speed() < -0.1 then
+        pcall(self.rearRay, self)
+    else
+        pcall(self.frontRay, self, (self.geo ~= nil and self.geo.front or GM.FRONT))
+    end
+end
+-- [FP-FIN Capteurs-toujours-affiches]
+
+-- [FP-DEBUT Capteur-avant-couple] (5/12 09:30:36, vigne 249, demi-tour rang 5 -> 6 : capteur AV « objet à 0.03 m,
+-- arrêt » alors que l'avant était à environ 0,7 m du muret, le tracteur tournant à l'opposé) distance d'un rayon de
+-- coin (gauche / droit) du capteur avant, niveaux 1 et 2, recoupée avec les capteurs de proximité du même côté
+-- (3/4 avant et avant du flanc) : s'ils mesurent plus loin (FRONT_COUPLE_GAP de plus), leur distance est retenue.
+-- Rayon du milieu, ou flanc qui ne voit rien : distance du capteur avant gardée (prudence)
+GM.FRONT_COUPLE_GAP = 0.3 -- m
+GM.VINE_STOP = 0.05 -- m : vigne, capteurs AV / AR : arrêt sous cette distance (Capteur-vigne-5cm)
+function GM:frontCoupled(d)
+    local side = self.rayHitSide
+    -- (5/12, vérif 1.6.3.9) vigne seulement : hors vigne, capteurs validés inchangés
+    if d == nil or side == nil or side == 0 or d >= GM.PROG.AV.bounds[2] or self.opts == nil or self.opts.vineRows == nil then
+        return d
+    end
+    local c = self.sideCache ~= nil and self.sideCache[side > 0 and "G" or "D"] or nil
+    local list = c ~= nil and c.list or nil
+    if list == nil or list[1] == nil or list[2] == nil then
+        return d
+    end
+    local near = math.min(list[1], list[2])
+    if near < d + GM.FRONT_COUPLE_GAP then
+        return d
+    end
+    local now = g_time or 0
+    if GM.sensorDebug() and now - (self.coupleLogAt or -1e9) >= 1000 then
+        self.coupleLogAt = now
+        print(string.format("[FP-Plan] %s : capteur AV %.2f m (rayon %s) contredit par les capteurs de proximité %s (3/4 avant %.2f m, avant %.2f m) : %.2f m retenus",
+            tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), d, side > 0 and "gauche" or "droit",
+            side > 0 and "gauche" or "droite", list[1], list[2], near))
+    end
+    return near
+end
+-- [FP-FIN Capteur-avant-couple]
 
 function GM:obstacle(reverse)
     local ad = self.vehicle.ad
     if ad == nil then
         return nil
+    end
+    -- [FP Capteurs-cotes] capteurs gauche et droite d'abord (arrêt sous 0,05 m, sinon plafond par niveau jusqu'à 0,75 m)
+    local okS, so = pcall(self.sideObstacle, self, reverse)
+    if okS and so ~= nil then
+        return so
     end
     local hit = false
     if not reverse then
@@ -955,11 +1658,13 @@ function GM:obstacle(reverse)
         local cdm = ad.collisionDetectionModule
         hit = cdm ~= nil and safe(cdm.checkReverseCollision, cdm) == true
         -- [FP-DEBUT Capteur-progressif 1.5.9.0] capteur progressif à l'arrière aussi (mêmes niveaux)
-        local d, px, pz
-        if hit or GM.sensorDebug() then
-            d, px, pz = self:rearRay()
+        -- [FP Capteur-sans-AD] nos rayons tournent toujours (cache PROG_RAY_MS) : objet dans les niveaux = pris
+        -- même si le capteur d'AutoDrive ne l'a pas vu
+        local okR, d, px, pz = pcall(self.rearRay, self)
+        if not okR then
+            d = nil
         end
-        if hit and d ~= nil and not self:vinePlantsOnly(px, pz, "arrière") then
+        if d ~= nil and (hit or d < GM.PROG.AR.bounds[GM.PROG_LEVELS]) and not self:vinePlantsOnly(px, pz, "arrière") then
             return (self:progressLevel(d, px, pz, "AR"))
         end
         -- [FP-FIN Capteur-progressif 1.5.9.0]
@@ -973,6 +1678,28 @@ function GM:obstacle(reverse)
         end
         return nil
     end
+    -- [FP-DEBUT Vigne-contact-piquet] (5/12 10:28, 1.6.4.0, vigne 249 ligne 2 : avant contre un piquet, « pieds de
+    -- vigne vus, trajet libre de tout rang : il continue », poussait sans avancer) en vigne, objet à moins de VINE_STOP
+    -- devant (contact) : obstacle réel, même pied de vigne ou piquet, jamais ignoré ; la suite (contournement, recul de
+    -- dégagement) est celle des obstacles
+    if self.opts ~= nil and self.opts.vineRows ~= nil then
+        local okC, dc, cx, cz = pcall(self.frontRay, self, (self.geo ~= nil and self.geo.front or GM.FRONT))
+        -- pieds de vigne et piquets comptés aussi (ignorés par le capteur progressif, 10:31 ligne 4 : AV « rien »)
+        local pl = okC and self.rayPlant or nil
+        if pl ~= nil and (dc == nil or pl.d < dc) then
+            dc, cx, cz = pl.d, pl.x, pl.z
+        end
+        if okC and dc ~= nil and dc < GM.VINE_STOP and cx ~= nil then
+            local nowC = g_time or 0
+            if GM.sensorDebug() and nowC - (self.contactLogAt or -1e9) >= 1000 then
+            self.contactLogAt = nowC
+            print(string.format("[FP-Plan] %s : vigne : contact devant à %.2f m en (%.1f, %.1f) : obstacle, même pied de vigne",
+                tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), dc, cx, cz))
+            end
+            return { x = cx, z = cz, r = GM.PROG_RADIUS, contact = true, what = string.format("contact devant (%.2f m, capteur)", dc) }
+        end
+    end
+    -- [FP-FIN Vigne-contact-piquet]
     local s = ad.sensors
     if s ~= nil then
         if s.frontSensorDynamicShort ~= nil and AutoDrive.getSetting("enableTrafficDetection") >= 1 then
@@ -983,9 +1710,16 @@ function GM:obstacle(reverse)
         end
     end
     if not hit then
-        if GM.sensorDebug() then -- [FP Capteur-progressif 1.5.9.0] capteur avant affiché à la demande
-            pcall(self.frontRay, self, (self.geo ~= nil and self.geo.front or GM.FRONT))
+        -- [FP-DEBUT Capteur-sans-AD]
+        -- (3/12 20h44, 1.6.0.2, vigne 249 bout sud-ouest : chemin de secours à travers le muret, le 207 l'a touché
+        -- sans aucun arrêt ni « capteur progressif » au journal : le capteur d'AutoDrive ne l'a pas vu, nos rayons ne
+        -- tournaient qu'après lui) nos rayons tournent toujours (cache PROG_RAY_MS) : objet dans les niveaux (moins
+        -- de 5 m) = vitesse plafonnée ou arrêt, même sans le capteur d'AutoDrive
+        local okR, d, px, pz = pcall(self.frontRay, self, (self.geo ~= nil and self.geo.front or GM.FRONT))
+        if okR and d ~= nil and d < GM.PROG.AV.bounds[GM.PROG_LEVELS] and not self:vinePlantsOnly(px, pz, "avant") then
+            return (self:progressLevel(d, px, pz, "AV"))
         end
+        -- [FP-FIN Capteur-sans-AD]
         return nil
     end
     local cdm = ad.collisionDetectionModule
@@ -1017,6 +1751,7 @@ function GM:obstacle(reverse)
     -- GM.PROG[label].kmh[niveau] ; au-delà : plafond du dernier niveau. Rien trouvé par les rayons : comme avant.
     if other == nil then
         local d, px, pz = self:frontRay(front - GM.OBSTACLE_AHEAD)
+        d = self:frontCoupled(d)
         if d ~= nil and not self:vinePlantsOnly(px, pz, "avant") then
             return (self:progressLevel(d, px, pz, "AV"))
         end
@@ -1107,6 +1842,8 @@ end
 -- Chercheur de chemin
 -- ------------------------------------------------------------------------------------------------------------
 -- handle:update(dt) -> "running" | "ok", path | "partial", path | "none"
+GM.VINE_PATH_STEP = 2 -- vigne : premier essai au 2e pas des cases fines (PathFinderModule.GRID_FINE_SIZES : 1 m), puis 0,5 m et 0,25 m
+
 function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
     local pf = self.vehicle.ad.pathFinderModule
     local io = self
@@ -1130,6 +1867,9 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
     local sx, y, sz = getWorldTranslation(self.node)
     pf.fpArea = GM.pathArea(self, sx, sz, ax, az) -- (17/11) champ + bordure permise seulement, Strict, voir PathFinderModuleArea.lua
     pf.fpSkipPlants = self.opts.vineRows ~= nil or nil -- (01/12) vigne : pieds de vigne ignorés, les rangs sont dans fpArea
+    -- (03/12) vigne : grille fine dès le premier essai (GM.VINE_PATH_STEP), jamais les cases de 9 m qui ne voient pas un muret
+    pf.fpStartStep = self.opts.vineRows ~= nil and PathFinderModule ~= nil and PathFinderModule.GRID_SCALES ~= nil
+        and #PathFinderModule.GRID_SCALES + GM.VINE_PATH_STEP or nil
     pf:startPathPlanningTo({ x = ax, y = y, z = az }, { x = dx, z = dz })
     io.pfActive = true
     function h.update(_, dt)
@@ -1140,6 +1880,7 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
         pf.blockedZones = nil
         pf.fpArea = nil
         pf.fpSkipPlants = nil
+        pf.fpStartStep = nil
         io.pfActive = false
         local path = pf:getPath()
         if path == nil or #path < 2 then

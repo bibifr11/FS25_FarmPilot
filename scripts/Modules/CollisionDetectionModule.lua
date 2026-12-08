@@ -89,6 +89,28 @@ function ADCollisionDetectionModule:detectObstacle()
     return self.detectedCollision
 end
 
+-- (03/12, ARION 570 au carrefour de la route, tournant vers le chemin où le REX 4-070 était garé pour lui à 100 m :
+-- arrêté 11 m après la ligne, « arret demande » sans rien devant, recul deux fois sur la route) : la règle d'origine
+-- « véhicule AD sur le tronçon à double sens devant moi » voyait le REX garé pour moi. Le partenaire d'un plan de
+-- croisement qui me laisse passer (garé pour moi, je suis celui qui passe) n'est pas un trafic qui me bloque
+function ADCollisionDetectionModule:isYieldingPartner(other)
+    local tym = self.vehicle.ad ~= nil and self.vehicle.ad.trafficYieldModule or nil
+    if tym == nil or ADTrafficYieldModule == nil or tym.partner ~= other or tym.plan == nil then
+        return false
+    end
+    local S = ADTrafficYieldModule
+    local mine = tym.state
+    if mine ~= S.STATE_REVERSER_PASS and mine ~= S.STATE_PARKER_PASS then
+        return false
+    end
+    if not self.partnerIgnoredLogged or self.partnerIgnoredLogged ~= other then
+        self.partnerIgnoredLogged = other
+        print(string.format("[AD-Croise] %s: %s se gare pour moi, il ne compte pas comme trafic sur le chemin devant moi",
+            S.getName(self.vehicle), S.getName(other)))
+    end
+    return true
+end
+
 function ADCollisionDetectionModule:detectAdTrafficOnRoute()
     local wayPoints, currentWayPoint = self.vehicle.ad.drivePathModule:getWayPoints()
     if self.vehicle.ad.stateModule:isActive() and wayPoints ~= nil and self.vehicle.ad.drivePathModule:isOnRoadNetwork() then
@@ -129,7 +151,8 @@ function ADCollisionDetectionModule:detectAdTrafficOnRoute()
 
                 if #routePoints >= 2 then
                     for _, other in pairs(AutoDrive.getAllVehicles()) do
-                        if other ~= self.vehicle and other.ad ~= nil and other.ad.stateModule ~= nil and other.ad.stateModule:isActive() and other.ad.drivePathModule:isOnRoadNetwork() then
+                        if other ~= self.vehicle and other.ad ~= nil and other.ad.stateModule ~= nil and other.ad.stateModule:isActive() and other.ad.drivePathModule:isOnRoadNetwork()
+                            and not self:isYieldingPartner(other) then
                             local onSameRoute = false
                             local foundY = false
                             local window = 4
@@ -254,6 +277,7 @@ function ADCollisionDetectionModule:detectTrafficOnUpcomingReverseSection()
                     for _, other in pairs(AutoDrive.getAllVehicles()) do
                         if other ~= self.vehicle and other.ad ~= nil and other.ad.stateModule ~= nil and other.ad.stateModule:isActive() and other.ad.drivePathModule:isOnRoadNetwork() and
                 not (other.ad ~= nil and other.ad == self.vehicle.ad)       -- some trailed harvester get assigned AD from the trailing vehicle, see "attachable.ad = self.ad" in Specialisation
+                and not self:isYieldingPartner(other)
                 then
                             local onSameRoute = false
                             local i = -10

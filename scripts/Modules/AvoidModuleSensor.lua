@@ -208,7 +208,7 @@ function ADAvoidModule:startFromFrontSensor()
     if ad.drivePathModule:getIsReversing() or not ad.drivePathModule:isOnRoadNetwork() or self:isOnField() then
         return false, nil
     end
-    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule.isBusy ~= nil and ad.trafficYieldModule:isBusy() then
+    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule.isBusyForManoeuvres ~= nil and ad.trafficYieldModule:isBusyForManoeuvres() then
         return false, nil
     end
     if ADIntersectionModule ~= nil and ADIntersectionModule.isWaiting ~= nil and ADIntersectionModule.isWaiting(self.vehicle) then

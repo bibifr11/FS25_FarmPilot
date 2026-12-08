@@ -63,6 +63,11 @@ O.HEADLAND_STEP = 3.0     -- (17/11) m entre deux points sur les fourrières (pl
 O.CURVE_STEP = 1.5        -- m entre deux points dans un demi-tour
 O.MERGE = 0.2             -- m : points plus proches fusionnés
 O.LIVE_MARK = 0.3         -- m : (23/11) repère du demi-tour sur place après la fin du rang
+O.VINE_PLAN_TURNS = false -- (05/12) vigne : aucun demi-tour dans le plan (ni aperçu, ni essai), seulement le repère liveTurn ; calculé sur place au bout de la ligne
+-- [FP-DEBUT plan-lignes-seules] toutes les machines : aucun demi-tour de bout de ligne dans le plan (ni aperçu, ni
+-- essai, ni raccourci de ligne), seulement le repère liveTurn ; calculé sur place au bout de la ligne
+O.PLAN_TURNS = false
+-- [FP-FIN plan-lignes-seules]
 O.LIVE_TURNS = true       -- (23/11, 1.2.5.0) demi-tours de bout de ligne calculés sur place, pas écrits dans le plan
 O.EXACT_MAX_BLOCKS = 10
 O.SQUARE_SIZE = 20
@@ -497,6 +502,25 @@ local function unit(h)
 end
 
 function O.callCatalog(bld, from, h0, to, h1, corner, style)
+    -- (05/12, vigne 249 : chaque demi-tour invalide coûte 2 à 14 s, essayé deux fois de suite : essai puis manœuvre) vigne :
+    -- dernier appel gardé, rendu tel quel si rien n'a bougé (mêmes points, même plan en cours)
+    local key = nil
+    if bld.job ~= nil and bld.job.vine ~= nil then
+        key = string.format("%.3f|%.3f|%.4f|%.3f|%.3f|%.4f|%s|%s|%d", from.x, from.z, h0, to.x, to.z, h1, tostring(corner),
+            tostring(style), #bld.wps)
+        local last = bld.ccLast
+        if last ~= nil and last.key == key then
+            return last[1], last[2], last[3], last[4]
+        end
+    end
+    local r1, r2, r3, r4 = O.callCatalog0(bld, from, h0, to, h1, corner, style)
+    if key ~= nil then
+        bld.ccLast = { key = key, r1, r2, r3, r4 }
+    end
+    return r1, r2, r3, r4
+end
+
+function O.callCatalog0(bld, from, h0, to, h1, corner, style)
     local M = FPManeuver
     if M == nil or M.best == nil then
         return nil, nil, false, nil
@@ -516,6 +540,9 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         hitch = bld.vehicle.hitch,
         offsetX = bld.vehicle.offsetX or 0,
         sideToolX = bld.vehicle.sideToolX,
+        vineRows = O.vineRowsOf(bld), -- (03/12) vigne : jamais de recul dans un couloir (FPManeuverCheck)
+        vineSpacing = job.vine ~= nil and job.vine.spacing or nil, -- (04/12) demi-tour en étoile : largeur des couloirs
+        starCache = job.vine ~= nil and O.starCacheOf(job) or nil, -- (04/12) demi-tour en étoile : une recherche par bout
         tractor = bld.vehicle.tractor,
         canReverse = bld.vehicle.canReverse,
         field = job.boundary,
@@ -532,6 +559,7 @@ function O.callCatalog(bld, from, h0, to, h1, corner, style)
         obstHalf = job.vine ~= nil and FPManeuverCheck ~= nil and FPManeuverCheck.OBST_HALF_VINE or nil, -- (03/12) vigne : marge 0,25 m
         tick = bld.tick,
         frontCorner = corner == true and job.chopper == true or nil, -- (18/11) ensileuse, voir FieldPlanChopperCorner.lua
+        rootTurn = (corner ~= true and job.rootEntry == true) or nil, -- [FP arracheuse-demi-tours] entrée en avant (FPManeuver)
     }
     -- (01/12) vigne : arrivée alignée dans le rang suivant (FPManeuver.bestAligned)
     local entryMins = job.vine ~= nil and FPPlanVines ~= nil and not corner and FPPlanVines.ENTRY_ALIGN or nil
@@ -717,6 +745,27 @@ end
 -- le rang (4,7 m de plus, pas la place devant un muret). Rend la distance d'avance le long de la passe, ou 0.
 O.SIDE_ENTRY_SCAN = 14   -- m : premier pied cherché jusque-là devant le début de la passe
 O.SIDE_ENTRY_STEP = 0.1
+-- (04/12) demi-tours en étoile déjà cherchés pendant ce calcul (FPManeuver, starTurn1)
+function O.starCacheOf(job)
+    -- calcul étalé : la table du job est refaite à chaque image ; gardée dans le calcul en cours
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    if rp ~= nil then
+        rp.starCache = rp.starCache or {}
+        return rp.starCache
+    end
+    job.starCache = job.starCache or {}
+    return job.starCache
+end
+
+function O.vineRowsOf(bld)
+    local job = bld.job
+    if job == nil or job.vine == nil or FPPlanVines == nil or FPPlanVines.rowTest == nil then
+        return nil
+    end
+    bld.vineRowsTest = bld.vineRowsTest or FPPlanVines.rowTest(job.vine)
+    return bld.vineRowsTest
+end
+
 function O.sideEntryAdvance(bld, to, h1)
     local job, veh = bld.job, bld.vehicle
     if job == nil or job.vine == nil or veh == nil or veh.sideToolX == nil or FPPlanVines == nil or FPPlanVines.rowTest == nil then
@@ -756,8 +805,33 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         local sc = bld.stats.sideCover
         sc[#sc + 1] = { to0.x, to0.z, to.x, to.z }
     end
+    if bld.job ~= nil and bld.job.vine ~= nil and not O.VINE_PLAN_TURNS then
+        -- (05/12) vigne comme en champ : le plan ne range que les passes ; au bout de la ligne un repère seul, le demi-tour
+        -- est calculé sur place depuis la vraie pose du tracteur (FieldWorkTask:checkManeuver)
+        local mx, mz = from.x + O.LIVE_MARK * math.cos(h0), from.z + O.LIVE_MARK * math.sin(h0)
+        bld:point(mx, mz, "turn", { liveTurn = true, vineLive = true, maneuver = "live", preview = {} })
+        plog("vigne : bout de ligne (%.1f, %.1f) cap %.0f° -> début (%.1f, %.1f) cap %.0f° : demi-tour calculé sur place, pas dans le plan",
+            from.x, from.z, math.deg(h0), to.x, to.z, math.deg(h1))
+        return to, false
+    end
+    -- [FP-DEBUT plan-lignes-seules] toutes les machines comme la vigne : le plan ne range que les passes ; au bout de la
+    -- ligne un repère seul, le demi-tour est calculé sur place depuis la vraie pose de la machine
+    if not O.PLAN_TURNS then
+        local mx, mz = from.x + O.LIVE_MARK * math.cos(h0), from.z + O.LIVE_MARK * math.sin(h0)
+        bld:point(mx, mz, "turn", { liveTurn = true, maneuver = "live", preview = {} })
+        bld.stats.liveOnly = (bld.stats.liveOnly or 0) + 1
+        plog("bout de ligne (%.1f, %.1f) cap %.0f° -> début (%.1f, %.1f) cap %.0f° : demi-tour calculé sur place, pas dans le plan",
+            from.x, from.z, math.deg(h0), to.x, to.z, math.deg(h1))
+        return to, false
+    end
+    -- [FP-FIN plan-lignes-seules]
     local cand, why, present, ctx = O.callCatalog(bld, from, h0, to, h1, false)
     local tries = 0
+    -- (05/12, vigne 249 : rang 1 arrêté 8,8 m avant le bout côté muret, « l'attelage y est deja dans un ilot ») vigne :
+    -- la passe va toujours jusqu'au piquet de tête, jamais raccourcie pour l'attelage (le tracteur est dans le couloir)
+    if bld.job ~= nil and bld.job.vine ~= nil then
+        tries = 2
+    end
     while cand ~= nil and cand.rowConflict ~= nil and tries < 2 do
         tries = tries + 1
         local sLen = O.conflictLength(ctx)
@@ -778,7 +852,8 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
     end
     -- (28/11) aucun demi-tour valide en bout de ligne (champ 58, semoir rayon 13,5 m) : les deux passes sont
     -- raccourcies pas à pas jusqu'à ce qu'un demi-tour tienne dans le champ ; sinon tout est remis comme avant
-    if cand ~= nil and cand.valid == false and bld.rowStartIndex ~= nil then
+    -- (04/12) vigne : jamais (la passe va jusqu'au piquet de tête, et chaque essai raté refait tout le catalogue)
+    if cand ~= nil and cand.valid == false and bld.rowStartIndex ~= nil and not (bld.job ~= nil and bld.job.vine ~= nil) then
         local i0 = bld.rowStartIndex
         local saved = {}
         for k = i0, #bld.wps do
@@ -841,7 +916,8 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
     if O.LIVE_TURNS then
         -- (23/11, 1.2.5.0) demi-tour calculé sur place : un seul repère entre la fin du rang et le début du suivant ;
         -- le tracteur calcule sa manœuvre en y arrivant, depuis sa vraie pose (FieldWorkTask:checkManeuver). Les points
-        -- du candidat servent seulement à l'aperçu (preview, jamais rangé : FPPlanStore ne garde pas les tables)
+        -- du candidat font l'aperçu (preview), rangé avec le plan et écrit dans son fichier (FPPlanStore) ; en vigne il est
+        -- roulé tel quel (FieldWorkTaskObstacle.lua)
         local preview = {}
         if cand ~= nil and ctx ~= nil then
             local okP, pts
@@ -852,7 +928,7 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
             end
             if okP and type(pts) == "table" then
                 for _, p in ipairs(pts) do
-                    preview[#preview + 1] = { x = p.x, z = p.z, reverse = p.reverse == true }
+                    preview[#preview + 1] = { x = p.x, z = p.z, tx = p.tx, tz = p.tz, reverse = p.reverse == true } -- [FP Vigne-demi-tour-plan] tracteur aussi
                     hasReverse = hasReverse or p.reverse == true
                 end
             end
@@ -864,7 +940,7 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
         -- au bout à pleine vitesse et dépasse de plusieurs mètres avant de reculer)
         local startsReverse = preview[2] ~= nil and preview[2].reverse == true
         bld:point(mx, mz, "turn", { liveTurn = true, maneuver = cand ~= nil and cand.kind or "dubins", preview = preview,
-            startsReverse = startsReverse or nil })
+            startsReverse = startsReverse or nil, previewValid = (cand ~= nil and cand.valid ~= false) or nil })
         if cand ~= nil and cand.rowConflict ~= nil then
             warnManeuver(bld, string.format("bout de ligne %s : ligne à raccourcir (%s)", where, tostring(cand.rowConflict)))
         end
@@ -1633,7 +1709,9 @@ function O.orderBlocks0(frame, blocks, start, finish, tick, ring, ringOnly, wind
         for e = 1, 4 do
             local t = O.traverse(frame, blocks[b], e)
             -- andaineur latéral : seulement les coins qui posent l'andain du côté des lignes suivantes (FieldPlanGrass.lua)
-            if windrowSide == nil or FPPlanGrass == nil or FPPlanGrass.entryAllowed(t, windrowSide) then
+            -- [FP Vigne-ordre-unique] (05/12) vigne, ordre unique : seulement les entrées qui gardent le sens prévu des passes
+            if (windrowSide == nil or FPPlanGrass == nil or FPPlanGrass.entryAllowed(t, windrowSide))
+                and (blocks[b].vineEntries == nil or blocks[b].vineEntries[e]) then
                 ent[b][e] = t[1].a
                 ext[b][e] = t[#t].b
                 any = true
@@ -2250,6 +2328,13 @@ function O.blockJoin(bld, t)
     if gap > O.BLOCK_TURN_K * w + 2 * R then
         return nil
     end
+    -- [FP-DEBUT plan-lignes-seules] aucun demi-tour essayé dans le plan : repère seul, calculé sur place
+    if not O.PLAN_TURNS and (bld.job == nil or bld.job.vine == nil) then
+        plog("passage de bloc (%.1f, %.1f) : rang suivant à %.0f m : repère de bout de rang, demi-tour calculé sur place", last.x, last.z, gap)
+        local start0, early0 = O.maneuver(bld, last, h0, t.a, h1, t.b)
+        return { start = start0, early = early0 }
+    end
+    -- [FP-FIN plan-lignes-seules]
     local cand = O.callCatalog(bld, last, h0, t.a, h1, false)
     if cand == nil or cand.valid == false or cand.rowConflict ~= nil then
         plog("passage de bloc (%.1f, %.1f) : pas de manœuvre valide vers le rang suivant (%.0f m) : liaison par la fourrière", last.x, last.z, gap)
@@ -2363,6 +2448,209 @@ function O.ringSeries(bld, rings, from, advance, down)
     end
 end
 
+-- (04/12) vigne : passe détachée (elle ne commence pas au bout où la précédente finit : couloir qui ne va pas
+-- jusqu'au bout, allée entre deux blocs de rangs). Prise dans le bon sens si son autre bout y est ; sinon le
+-- tracteur remonte, outil levé, par le couloir de la passe précédente (demi-tour dans ce même couloir au bout où
+-- elle finit), sinon par celui d'avant, et attaque la passe par le bout où il arrive. Jamais hors du champ.
+-- Prétailleuse (rang d'un seul côté) : rien (le sens de la passe compte).
+O.VIA_TRIES = 6       -- (05/12) vigne : couloirs déjà faits essayés pour remonter outil levé
+O.VINE_DETACH = 15
+function O.vineDetached(bld, list, radius)
+    local job = bld.job
+    if job == nil or job.vine == nil or job.vine.side ~= nil or #list < 2 then
+        return list
+    end
+    local h = G().heading(list[1].a, list[1].b)
+    local ux, uz = math.cos(h), math.sin(h)
+    local function al(p)
+        return p.x * ux + p.z * uz
+    end
+    local X = math.max(O.VINE_DETACH, 3 * (radius or 0))
+    local function flip(t)
+        local c = {}
+        for k, v in pairs(t) do
+            c[k] = v
+        end
+        c.a, c.b = t.b, t.a
+        return c
+    end
+    local out = {}
+    for i, t in ipairs(list) do
+        local r = t
+        if i >= 2 then
+            local E = out[i - 1].b
+            if math.abs(al(t.a) - al(E)) > X then
+                if math.abs(al(t.b) - al(E)) <= X then
+                    r = flip(t)
+                else
+                    local far = out[i - 1].a
+                    if math.abs(al(t.b) - al(far)) < math.abs(al(t.a) - al(far)) then
+                        r = flip(t)
+                    else
+                        r = flip(flip(t))
+                    end
+                    r.via = true
+                end
+            end
+        end
+        out[i] = r
+    end
+    return out
+end
+
+-- (04/12) vigne : remontée par un couloir déjà fait (O.vineDetached) ; renvoie comme O.maneuver, nil si aucun
+-- couloir ne permet un demi-tour valide
+function O.vineVia(bld, list, i, h0, t, h1)
+    local E = bld:last()
+    local lanes = {}
+    local P = list[i - 1]
+    lanes[#lanes + 1] = { entry = P.b, exit = P.a }
+    -- (05/12, vigne 249 : aucun des deux derniers couloirs ne permettait de remonter) puis tous les couloirs déjà faits,
+    -- du plus proche au plus loin (au plus VIA_TRIES), entrée par leur bout le plus proche
+    local done = {}
+    for k = i - 2, 1, -1 do
+        local Q = list[k]
+        local mid = { x = (Q.a.x + Q.b.x) / 2, z = (Q.a.z + Q.b.z) / 2 }
+        local hq = G().heading(Q.a, Q.b)
+        local side = math.abs((E.x - mid.x) * -math.sin(hq) + (E.z - mid.z) * math.cos(hq))
+        done[#done + 1] = { Q = Q, d = side }
+    end
+    table.sort(done, function(x, y) return x.d < y.d end)
+    -- (05/12) couloir où l'on est déjà (à moins d'un demi-écart, celui qu'on vient de finir, essayé en premier) : pas
+    -- d'essai en double, 4 à 5 s pour rien
+    local sp = bld.job.vine.spacing or 3
+    local near = {}
+    for _, q in ipairs(done) do
+        if q.d >= 0.5 * sp then
+            near[#near + 1] = q
+        end
+    end
+    done = near
+    for k = 1, math.min(#done, O.VIA_TRIES) do
+        local Q = done[k].Q
+        if G().dist(Q.a, E) <= G().dist(Q.b, E) then
+            lanes[#lanes + 1] = { entry = Q.a, exit = Q.b }
+        else
+            lanes[#lanes + 1] = { entry = Q.b, exit = Q.a }
+        end
+    end
+    for k, L in ipairs(lanes) do
+        local hv = G().heading(L.entry, L.exit)
+        -- (05/12) entrée au point même où l'on est (couloir qu'on vient de finir, pris à l'envers) : demi-tour impossible,
+        -- essai inutile et cher
+        local c = nil
+        if G().dist(L.entry, E) >= 1.0 then
+            c = O.callCatalog(bld, E, h0, L.entry, hv, false)
+        end
+        if c ~= nil and c.valid ~= false then
+            plog("vigne : passe %d détachée : remontée outil levé par le couloir %s (%.0f, %.0f) -> (%.0f, %.0f)", i,
+                k == 1 and "de la passe précédente" or "déjà fait", L.entry.x, L.entry.z, L.exit.x, L.exit.z)
+            local s1 = O.maneuver(bld, E, h0, L.entry, hv, L.exit)
+            bld:point(s1.x, s1.z, "link", nil)
+            bld:lineTo(L.exit.x, L.exit.z, "link", nil)
+            return O.maneuver(bld, bld:last(), hv, t.a, h1, t.b)
+        end
+    end
+    plog("vigne : passe %d détachée : aucun demi-tour vers un couloir déjà fait, manœuvre directe", i)
+    return nil
+end
+
+-- (05/12, vigne 249, Fendt 207 V + Mercury : demi-tour au bout côté muret impossible au rayon réel) vigne : demi-tour
+-- vers la passe prévue invalide = passe plus loin de VINE_JUMPS couloirs dans l'ordre (3, puis 4, puis 5), parmi les
+-- passes pas encore faites dans le même sens ; la première dont le demi-tour est valide prend la place de la passe
+-- prévue (échange dans la liste). Rend le rang de la passe prise, nil si rien n'est changé
+O.VINE_JUMPS = { 3, 4, 5 }
+O.VINE_END_SAME = 10 -- m : écart le long des rangs au plus entre fin de passe et début de la suivante (même bout)
+function O.vineEscalate(bld, list, i, h0)
+    local job = bld.job
+    if job == nil or job.vine == nil or job.vine.side ~= nil or i < 2 or i >= #list then
+        return nil
+    end
+    local t, prev = list[i], list[i - 1]
+    local E = bld:last()
+    local h1 = G().heading(t.a, t.b)
+    -- seulement un demi-tour de bout de rang (début de la passe au même bout que la fin de la précédente) : une liaison
+    -- longue (autre groupe de couloirs) coûte trop cher à essayer et a sa propre remontée (vineVia)
+    if math.abs((t.a.x - E.x) * math.cos(h0) + (t.a.z - E.z) * math.sin(h0)) > O.VINE_END_SAME then
+        return nil
+    end
+    local c = O.callCatalog(bld, E, h0, t.a, h1, false)
+    if c == nil or c.valid ~= false then
+        return nil
+    end
+    local sp = job.vine.spacing or 3
+    local nx, nz = -math.sin(h0), math.cos(h0)
+    local function lanesFrom(Q)
+        local mx, mz = (Q.a.x + Q.b.x) / 2, (Q.a.z + Q.b.z) / 2
+        return math.floor(math.abs((mx - E.x) * nx + (mz - E.z) * nz) / sp + 0.5)
+    end
+    local cand = {}
+    for j = i + 1, #list do
+        local Q = list[j]
+        if not Q.via and math.cos(G().heading(Q.a, Q.b) - h1) > 0.9 then
+            cand[#cand + 1] = { j = j, n = lanesFrom(Q) }
+        end
+    end
+    for _, want in ipairs(O.VINE_JUMPS) do
+        for _, q in ipairs(cand) do
+            if q.n == want then
+                local Q = list[q.j]
+                local cq = O.callCatalog(bld, E, h0, Q.a, G().heading(Q.a, Q.b), false)
+                if cq ~= nil and cq.valid ~= false then
+                    plog("vigne : passe %d : demi-tour vers la passe prévue invalide (%s) : passe à %d couloirs prise à sa place",
+                        i, tostring(c.reason), want)
+                    list[i], list[q.j] = Q, t
+                    return q.j
+                end
+            end
+        end
+    end
+    plog("vigne : passe %d : demi-tour invalide (%s), aucune passe à 3, 4 ou 5 couloirs ne passe", i, tostring(c.reason))
+    return nil, true
+end
+
+-- choix de vigne gardés pendant tout le calcul étalé (FPPlan.rp), sinon pour ce calcul seul
+function O.vineDecisions(bld)
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    local box = rp or bld
+    box.vineDec = box.vineDec or {}
+    return box.vineDec
+end
+
+-- remet un choix sur la liste des passes : swap = échange avec la passe j ; flip = passe i et suivantes retournées
+function O.vineApply(list, i, d, bld, radius)
+    if d == nil or list[i].otherEnd then
+        return
+    end
+    if d.swap ~= nil and list[d.swap] ~= nil then
+        list[i], list[d.swap] = list[d.swap], list[i]
+    elseif d.flip then
+        -- passe i retournée ; les suivantes remises dans le bon sens depuis sa nouvelle fin (O.vineDetached : sens et
+        -- remontées recalculés, un autre groupe de couloirs n'est pas retourné pour rien)
+        local tail = { O.vineFlip(list[i]) }
+        tail[1].otherEnd = true
+        for k = i + 1, #list do
+            local c = O.vineFlip(O.vineFlip(list[k]))
+            c.via = nil
+            tail[#tail + 1] = c
+        end
+        tail = O.vineDetached(bld, tail, radius)
+        for k = i, #list do
+            list[k] = tail[k - i + 1]
+        end
+    end
+end
+
+-- passe prise dans l'autre sens (copie)
+function O.vineFlip(t)
+    local c = {}
+    for k, v in pairs(t) do
+        c[k] = v
+    end
+    c.a, c.b = t.b, t.a
+    return c
+end
+
 -- passes d'un ensemble de blocs dans l'ordre donné ;
 -- islands (récolte) : chaque tour d'îlot est fait au bout du premier rang qui arrive sur lui (on y arrive en récoltant)
 function O.rows(bld, frame, order, radius, viaRing, islands, width)
@@ -2372,8 +2660,13 @@ function O.rows(bld, frame, order, radius, viaRing, islands, width)
     local afterIsland = false
     local chain = nil
     for bi, item in ipairs(order) do
-        local list = O.traverse(frame, item.block, item.entry)
-        for i, t in ipairs(list) do
+        local list = O.vineDetached(bld, O.traverse(frame, item.block, item.entry), radius)
+        local dec = O.vineDecisions(bld)
+        for i = 1, #list do
+            -- (05/12) vigne : choix déjà faits pour cette passe (échange, autre bout) remis avant le morceau gardé : le calcul
+            -- étalé rejoue les morceaux finis sans les refaire, la liste doit rester la même d'un pas à l'autre
+            O.vineApply(list, i, dec[bi .. "|" .. i], bld, radius)
+            local t = list[i]
             local function oneRow()
                 local doneK = nil
                 local start, lowered = t.a, false
@@ -2390,9 +2683,36 @@ function O.rows(bld, frame, order, radius, viaRing, islands, width)
                     -- manœuvre de bout de rang : de la fin de la passe précédente au début de celle-ci
                     local prev = list[i - 1]
                     local h0 = G().heading(prev.a, prev.b)
+                    local early, viaStart = nil, nil
+                    -- (05/12) vigne sans demi-tour dans le plan : pas d'essai de demi-tour, l'ordre des passes reste celui demandé
+                    if not t.via and not t.otherEnd and O.VINE_PLAN_TURNS then
+                        local k, stuck = O.vineEscalate(bld, list, i, h0)
+                        if k ~= nil then
+                            dec[bi .. "|" .. i] = { swap = k }
+                            t = list[i]
+                        elseif stuck then
+                            -- (05/12, vigne 249, coin du muret) aucun demi-tour d'un côté : passe prise par l'autre bout de la
+                            -- vigne, remontée outil levé par un couloir déjà fait ; les passes suivantes retournées (sens gardé)
+                            local tf = O.vineFlip(t)
+                            local vs, ve = O.vineVia(bld, list, i, h0, tf, G().heading(tf.a, tf.b))
+                            if vs ~= nil then
+                                O.vineApply(list, i, { flip = true }, bld, radius)
+                                dec[bi .. "|" .. i] = { flip = true }
+                                t = list[i]
+                                viaStart, early = vs, ve
+                                plog("vigne : passe %d prise par l'autre bout de la vigne", i)
+                            end
+                        end
+                    end
                     local h1 = G().heading(t.a, t.b)
-                    local early
-                    start, early = O.maneuver(bld, bld:last(), h0, t.a, h1, t.b)
+                    if viaStart == nil and (t.via or t.otherEnd) then
+                        viaStart, early = O.vineVia(bld, list, i, h0, t, h1)
+                    end
+                    if viaStart ~= nil then
+                        start = viaStart
+                    else
+                        start, early = O.maneuver(bld, bld:last(), h0, t.a, h1, t.b)
+                    end
                     lowered = early
                 end
                 bld.pass = bld.pass + 1
@@ -2510,7 +2830,7 @@ O.FAN_BACK_MAX = 10    -- m de recul hors du champ par l'entrée, au plus
 O.FAN_OTHER = 2        -- (29/11) passes de l'autre côté de l'entrée (une largeur de coupe chacune)
 O.FAN_T_K = 1.15       -- marge sur la longueur du S tenue par le rayon de braquage
 
-function O.entryFan(bld, boundary, entry, width, radius, ringPath)
+function O.entryFan(bld, boundary, entry, width, radius, ringPath, twoPasses)
     local geo = G()
     if boundary == nil or entry == nil or (width or 0) < 1 then
         return false
@@ -2530,6 +2850,13 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
     end
     local P0 = { x = entry.x + nx * (d0 + 0.5), z = entry.z + nz * (d0 + 0.5) }
     local n = math.max(2, math.ceil(O.FAN_WIDTH / width - 1e-6))
+    -- [FP-DEBUT Moissonneuse-2-passes-entree] (5/12, champ 80, LEXION 6900 + Convio Flex 1080 : 4 passes d'entrée,
+    -- 2 en éventail + FAN_OTHER de l'autre côté) moissonneuse (coupe attelée, hors ensileuse) : 2 passes
+    -- d'entrée, rien de l'autre côté ; arracheuse et récolteuses sans coupe attelée inchangées
+    if twoPasses then
+        n = 2
+    end
+    -- [FP-FIN Moissonneuse-2-passes-entree]
     -- décalages le long du bord : 0, puis une largeur de plus à chaque passe, du côté où le champ continue
     local function sideRoom(sg)
         local k = 0
@@ -2586,7 +2913,7 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
     -- (29/11) l'autre côté de l'entrée aussi : FAN_OTHER passes (au moins 2 largeurs), faites juste après la passe tout
     -- droit, la plus proche d'abord : la place des tracteurs et des remorques qui entrent est dégagée des deux côtés
     local other = {}
-    if #passes >= 2 then
+    if #passes >= 2 and not twoPasses then -- [FP Moissonneuse-2-passes-entree]
         for j = 1, O.FAN_OTHER do
             local pts = makePass(j, -sg * j * width)
             if pts == nil then
@@ -2658,6 +2985,452 @@ function O.entryFan(bld, boundary, entry, width, radius, ringPath)
     return true
 end
 
+-- [FP-DEBUT arracheuse-plan] (06/12, Varitron champ 56) ENTRÉE DES ARRACHEUSES : dégager vite une zone le long du bord
+-- pour que les bennes entrent et stationnent, en avançant et en reculant seulement (aucun demi-tour dans le champ).
+-- [FP-DEBUT arracheuse-entree-droite] (07/12) recul toujours en ligne droite, jamais dans un virage :
+--   1. deux couloirs droits côte à côte depuis l'entrée, perpendiculaires au bord, sur ROOT_DEPTH m, chacun en avant
+--      puis recul droit jusqu'au passage (glissement en S d'une largeur dans le passage entre les deux) ;
+--   2. bandes parallèles au bord, du côté où part le 1er tour, à partir du rang 2 (le rang 1 reste à la fourrière) :
+--      la 1re part du passage sur la ligne du 2e couloir et tourne EN AVANT au rayon, les suivantes glissent en S
+--      d'une largeur vers l'intérieur ; chacune va tout droit jusqu'à ROOT_LEN m au moins puis recule tout droit
+--      jusqu'au bout de son virage ;
+--   3. le 1er tour part du bout du dernier recul (O.entryStart), sur du récolté, sans revenir au passage.
+-- [FP-FIN arracheuse-entree-droite]
+-- Un virage ou un glissement qui passerait hors du champ, ou sur un obstacle connu du passage : bande retirée.
+-- Aucune bande possible : false (entrée habituelle).
+O.ROOT_DEPTH = 12     -- m dégagés en profondeur depuis le bord
+O.ROOT_LEN = 20       -- m dégagés le long du bord
+O.ROOT_STEP = 1.0     -- m entre deux points
+O.ROOT_STRAIGHT_MIN = 6 -- [FP arracheuse-entree-droite] m droits au moins après le virage ou le S d'une bande
+O.ROOT_START_ADV = 6  -- [FP arracheuse-entree-droite] m d'avance sur le 1er tour au moins depuis le dernier recul
+
+function O.entryRoot(bld, boundary, entry, width, radius, ringPath)
+    local geo = G()
+    if boundary == nil or entry == nil or (width or 0) < 1 then
+        -- [FP-DEBUT arracheuse-plan-refait]
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("entree arracheuse impossible : contour %s, entree %s, largeur %s", tostring(boundary ~= nil), tostring(entry ~= nil), tostring(width))
+        end
+        -- [FP-FIN arracheuse-plan-refait]
+        return false
+    end
+    local R = math.max(radius or 5, 3)
+    local i = geo.project(boundary, entry.x, entry.z)
+    -- [FP-DEBUT arracheuse-entree-droite] entrée près d'un coin ou bord en biais : parmi le côté le plus proche et ses
+    -- deux voisins, dans les deux sens, garder la direction d'entrée qui donne le plus long couloir dans le champ
+    local nB = #boundary
+    local best = nil
+    for _, k in ipairs({ i, (i - 2) % nB + 1, i % nB + 1 }) do
+        local a, b = boundary[k], boundary[k % nB + 1]
+        local hk = geo.heading(a, b)
+        local ctx, ctz = math.cos(hk), math.sin(hk)
+        for _, sgn in ipairs({ 1, -1 }) do
+            local cnx, cnz = -ctz * sgn, ctx * sgn
+            local cd0 = 0
+            while cd0 < 10 and not geo.inside(boundary, entry.x + cnx * cd0, entry.z + cnz * cd0) do
+                cd0 = cd0 + 0.5
+            end
+            local nIn = 0
+            for u = 0, O.ROOT_DEPTH, O.ROOT_STEP do
+                if not geo.inside(boundary, entry.x + cnx * (cd0 + 0.5 + u), entry.z + cnz * (cd0 + 0.5 + u)) then
+                    break
+                end
+                nIn = nIn + 1
+            end
+            -- à couloir égal : le côté le plus proche d'abord, puis le moins d'avance hors du champ
+            local score = nIn * 100 - cd0 - (k == i and 0 or 1)
+            if nIn > 0 and (best == nil or score > best.score) then
+                best = { score = score, tx = ctx, tz = ctz, nx = cnx, nz = cnz, d0 = cd0 }
+            end
+        end
+    end
+    if best == nil then
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("entree arracheuse impossible : aucune direction d'entree dans le champ depuis (%.1f, %.1f)", entry.x, entry.z)
+        end
+        return false
+    end
+    local tx, tz, nx, nz, d0 = best.tx, best.tz, best.nx, best.nz, best.d0
+    -- [FP-FIN arracheuse-entree-droite]
+    -- [FP-DEBUT arracheuse-recul-entree] (07/12, 1.6.8.5 champ 56 : couloirs perpendiculaires au bord, reculs de 11 m
+    -- en travers du chemin d'accès jusque dans l'herbe d'en face) couloirs dans l'axe de la route d'accès quand elle
+    -- est connue (entry.arrive), à 50° au plus de la normale au bord et aussi long dans le champ : la machine recule
+    -- dans le chemin par où elle est arrivée
+    -- [FP-DEBUT arracheuse-axe-marqueur] (07/12, 1.6.9.0 champ 56 : route d'accès qui tourne avant le marqueur, axe
+    -- pris sur 15 m refusé) axes essayés dans l'ordre : dernier tronçon de route qui arrive au marqueur d'entrée
+    -- (≈ 4 m, entry.axis), puis la route d'accès sur 15 m (entry.arrive) ; le premier accepté est gardé
+    local axes = {}
+    local ax = entry.axis
+    if type(ax) == "table" and tonumber(ax.x) ~= nil and tonumber(ax.z) ~= nil then
+        local dx, dz = entry.x - ax.x, entry.z - ax.z
+        if tonumber(ax.dx) ~= nil and tonumber(ax.dz) ~= nil then
+            dx, dz = ax.dx, ax.dz -- cap marqueur - tronçon, pris avant de ramener l'entrée sur le contour
+        end
+        axes[#axes + 1] = { ux = dx, uz = dz, name = string.format("du marqueur d'entree depuis (%.1f, %.1f)", ax.x, ax.z) }
+    end
+    local arr = type(entry.arrive) == "table" and tonumber(entry.arrive.x) ~= nil and tonumber(entry.arrive.z) ~= nil and entry.arrive or nil
+    if arr ~= nil then
+        axes[#axes + 1] = { ux = entry.x - arr.x, uz = entry.z - arr.z, name = "de la route d'acces" }
+    end
+    for _, cand in ipairs(axes) do
+        local ux, uz = cand.ux, cand.uz
+        local ul = math.sqrt(ux * ux + uz * uz)
+        if ul > 1 then
+            ux, uz = ux / ul, uz / ul
+            local cosA = ux * nx + uz * nz
+            local ad0 = 0
+            while ad0 < 10 and not geo.inside(boundary, entry.x + ux * ad0, entry.z + uz * ad0) do
+                ad0 = ad0 + 0.5
+            end
+            local aIn = 0
+            for u = 0, O.ROOT_DEPTH, O.ROOT_STEP do
+                if not geo.inside(boundary, entry.x + ux * (ad0 + 0.5 + u), entry.z + uz * (ad0 + 0.5 + u)) then
+                    break
+                end
+                aIn = aIn + 1
+            end
+            local bestIn = math.floor(best.score / 100 + 1e-6)
+            if ad0 <= 3 and aIn >= bestIn then
+                nx, nz, d0 = ux, uz, ad0
+                -- côté des bandes : perpendiculaire à l'axe, du même sens que le bord
+                local ptx, ptz = uz, -ux
+                if ptx * tx + ptz * tz < 0 then
+                    ptx, ptz = -ptx, -ptz
+                end
+                tx, tz = ptx, ptz
+                if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                    FPManeuver.log("entree arracheuse : couloirs dans l'axe %s (%.0f deg de la normale au bord)", cand.name, math.deg(math.acos(math.min(1, cosA))))
+                end
+                break
+            elseif FPManeuver ~= nil and FPManeuver.log ~= nil then
+                FPManeuver.log("entree arracheuse : axe %s refuse (%.0f deg de la normale, %d m dans le champ pour %d, entree a %.1f m)",
+                    cand.name, math.deg(math.acos(math.max(-1, math.min(1, cosA)))), aIn, bestIn, ad0)
+            end
+        end
+    end
+    -- [FP-FIN arracheuse-axe-marqueur]
+    -- [FP-FIN arracheuse-recul-entree]
+    local P0 = { x = entry.x + nx * (d0 + 0.5), z = entry.z + nz * (d0 + 0.5) }
+    -- côté des bandes : celui où part le 1er tour, sinon celui où le champ continue
+    local function room(sg)
+        local k = 0
+        for u = 2, O.ROOT_LEN, 2 do
+            if geo.inside(boundary, P0.x + tx * sg * u + nx * width, P0.z + tz * sg * u + nz * width) then
+                k = k + 1
+            end
+        end
+        return k
+    end
+    local sg = room(1) >= room(-1) and 1 or -1
+    if ringPath ~= nil and #ringPath >= 3 then
+        local q0 = select(3, geo.project(ringPath, P0.x, P0.z))
+        local q1 = geo.ahead(ringPath, P0.x, P0.z, 2)
+        local pref = ((q1.x - q0.x) * tx + (q1.z - q0.z) * tz) >= 0 and 1 or -1
+        sg = pref -- [FP arracheuse-axe-marqueur] toujours le sens du 1er tour
+    end
+    local job = bld.job
+    local function blocked(x, z)
+        if job ~= nil and job.obstacleAt ~= nil then
+            local okCall, what = pcall(job.obstacleAt, x, z, 2)
+            return okCall and what ~= nil
+        end
+        return false
+    end
+    -- point à la profondeur d (le long de la normale) et au décalage s (le long du bord, côté sg)
+    local function at(d, s)
+        return { x = P0.x + nx * d + tx * sg * s, z = P0.z + nz * d + tz * sg * s, d = d, s = s } -- [FP arracheuse-entree-droite] s gardé
+    end
+    -- recul hors du champ par l'entrée : la machine entière revient au passage, et assez loin pour le virage de la
+    -- bande la plus près du bord
+    local bv = bld.vehicle or {}
+    local backOut = 0
+    if type(bv.frontMarker) == "number" and type(bv.backMarker) == "number" and (bv.frontMarker + bv.backMarker) / 2 > 0.5 then
+        backOut = math.ceil((bv.frontMarker + bv.backMarker) / 2 + d0 + 0.5)
+    end
+    backOut = math.min(O.FAN_BACK_MAX, math.max(backOut, math.ceil(R - width / 2 + 1)))
+    -- [FP-DEBUT arracheuse-entree-droite]
+    -- passes : { fwd = points en marche avant, rev = points en marche arrière } ; points { x, z, d }
+    local passes = {}
+    -- longueur d'un glissement en S d'une largeur sans dépasser le rayon (courbe en cosinus : courbure max h·π²/2L²)
+    local sLen = math.max(8, math.ceil(math.pi * math.sqrt(width * R / 2)) + 1)
+    local function sCurve(d0, s0, dd, ds, along, n)
+        -- along = true : avance le long du bord (s) en glissant de dd en profondeur ; sinon avance en profondeur
+        local pts = {}
+        for j = 1, n do
+            local u = j / n
+            local k = (1 - math.cos(math.pi * u)) / 2
+            if along then
+                pts[#pts + 1] = at(d0 + dd * k, s0 + sLen * u)
+            else
+                pts[#pts + 1] = at(d0 + sLen * u, s0 + ds * k)
+            end
+        end
+        return pts
+    end
+    local nS = math.max(4, math.ceil(sLen / O.ROOT_STEP))
+    -- 1. deux couloirs droits (s = 0 puis s = une largeur)
+    local back2 = math.max(backOut, sLen)
+    local function corridor(s, startPts, back)
+        local fwd = {}
+        for _, p in ipairs(startPts or {}) do
+            fwd[#fwd + 1] = p
+        end
+        if #fwd > 0 then
+            -- du bout du S (dans le passage) jusqu'au bord, tout droit
+            for u = math.floor(fwd[#fwd].d) + 1, -1 do
+                fwd[#fwd + 1] = at(u, s)
+            end
+        end
+        -- [FP-DEBUT arracheuse-entree-cote] partie droite après un S fait dans le champ ; recul droit sur la ligne
+        local u0 = #fwd > 0 and math.max(0, math.floor(fwd[#fwd].d) + 1) or 0
+        local uEnd = math.max(O.ROOT_DEPTH, u0 + O.ROOT_STRAIGHT_MIN)
+        local nIn, lastU = 0, nil
+        for u = u0, uEnd, O.ROOT_STEP do
+            local p = at(u, s)
+            if not geo.inside(boundary, p.x, p.z) then
+                break
+            end
+            fwd[#fwd + 1] = p
+            nIn = nIn + 1
+            lastU = u
+        end
+        if nIn < 3 then
+            return nil
+        end
+        local rev = {}
+        for u = lastU - O.ROOT_STEP, 0, -O.ROOT_STEP do
+            rev[#rev + 1] = at(u, s)
+        end
+        -- [FP-FIN arracheuse-entree-cote]
+        local full = true
+        for u = 1, back do
+            local p = at(-u, s)
+            if blocked(p.x, p.z) then
+                full = false
+                break
+            end
+            rev[#rev + 1] = p
+        end
+        return { fwd = fwd, rev = rev, s = s, full = full }
+    end
+    -- [FP-DEBUT arracheuse-entree-cote] bandes du côté où elles tiennent : les deux côtés essayés, le plus de passes gardé
+    local function build()
+    local passes = {}
+    local c1 = corridor(0, nil, backOut)
+    if c1 == nil then
+        -- [FP-DEBUT arracheuse-plan-refait]
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("entree arracheuse impossible : couloir de moins de 3 points dans le champ depuis (%.1f, %.1f)", P0.x, P0.z)
+        end
+        -- [FP-FIN arracheuse-plan-refait]
+        return nil
+    end
+    -- le 2e couloir : recul du 1er prolongé dans le passage pour y glisser d'une largeur en S, sans toucher la culture
+    local c2 = nil
+    do
+        -- [FP-DEBUT arracheuse-entree-cote] [FP arracheuse-recul-entree] d'abord : le S d'une largeur se fait en avant,
+        -- depuis le bout du recul du 1er couloir, et se finit dans le champ arracheur baissé (jamais de recul en courbe)
+        if c2 == nil and c1.full == true then
+            local f = sCurve(-backOut, 0, 0, width, false, nS)
+            for _, p in ipairs(f) do
+                if (p.d < 0 and blocked(p.x, p.z)) or (p.d >= 0 and not geo.inside(boundary, p.x, p.z)) then
+                    f = nil
+                    break
+                end
+            end
+            if f ~= nil then
+                c2 = corridor(width, f, backOut)
+                if c2 ~= nil and FPManeuver ~= nil and FPManeuver.log ~= nil then
+                    FPManeuver.log("entree arracheuse : 2e couloir avec son S en avant dans le champ (%d m), recul court dans le passage", sLen)
+                end
+            end
+        end
+        -- [FP-FIN arracheuse-entree-cote]
+        -- [FP arracheuse-recul-entree] S dans le passage seulement si le S dans le champ ne tient pas
+        local okBack = c2 == nil and c1.full == true
+        for u = backOut + 1, back2 do
+            local p = at(-u, 0)
+            if blocked(p.x, p.z) then
+                okBack = false
+                break
+            end
+        end
+        local sPts = okBack and sCurve(-back2, 0, 0, width, false, nS) or nil
+        if sPts ~= nil then
+            for _, p in ipairs(sPts) do
+                if blocked(p.x, p.z) then
+                    sPts = nil
+                    break
+                end
+            end
+        end
+        if sPts ~= nil then
+            for u = backOut + 1, back2 do
+                c1.rev[#c1.rev + 1] = at(-u, 0)
+            end
+            c2 = corridor(width, sPts, backOut)
+        end
+    end
+    passes[#passes + 1] = c1
+    if c2 ~= nil then
+        passes[#passes + 1] = c2
+    elseif FPManeuver ~= nil and FPManeuver.log ~= nil then
+        FPManeuver.log("entree arracheuse : 2e couloir impossible ici (passage trop court ou obstacle), un seul couloir")
+    end
+    local sLine = c2 ~= nil and width or 0 -- ligne du couloir d'où part la 1re bande
+    -- 2. bandes le long du bord, à partir du rang 2
+    local nb = math.max(1, math.floor(O.ROOT_DEPTH / width + 1e-6))
+    local bands = 0
+    local lastRevEnd = nil -- { d, s } du bout du dernier recul de bande
+    for k = 1, nb - 1 do
+        local D = width / 2 + k * width
+        local fwd, ok = {}, true
+        local sStraight
+        if lastRevEnd == nil then
+            -- 1re bande : depuis le passage sur la ligne du couloir, virage en avant
+            local dB = D - R
+            local fromD = -backOut + 1
+            if dB < fromD - 0.5 then
+                ok = false -- virage qui commencerait trop loin dans le passage
+            else
+                for u = fromD, dB, O.ROOT_STEP do
+                    fwd[#fwd + 1] = at(u, sLine)
+                end
+                local m = math.max(4, math.ceil(R * math.pi / 2 / O.ROOT_STEP))
+                for j = 0, m do
+                    local ang = (math.pi / 2) * j / m
+                    local p = at(dB + R * math.sin(ang), sLine + R * (1 - math.cos(ang)))
+                    if p.d >= 0 and not geo.inside(boundary, p.x, p.z) then
+                        ok = false
+                        break
+                    end
+                    if p.d < 0 and blocked(p.x, p.z) then
+                        ok = false
+                        break
+                    end
+                    fwd[#fwd + 1] = p
+                end
+            end
+            sStraight = sLine + R
+        else
+            -- bandes suivantes : glissement en S d'une largeur vers l'intérieur depuis le bout du recul précédent
+            for _, p in ipairs(sCurve(lastRevEnd.d, lastRevEnd.s, width, 0, true, nS)) do
+                if not geo.inside(boundary, p.x, p.z) then
+                    ok = false
+                    break
+                end
+                fwd[#fwd + 1] = p
+            end
+            sStraight = lastRevEnd.s + sLen
+        end
+        local n0 = #fwd
+        if ok then
+            local sEnd = math.max(O.ROOT_LEN, sStraight + O.ROOT_STRAIGHT_MIN)
+            for s = sStraight + O.ROOT_STEP, sEnd, O.ROOT_STEP do
+                local p = at(D, s)
+                if not geo.inside(boundary, p.x, p.z) then
+                    break
+                end
+                fwd[#fwd + 1] = p
+            end
+            if #fwd - n0 < 2 then
+                ok = false
+            end
+        end
+        if ok then
+            -- recul tout droit sur la partie droite seulement, jusqu'au bout du virage ou du S
+            local rev = {}
+            for s = fwd[#fwd].s or 0, sStraight, -O.ROOT_STEP do
+                if s < (fwd[#fwd].s or 0) - 0.01 then
+                    rev[#rev + 1] = at(D, s)
+                end
+            end
+            local pEnd = at(D, sStraight)
+            if #rev == 0 or geo.dist(rev[#rev], pEnd) > 0.05 then
+                rev[#rev + 1] = pEnd
+            end
+            passes[#passes + 1] = { fwd = fwd, rev = rev, band = true }
+            lastRevEnd = { d = D, s = sStraight }
+            bands = bands + 1
+        else
+            if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                FPManeuver.log("entree arracheuse : bande %d (%.1f m du bord) impossible ici, laissee a la fourriere", k + 1, D)
+            end
+            break -- les bandes suivantes partent du bout de celle-ci : pas de bande sans la précédente
+        end
+    end
+    return { passes = passes, c2 = c2, bands = bands, lastRevEnd = lastRevEnd, score = bands * 2 + (c2 ~= nil and 1 or 0) }
+    end
+    local pref = sg
+    local best = nil
+    -- [FP arracheuse-bandes-autre-cote] bandes du côté du 1er tour ; l'autre côté seulement si celui du 1er tour n'a
+    -- pas la place pour toutes les bandes (et seulement s'il en tient plus)
+    for _, side in ipairs({ pref, -pref }) do
+        if side ~= pref and best ~= nil and best.bands >= math.max(1, math.floor(O.ROOT_DEPTH / width + 1e-6)) - 1 then
+            break
+        end
+        sg = side
+        local r = build()
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("entree arracheuse : cote %s (%s) : %s", side == pref and "du 1er tour" or "oppose", side > 0 and "+" or "-",
+                r ~= nil and string.format("%d couloir(s), %d bande(s)", r.c2 ~= nil and 2 or 1, r.bands) or "impossible")
+        end
+        if r ~= nil and (best == nil or r.score > best.score) then
+            r.sg = side
+            best = r
+        end
+    end
+    if best == nil then
+        return false
+    end
+    sg = best.sg
+    local passes, c2, bands, lastRevEnd = best.passes, best.c2, best.bands, best.lastRevEnd
+    -- [FP-FIN arracheuse-entree-cote]
+    if bands < 1 and FPManeuver ~= nil and FPManeuver.log ~= nil then
+        FPManeuver.log("entree arracheuse : aucune bande le long du bord ici (cote trop court), couloirs droits seuls")
+    end
+    -- 3. points du plan : avance (outil baissé dans le champ, levé au bout), recul droit
+    for _, ps in ipairs(passes) do
+        bld.pass = bld.pass + 1
+        bld.pendingReverse = false
+        local lowered = false
+        for _, p in ipairs(ps.fwd) do
+            local inField = p.d >= 0
+            local wp = bld:point(p.x, p.z, inField and "entry" or "turn", nil)
+            wp.reverse = false
+            wp.rootEntry = true -- [FP arracheuse-recul-entree] passe d'entrée d'arracheuse : conduite telle quelle
+            if inField and not lowered then
+                wp.lower = true
+                lowered = true
+            end
+        end
+        bld:last().raise = true
+        for _, p in ipairs(ps.rev) do
+            local wp = bld:point(p.x, p.z, "turn", { reverse = true })
+            wp.reverse = true
+            wp.rootEntry = true -- [FP arracheuse-recul-entree]
+            if p.d < 0 then
+                wp.entryBack = true
+            end
+        end
+    end
+    bld.pendingReverse = false
+    if FPManeuver ~= nil and FPManeuver.log ~= nil then
+        FPManeuver.log("entree arracheuse : %d couloir(s) droit(s) de %.0f m puis %d bande(s) de %.1f m le long du bord a partir du rang 2, depuis (%.1f, %.1f), recul droit seulement (passage %d m, S %d m)",
+            c2 ~= nil and 2 or 1, O.ROOT_DEPTH, bands, width, P0.x, P0.z, back2, sLen)
+    end
+    if ringPath ~= nil then
+        if lastRevEnd ~= nil and sg == pref then -- [FP arracheuse-entree-cote] bandes de l'autre côté : départ du tour à l'entrée
+            -- le 1er tour part du bout du dernier recul, cap le long du bord
+            return true, at(lastRevEnd.d, lastRevEnd.s), math.atan2(tz * sg, tx * sg)
+        end
+        return true, P0, math.atan2(nz, nx)
+    end
+    return true
+end
+-- [FP-FIN arracheuse-entree-droite]
+-- [FP-FIN arracheuse-plan]
+
 -- (26/11, Lexion champ 80 : éventail d'entrée, liaison, coin voisin en éventail, tout dans les mêmes 40 m) récolte
 -- hors ensileuse : après le carré d'entrée en éventail (dernière passe reculée aussi jusqu'à l'entrée), le 1er tour
 -- part de l'entrée : courbe coupe baissée du point d'entrée jusqu'au tour, dans le sens du tour ; le tour commence
@@ -2666,10 +3439,11 @@ end
 O.ENTRY_START_MIN = 6   -- m d'avance sur le tour au moins
 O.ENTRY_START_MAX = 30  -- m d'avance au plus
 O.ENTRY_START_K = 1.6   -- longueur de courbe au plus = K x distance droite + 2 m (pas de boucle)
-function O.entryStart(bld, boundary, ringPath, P0, h0, radius, ringIndex)
+function O.entryStart(bld, boundary, ringPath, P0, h0, radius, ringIndex, minAdv)
     local geo = G()
-    local adv = O.ENTRY_START_MIN
-    while adv <= O.ENTRY_START_MAX do
+    local adv = minAdv or O.ENTRY_START_MIN -- [FP arracheuse-plan] arracheuse : reprise au bout des bandes déjà faites
+    local maxAdv = math.max(O.ENTRY_START_MAX, adv) -- [FP arracheuse-plan] borne fixe (sans minAdv : 30 m comme avant)
+    while adv <= maxAdv do
         local q = geo.ahead(ringPath, P0.x, P0.z, adv)
         local q2 = geo.ahead(ringPath, P0.x, P0.z, adv + 1)
         local pts = geo.dubins(P0, h0, q, geo.heading(q, q2), radius, O.FAN_STEP)
@@ -2775,13 +3549,32 @@ function O.assemble(job, v, tick)
         local fromEntry = job.harvest and not job.chopper and job.headlandFirst and job.startPoint == nil
             and #v.rings > 0 and v.rings[1].index == 1
         local okFan, P0, h0 = false, nil, nil
-        if job.harvest and not job.noFan and v.canReverse ~= false then
-            okFan, P0, h0 = O.entryFan(bld, job.boundary, entry, v.width, radius, fromEntry and v.rings[1].path or nil)
+        -- [FP-DEBUT arracheuse-plan] arracheuse : entrée en bandes depuis le bord ; moissonneuse, ensileuse inchangées
+        local rootEntry = false
+        if job.rootEntry and job.harvest and not job.chopper and v.canReverse ~= false then
+            okFan, P0, h0 = O.entryRoot(bld, job.boundary, entry, v.width, radius, fromEntry and v.rings[1].path or nil)
+            rootEntry = okFan
+        end
+        -- [FP-DEBUT arracheuse-plan-refait]
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("entree : arracheuse %s, recolte %s, ensileuse %s, recul %s, bandes %s", tostring(job.rootEntry), tostring(job.harvest),
+                tostring(job.chopper), tostring(v.canReverse), tostring(rootEntry))
+        end
+        -- [FP-FIN arracheuse-plan-refait]
+        -- [FP-FIN arracheuse-plan]
+        if not okFan and job.harvest and not job.noFan and v.canReverse ~= false then
+            -- [FP Moissonneuse-2-passes-entree] moissonneuse (coupe attelée, hors ensileuse) : 2 passes d'entrée
+            local twoPasses = job.headerHarvest == true and not job.chopper
+            if twoPasses and FPManeuver ~= nil and FPManeuver.log ~= nil then
+                FPManeuver.log("moissonneuse (coupe attelee) : carre d'entree en eventail de 2 passes")
+            end
+            okFan, P0, h0 = O.entryFan(bld, job.boundary, entry, v.width, radius, fromEntry and v.rings[1].path or nil, twoPasses)
         end
         if not okFan then
             O.entrySquare(bld, job.boundary, entry, v.width, radius)
         elseif P0 ~= nil then
-            entryStartAt = O.entryStart(bld, job.boundary, v.rings[1].path, P0, h0, radius, v.rings[1].index) or false
+            entryStartAt = O.entryStart(bld, job.boundary, v.rings[1].path, P0, h0, radius, v.rings[1].index,
+                rootEntry and O.ROOT_START_ADV or nil) or false -- [FP arracheuse-plan] [FP arracheuse-entree-droite] départ du bout du dernier recul
         end
     end
         return entryStartAt

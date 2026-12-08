@@ -65,7 +65,7 @@ function WaitForCallTask:setUpFieldPark()
     self.backOffCount = 0
     -- not when Courseplay drives this vehicle: it only passes through and Courseplay takes it over in the field
     local cpDriven = AutoDrive:getIsCPActive(self.vehicle) or self.vehicle.ad.restartCP == true
-    if ADFieldPark ~= nil and ADFieldPark.isEnabled() and self.vehicle.ad.trafficYieldModule ~= nil and not cpDriven then
+    if ADFieldPark ~= nil and ADFieldPark.isEnabled(self.vehicle) and self.vehicle.ad.trafficYieldModule ~= nil and not cpDriven then
         self.state = WaitForCallTask.STATE_CHECK
         self.checkTimer = AutoDriveTON:new()
         -- 11/11 : arrêtée sur le chemin avant l'entrée faute de place atteignable (DriveToDestinationTaskFieldEntrance.lua) :

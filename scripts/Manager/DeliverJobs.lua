@@ -276,6 +276,39 @@ function ADDeliverJobs.sellPoints()
     return out
 end
 
+-- [FP-DEBUT livrer-silo-ferme]
+-- Fosses de la ferme (silos, stockages, entrées) qui prennent le produit : lues directement dans storageSystem,
+-- sans passer par les niveaux. Un silo dont la capacité n'est pas lisible ou très grande (999 999 999 L) n'a pas
+-- d'entrée de niveau : il manquait dans la liste « Livrer à ». ft = nil : toutes les fosses.
+function ADDeliverJobs.farmUnloadPoints(ft)
+    local out = {}
+    local m = g_currentMission
+    local ss = m ~= nil and m.storageSystem or nil
+    local list = ss ~= nil and ss.getUnloadingStations ~= nil and safe(ss.getUnloadingStations, ss) or {}
+    local farm = m ~= nil and m.getFarmId ~= nil and safe(m.getFarmId, m) or nil
+    if farm == nil or farm == 0 then
+        farm = 1
+    end
+    for _, st in pairs(list or {}) do
+        local selling = type(st) == "table" and (st.isSellingPoint == true or (SellingStation ~= nil and st.isa ~= nil and safe(st.isa, st, SellingStation) == true and st.targetStorages == nil))
+        if type(st) == "table" and not selling then
+            local access = m == nil or m.accessHandler == nil or safe(m.accessHandler.canFarmAccess, m.accessHandler, farm, st) ~= false
+            local fts = st.supportedFillTypes or {}
+            if access and (ft == nil or fts[ft]) then
+                local p = st.owningPlaceable
+                local name = p ~= nil and p.getName ~= nil and safe(p.getName, p) or (st.getName ~= nil and safe(st.getName, st)) or "?"
+                out[#out + 1] = { station = st, name = name }
+                if ADTraces ~= nil and ADTraces.log ~= nil then
+                    local x, z = ADDeliverJobs.stationPos(st)
+                    ADTraces.log("[FarmPilot Livraison] fosse ferme pour la liste : %s, produit %s, position %s", tostring(name), tostring(ft), x ~= nil and string.format("%.1f %.1f", x, z) or "inconnue")
+                end
+            end
+        end
+    end
+    return out
+end
+-- [FP-FIN livrer-silo-ferme]
+
 -- Fenêtre d'une tâche, liste des points d'arrivée : meilleur prix à la tonne du produit dans les points de vente
 -- desservis par chaque marqueur (à moins de LIST_NEAR m). Renvoie { [nom du marqueur] = prix €/t }.
 function ADDeliverJobs.sellPricesPerTon(ftName)
@@ -360,6 +393,11 @@ function ADDeliverJobs.servedMarkers(kind, ftName, entries)
         end
     end
     if kind == "deliver" then
+        -- [FP-DEBUT livrer-silo-ferme] fosses de la ferme lues directement (sans niveau ni capacité)
+        for _, fp in ipairs(ADDeliverJobs.farmUnloadPoints(ft)) do
+            points[#points + 1] = fp
+        end
+        -- [FP-FIN livrer-silo-ferme]
         for _, sp in ipairs(ADDeliverJobs.sellPoints()) do
             if ft == nil or sp.fts[ft] then
                 points[#points + 1] = sp

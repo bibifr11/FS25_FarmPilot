@@ -169,13 +169,42 @@ function ADAddon.addSettingRow(page, info)
     -- couleurs alternées des lignes après l'ajout
     local even = false
     for _, c in ipairs(layout.elements) do
-        if c.setImageColor ~= nil and c.profile == row.profile then
+        -- [FP-DEBUT clignotant-aleatoire 1.6.7.2] lignes cachées sautées
+        if c.setImageColor ~= nil and c.profile == row.profile and (c.getIsVisible == nil or c:getIsVisible()) then
+        -- [FP-FIN clignotant-aleatoire 1.6.7.2]
             c:setImageColor(nil, table.unpack(InGameMenuSettingsFrame.COLOR_ALTERNATING[even]))
             even = not even
         end
     end
     if layout.invalidateLayout ~= nil then layout:invalidateLayout() end
 end
+
+-- [FP-DEBUT clignotant-aleatoire 1.6.7.2]
+ADAddon.HIDDEN_ROWS = { "blinkValue", "blinkDistance" }
+
+function ADAddon.hideBlinkRows(page)
+    local layout = nil
+    for _, name in ipairs(ADAddon.HIDDEN_ROWS) do
+        local element = page.settingElements[name]
+        local row = element ~= nil and element.parent or nil
+        if row ~= nil and row.setVisible ~= nil then
+            row:setVisible(false)
+            layout = row.parent
+        end
+    end
+    if layout == nil then
+        return
+    end
+    local even = false
+    for _, c in ipairs(layout.elements) do
+        if c.setImageColor ~= nil and c.getIsVisible ~= nil and c:getIsVisible() and c.profile == "fs25_multiTextOptionContainer" then
+            c:setImageColor(nil, table.unpack(InGameMenuSettingsFrame.COLOR_ALTERNATING[even]))
+            even = not even
+        end
+    end
+    if layout.invalidateLayout ~= nil then layout:invalidateLayout() end
+end
+-- [FP-FIN clignotant-aleatoire 1.6.7.2]
 
 local function installSettingRows()
     local settingsPage = ADAddon.getAutoDriveGlobal("ADSettingsPage")
@@ -193,6 +222,10 @@ local function installSettingRows()
                     ADAddon.warning("error adding setting " .. info.name .. ": " .. tostring(err))
                 end
             end
+            -- [FP-DEBUT clignotant-aleatoire 1.6.7.2] « Clignotant automatique » et « Distance clignotant » retirés du menu
+            -- (lignes cachées après l'ajout : la ligne clignotant sert de modèle aux lignes ajoutées)
+            FarmPilotCall(ADAddon.hideBlinkRows, page)
+            -- [FP-FIN clignotant-aleatoire 1.6.7.2]
         end
         return originalOpen(page, ...)
     end

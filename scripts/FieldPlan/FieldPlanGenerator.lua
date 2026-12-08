@@ -68,7 +68,7 @@ FPPlan = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FPPlan.VERSION = 1
-FPPlan.GEN_VERSION = 52          -- (01/12 : passage au tour de fourrière suivant sans angle droit) (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
+FPPlan.GEN_VERSION = 66          -- (08/12 soir : pulvérisateur à rampe, le bord du champ ne replie plus le bras, seul l'obstacle sondé) (08/12 : pulvérisateur à rampe, bras replié pour l'obstacle sondé seulement, plus pour le bord d'un îlot) (07/12 : arracheuse, bandes de l'autre côté si celui du 1er tour n'a pas la place pour toutes) (07/12 : arracheuse, couloirs dans l'axe du dernier tronçon de route du marqueur d'entrée, bandes du côté du 1er tour seulement) (07/12 : pulvérisateur à rampe, limite des bras gardée 3 m après le passage étroit sur un morceau travaillé en marche avant) (07/12 : arracheuse, S par le passage en repli) (07/12 : arracheuse, couloirs d'entrée dans l'axe de la route d'accès, conduits tels quels) (07/12 : arracheuse, entrée des deux côtés) (07/12 : pulvérisateur à rampe, passes en plus bras repliés dans les zones trop étroites pour la rampe) (07/12 : pulvérisateur à rampe, demi-largeur permise des bras posée sur les points : obstacles, bord, îlots) (07/12 : arracheuse, entrée droite) (06/12 : aucun demi-tour de bout de ligne dans le plan, repère seul, calculé sur place) (05/12 : moissonneuse de 5 m de coupe ou plus, 2 passes d'entrée sans l'autre côté) (01/12 : passage au tour de fourrière suivant sans angle droit) (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
 FPPlan.DEFAULT_BUDGET = 3000     -- opérations par appel de step sans budget
 FPPlan.MAX_OPS_STEP = 4000       -- (28/11) opérations au plus par image même avec horloge : en jeu l'horloge ne bouge
                                  -- pas pendant une image, tout le plan se calculait d'un bloc (jeu figé, « prêt en 1 images »)
@@ -159,6 +159,79 @@ function FPPlan.obstacleProbe(input, d)
     return f
 end
 
+-- (04/12) vigne : relevé des obstacles autour de la vigne (muret, haie, arbres), traces actives seulement, une fois
+-- par champ et par partie, cases de 1 m sur le cadre du contour + 10 m (pieds de vigne exclus) ; étalé sur les
+-- images du calcul (VINE_OBST_CELLS sondes par image, FPPlan.vineObstStep) ; une ligne par z : morceaux de x refusés
+FPPlan.vineObstTraced = {}
+FPPlan.vineObstJob = nil
+FPPlan.VINE_OBST_CELLS = 120
+function FPPlan.traceVineObstacles(input, d)
+    if ADTraces == nil or ADTraces.isOn == nil or not ADTraces.isOn() or FPPlan.vineObstJob ~= nil then
+        return
+    end
+    local probe = FPPlan.obstacleProbe(input, d)
+    local b = d.boundary
+    if probe == nil or type(b) ~= "table" or #b < 3 then
+        return
+    end
+    local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+    local t = {}
+    for _, p in ipairs(b) do
+        x0, z0, x1, z1 = math.min(x0, p.x), math.min(z0, p.z), math.max(x1, p.x), math.max(z1, p.z)
+        t[#t + 1] = string.format("(%.1f, %.1f)", p.x, p.z)
+    end
+    local key = string.format("%.0f|%.0f|%.0f|%.0f", x0, z0, x1, z1)
+    if FPPlan.vineObstTraced[key] then
+        return
+    end
+    FPPlan.vineObstTraced[key] = true
+    local M = 10
+    x0, z0, x1, z1 = math.floor(x0 - M), math.floor(z0 - M), math.ceil(x1 + M), math.ceil(z1 + M)
+    FPPlan.vineObstJob = { probe = probe, x0 = x0, x1 = x1, z1 = z1, z = z0, x = x0, runs = {} }
+    FPPlan.log("vigne : relevé des obstacles x %d..%d, z %d..%d (cases de 1 m, contour %s)", x0, x1, z0, z1, table.concat(t, " "))
+end
+
+-- une part du relevé (appelé à chaque image du calcul)
+function FPPlan.vineObstStep()
+    local j = FPPlan.vineObstJob
+    if j == nil then
+        return
+    end
+    local n = 0
+    while n < FPPlan.VINE_OBST_CELLS do
+        if j.x > j.x1 then
+            if j.cur ~= nil then
+                j.runs[#j.runs + 1] = string.format("%d-%d %s", j.cur[1], j.cur[2], tostring(j.curWhat))
+            end
+            if #j.runs > 0 then
+                FPPlan.log("vigne obstacles z=%d : %s", j.z, table.concat(j.runs, " ; "))
+            end
+            j.runs, j.cur, j.curWhat = {}, nil, nil
+            j.z, j.x = j.z + 1, j.x0
+            if j.z > j.z1 then
+                FPPlan.log("vigne : relevé des obstacles fini")
+                FPPlan.vineObstJob = nil
+                return
+            end
+        end
+        local ok, what = pcall(j.probe, j.x + 0.5, j.z + 0.5, 0.5)
+        what = ok and what or nil
+        if what ~= nil and j.cur ~= nil and what == j.curWhat then
+            j.cur[2] = j.x
+        else
+            if j.cur ~= nil then
+                j.runs[#j.runs + 1] = string.format("%d-%d %s", j.cur[1], j.cur[2], tostring(j.curWhat))
+            end
+            j.cur, j.curWhat = nil, nil
+            if what ~= nil then
+                j.cur, j.curWhat = { j.x, j.x }, what
+            end
+        end
+        j.x = j.x + 1
+        n = n + 1
+    end
+end
+
 function FPPlan.hashInput(input)
     local parts = { "v" .. FPPlan.VERSION }
     local function add(s)
@@ -216,6 +289,16 @@ function FPPlan.hashInput(input)
         add("n")
     end
     add("k" .. tostring(input.cornerStyle or "auto"))
+    -- [FP-DEBUT plan-bras] pulvérisateur à rampe : demi-largeur des bras dans le plan
+    if input.arms == true then
+        add("A" .. tostring(FPPlanArms ~= nil and type(input.armsProbe) == "function"))
+    end
+    -- [FP-FIN plan-bras]
+    -- [FP-DEBUT plan-etroit] pulvérisateur à rampe : passes en plus dans les zones étroites
+    if input.arms == true and FPPlanNarrow ~= nil and FPPlanNarrow.ON then
+        add("N1")
+    end
+    -- [FP-FIN plan-etroit]
     -- bordure praticable : fonction du jeu, seul le drapeau compte dans l'empreinte
     add("b" .. tostring(type(input.outside) == "function"))
     add("o" .. num(input.overlap or FPPlan.DEFAULT_OVERLAP) .. ":" .. (input.headlandOverlap ~= nil and num(input.headlandOverlap) or "="))
@@ -293,7 +376,9 @@ local function prepare(input)
     else
         -- entrée ramenée sur le contour
         local _, _, q = geo.project(boundary, entry.x, entry.z)
-        entry = { x = q.x, z = q.z }
+        entry = { x = q.x, z = q.z, arrive = type(entry.arrive) == "table" and entry.arrive or nil,
+            axis = type(entry.axis) == "table" and tonumber(entry.axis.x) ~= nil and tonumber(entry.axis.z) ~= nil -- [FP arracheuse-axe-marqueur]
+                and { x = entry.axis.x, z = entry.axis.z, dx = entry.x - entry.axis.x, dz = entry.z - entry.axis.z } or nil } -- [FP arracheuse-recul-entree] cap de la route d'accès gardé ; axe pris avant de ramener l'entrée sur le contour
     end
     -- (17/11) andaineur latéral : tours dans le sens qui pose l'andain vers l'intérieur (FieldPlanGrass.lua)
     local windrowSide = FPPlanGrass ~= nil and FPPlanGrass.side(input.windrowSide) or nil
@@ -386,6 +471,10 @@ local function prepare(input)
         chopper = input.chopper == true, -- (18/11) ensileuse : coins à elle, voir FieldPlanChopperCorner.lua
         noCornerFan = narrowHarvest, -- (29/11) récolte de moins de 5 m : coins sans éventail (carré d'entrée en éventail gardé)
         vine = FPPlanVines ~= nil and input.vine or nil, -- (01/12) vigne : lignes = couloirs entre les rangs (FieldPlanVines.lua)
+        vineKind = input.vineKind or input.kind, -- (03/12) vigne : demi-tour en 3 temps au rang voisin pour le travail du sol seulement
+        headerHarvest = input.headerHarvest == true, -- [FP Moissonneuse-2-passes-entree] moissonneuse à coupe attelée : 2 passes d'entrée
+        rootEntry = input.rootEntry == true, -- [FP arracheuse-plan] arracheuse : entrée en bandes depuis le bord
+        arms = input.arms == true and input.vine == nil, -- [FP plan-bras] pulvérisateur à rampe : demi-largeur permise des bras sur les points (FieldPlanArms.lua)
         noFan = input.noFan == true, -- (28/11) presse traînée sur le plan de moissonneuse : pas de coin ni d'entrée en éventail (reculs longs)
     }
 end
@@ -528,12 +617,50 @@ local function run(job, tick)
         -- (01/12) vigne : aucune fourrière, lignes dans le sens des rangs, demi-tours au bout des rangs
         d.headlandCount, d.headlandFirst, d.angle = 0, false, d.vine.angle
         d.entrySquare = false -- (02/12) vendangeuse : jamais de carré d'entrée dans une vigne
+        -- (05/12, vigne 249 : plan calculé deux fois, une par sens des tours, pour le même résultat) vigne : aucun tour,
+        -- un seul calcul
+        if FPPlanDirection ~= nil and d.dirMode == FPPlanDirection.AUTO then
+            d.dirMode = nil
+        end
         FPPlan.log("vigne dans le champ : %d rangs, plan de vigne (aucune fourrière, lignes entre les rangs)", #d.vine.rows)
+        FPPlan.traceVineObstacles(input, d)
         -- (01/12, vigne 249 : demi-tours tous « dans un ilot » au bord du couloir) les manœuvres comptaient un tracteur
         -- de 2,8 m (largeur par défaut) dans un couloir de 3 m : tracteur compté à la place libre du couloir
         local v1 = d.vehicles[1]
         -- (02/12) outil traîné : pas de manœuvre en Y, demi-tour en avant vers un couloir plus loin (FPPlanVines.SKIP_MAX_TRAILED)
         d.vine.trailed = type(v1.hitch) == "table" and v1.hitch.kind ~= "porte" or nil
+        -- (04/12, vigne 249, Berthoud WinAir 9,5 m : demi-tours refusés « dans un ilot » / muret, pulvé compté comme
+        -- un bloc de 9,5 m) pulvé de vigne : bras aériens au-dessus des rangs, manœuvres à la largeur de la cuve
+        -- (largeur de la machine lue dans le jeu, sinon FPPlanVines.TANK_DEFAULT)
+        local wv = tonumber(v1.width) or 0
+        if d.vine.wide and d.vine.trailed and d.vineKind == "traitement" then
+            local bw = tonumber(v1.hitch.tankWidth) or FPPlanVines.TANK_DEFAULT
+            if bw < wv and (type(v1.hitch.bodyWidth) ~= "number" or v1.hitch.bodyWidth > bw) then
+                local hc = {}
+                for k, v in pairs(v1.hitch) do
+                    hc[k] = v
+                end
+                hc.bodyWidth = bw
+                v1.hitch = hc
+                FPPlan.log("vigne : pulvé à bras aériens (%.1f m de travail) : manœuvres à la largeur de la cuve, %.1f m", wv, bw)
+            end
+        end
+        -- (03/12) outil porté derrière qui peut reculer : couloir voisin, demi-tour en 3 temps (FPPlanVines, rearY)
+        local bm0 = tonumber(v1.backMarker)
+        d.vine.rearY = d.vineKind == "sol" and not d.vine.trailed and d.vine.side == nil and not d.vine.straddle and v1.canReverse ~= false
+            and bm0 ~= nil and bm0 < 0 or nil
+        if d.vine.rearY then
+            FPPlan.log("vigne : outil derrière, marche arrière permise : couloir voisin, demi-tour en 3 temps")
+        end
+-- [FP-DEBUT Vigne-tracteur-axe]
+        -- (05/12, vigne 249, Fendt 207 V + Mercury « decalage 0.6 » : fin des demi-tours et passes à côté de l'axe du
+        -- couloir) vigne : le tracteur roule au milieu du couloir, tous les outils (plus seulement la prétailleuse) :
+        -- décalage latéral de l'outil ignoré
+        if (tonumber(v1.offsetX) or 0) ~= 0 and d.vine.side == nil then
+            FPPlan.log("vigne : tracteur au milieu du couloir (décalage de l'outil %.1f m ignoré)", tonumber(v1.offsetX) or 0)
+            v1.offsetX = 0
+        end
+-- [FP-FIN Vigne-tracteur-axe]
         if d.vine.side ~= nil then
             -- (02/12) prétailleuse : le tracteur roule au milieu du couloir, l'outil d'un côté atteint le rang
             FPPlan.log("vigne : prétailleuse : tracteur au milieu du couloir (décalage de l'outil %.1f m ignoré)", tonumber(v1.offsetX) or 0)
@@ -543,8 +670,10 @@ local function run(job, tick)
         end
         -- (02/12) vigne, outil porté : demi-tours braqués à fond (rayon du tracteur + TURN_MARGIN), pas la marge des
         -- attelages lourds (x 1,25 + 0,5 : 4,6 m pour 3,3 m, demi-tours refusés au bout côté muret, vigne 249)
+        -- (03/12, vigne 249 : Rex + WinAir semi-porté, demi-tours faits à la main braqués à fond, tracteur 7,9 m au plus
+        -- au-delà des pieds, rayon 5,7 m du plan refusé partout côté muret) outil traîné aussi
         local r0 = tonumber(v1.tractorRadius)
-        if r0 ~= nil and r0 > 0 and not d.vine.trailed and r0 + FPPlanVines.TURN_MARGIN < d.radius then
+        if r0 ~= nil and r0 > 0 and r0 + FPPlanVines.TURN_MARGIN < d.radius then
             FPPlan.log("vigne : demi-tours braqués à fond : rayon %.2f m (tracteur %.1f + %.2f) au lieu de %.1f m", r0 + FPPlanVines.TURN_MARGIN, r0, FPPlanVines.TURN_MARGIN, d.radius)
             d.radius = r0 + FPPlanVines.TURN_MARGIN
             d.cornerRadius = math.min(d.cornerRadius, d.radius)
@@ -813,6 +942,9 @@ local function run(job, tick)
         noFan = d.noFan,
         noCornerFan = d.noCornerFan,
         vine = d.vine, -- (01/12) vigne : demi-tours finis dans l'axe du rang (FieldPlanOrder.callCatalog)
+        -- [FP-DEBUT arracheuse-demi-tours] arracheuse : entrée en bandes et demi-tours (FieldPlanOrder lit job.rootEntry)
+        rootEntry = d.rootEntry,
+        -- [FP-FIN arracheuse-demi-tours]
     }
     -- (24/11) direction d'arrivée au champ : départ du 1er tour aligné (FieldPlanOrder.startAligned)
     if FPPlanDirection ~= nil and FPPlanDirection.arrival ~= nil and d.entry ~= nil then
@@ -895,7 +1027,13 @@ local function run(job, tick)
     end
     -- (30/11 soir) suite du calcul (ordre, demi-tours, couverture) : rejouée à chaque image par le calcul étalé sans
     -- coroutine ; le début (fourrières, angle, lignes) n'est fait qu'une fois
+    local warnBase = #warnings -- [FP plan-bras] avertissements d'avant la suite (la suite est rejouée)
     local function finish()
+    -- [FP-DEBUT plan-bras] suite rejouée plusieurs fois : ses avertissements ne sont comptés qu'une fois
+    for k = #warnings, warnBase + 1, -1 do
+        warnings[k] = nil
+    end
+    -- [FP-FIN plan-bras]
     -- (18/11) sens des tours : Auto = les deux sens assemblés, le départ le plus naturel gardé (FieldPlanDirection.lua)
     local clockwise = d.clockwise
     local assembled
@@ -925,16 +1063,125 @@ local function run(job, tick)
             dirInfo = FPPlanDirection.summary(d.dirMode, clockwise, input, warnings)
         end
     end
+    -- [FP-DEBUT plan-bras] pulvérisateur à rampe : demi-largeur permise de chaque bras le long du plan (obstacles
+    -- fixes, bord du champ, îlots), voir FieldPlanArms.lua. Calcul par paquets gardés (calcul étalé) ; rien n'est
+    -- écrit sur les points ici (la suite peut être rejouée) ; une erreur laisse les bras ouverts, le plan est gardé
+    -- [FP-DEBUT plan-etroit] pulvérisateur à rampe : passes en plus dans les zones du champ trop étroites pour la rampe
+    -- ouverte (FieldPlanNarrow.lua). Calcul étalé : une unité gardée pour le tout, faite d'unités courtes (mesure de
+    -- couverture du plan d'origine, puis celles de FieldPlanNarrow : zones, place autour, chemins, essais de passe,
+    -- pose) ; entre deux unités le calcul peut s'arrêter jusqu'à l'image suivante. Rien n'est changé dans les points
+    -- d'origine ; une erreur laisse le plan tel quel
+    local narrow = nil
+    if d.arms and FPPlanNarrow ~= nil and FPPlanNarrow.ON and FPPlanNarrow.compute ~= nil and FPPlanArms ~= nil and FPPlanCoverage ~= nil then
+        local function narrowCall(sig, fn, ...)
+            local okU, r = FPPlan.memoCall(sig, false, fn, ...)
+            if not okU then
+                error(r, 0)
+            end
+            return r
+        end
+        local function narrowUnit()
+            -- la grille et les totaux rendus par cette unité sont les mêmes tables d'une image à l'autre : les passes
+            -- posées (unité « pose » de FieldPlanNarrow) y restent comptées
+            local m0 = narrowCall("etroit|mesure", function()
+                local covIn = {}
+                for i, a in ipairs(assembled) do
+                    covIn[i] = { width = a.pv.width, waypoints = a.wps }
+                end
+                local c, g, n = FPPlanCoverage.measure(d.boundary, islandPolys, covIn, tick)
+                return { cov = c, grid = g, cnt = n }
+            end)
+            local cov0, grid0, cnt0 = m0.cov, m0.grid, m0.cnt
+            local out = { cov = cov0, grid = grid0, cnt = cnt0, wps = {}, logs = {}, passes = 0 }
+            for i, a in ipairs(assembled) do
+                local hitchN = a.pv.hitch
+                if a.pv.canReverse == false then
+                    out.logs[#out.logs + 1] = string.format("passes étroites : véhicule %s sans marche arrière, aucune passe en plus", tostring(a.pv.id))
+                elseif not (type(hitchN) == "table" and type(hitchN.bodyWidth) == "number") then
+                    -- en marche arrière : outil traîné, c'est lui qui suit la trace (son arrière dépasse d'une demi-
+                    -- longueur d'outil) ; sinon le tracteur la suit et l'outil dépasse derrière lui (repères de l'outil)
+                    local trailedN = type(hitchN) == "table" and (hitchN.kind == "traine" or hitchN.kind == "semiporte" or hitchN.kind == "semi-porte")
+                        and (tonumber(hitchN.L) or 0) >= 0.5
+                    local fmN, bmN = tonumber(a.pv.frontMarker), tonumber(a.pv.backMarker)
+                    local rearN = trailedN and 1 or 3
+                    if fmN ~= nil and bmN ~= nil and fmN > bmN + 0.1 then
+                        rearN = trailedN and (fmN - bmN) / 2 or math.max(0, -bmN)
+                    end
+                    local resN = FPPlanNarrow.compute({ half = a.pv.width / 2, radius = d.radius, wps = a.wps, boundary = d.boundary, islands = islandPolys,
+                        obstacleAt = FPPlan.obstacleProbe(input, d), obstacleHigh = tonumber(input.obstacleHigh), dubins = geo.dubins, rear = rearN,
+                        id = i, call = narrowCall, tick = tick }, grid0, cnt0, cov0)
+                    for _, line in ipairs(resN.logs) do
+                        out.logs[#out.logs + 1] = line
+                    end
+                    if #resN.passes > 0 then
+                        out.wps[i] = FPPlanNarrow.splice(a.wps, resN.passes)
+                        out.passes = out.passes + #resN.passes
+                    end
+                end
+            end
+            return out
+        end
+        local okN, resN = FPPlan.memoCall("etroit", false, narrowUnit)
+        if okN then
+            narrow = resN
+        else
+            FPPlan.log("passes étroites : calcul impossible (%s), plan gardé sans elles", tostring(resN))
+        end
+    end
+    -- [FP-FIN plan-etroit]
+    local armsRes = nil
+    if d.arms and FPPlanArms ~= nil and FPPlanArms.compute ~= nil then
+        armsRes = {}
+        local function armsCall(sig, fn, ...)
+            local okU, r = FPPlan.memoCall(sig, false, fn, ...)
+            if not okU then
+                error(r, 0)
+            end
+            return r
+        end
+        for i, a in ipairs(assembled) do
+            local hitchA = a.pv.hitch
+            if type(hitchA) == "table" and type(hitchA.bodyWidth) == "number" then
+                FPPlan.log("bras %s : machine étroite (%.1f m), pas de rampe à replier", tostring(a.pv.id), hitchA.bodyWidth)
+            else
+                local okA, res = pcall(FPPlanArms.compute, { id = i, half = a.pv.width / 2, boundary = d.boundary, islands = islandPolys,
+                    probe = type(input.armsProbe) == "function" and input.armsProbe or nil, call = armsCall },
+                    (narrow ~= nil and narrow.wps[i] ~= nil) and narrow.wps[i] or a.wps) -- [FP plan-etroit] points avec les passes en plus
+                if okA then
+                    armsRes[i] = res
+                elseif res == FPPlan.PAUSE then
+                    error(FPPlan.PAUSE, 0)
+                else
+                    FPPlan.log("bras %s : calcul impossible (%s), bras laissés ouverts", tostring(a.pv.id), tostring(res))
+                end
+            end
+        end
+    end
+    -- [FP-FIN plan-bras]
     local perVehicle = {}
     local covInput = {}
     local man = { count = 0, reverse = 0, invalid = 0, shortened = 0 }
     for i, a in ipairs(assembled) do
         local pv, wps, st = a.pv, a.wps, a.maneuvers
+        -- [FP-DEBUT plan-etroit] points du véhicule avec les passes en plus
+        if narrow ~= nil and narrow.wps[i] ~= nil then
+            wps = narrow.wps[i]
+        end
+        -- [FP-FIN plan-etroit]
         if d.chopper and FPPlanUnloadSide ~= nil then
             FPPlanUnloadSide.mark(wps, FPPlanHarvest ~= nil and FPPlanHarvest.side(input) or nil, dirInfo ~= nil and dirInfo.pipeToCrop == true, clockwise) -- (18/11) ensileuse ; (22/11) côté sur les tours selon le sens : côté de la benne prévu, voir FieldPlanUnloadSide.lua
         elseif dirInfo ~= nil and dirInfo.pipeToCrop then
             FPPlanDirection.markPipeCrop(wps) -- (18/11) moissonneuse : goulotte côté culture sur les fourrières
         end
+        -- [FP-DEBUT plan-bras] demi-largeurs permises écrites sur les points (armL, armR)
+        if armsRes ~= nil and armsRes[i] ~= nil then
+            local nArm = FPPlanArms.apply(wps, armsRes[i])
+            for _, line in ipairs(FPPlanArms.describe(armsRes[i], tostring(pv.id))) do
+                FPPlan.log("%s", line)
+            end
+            FPPlan.log("bras %s : %d point(s) du plan sur %d avec une demi-largeur réduite", tostring(pv.id), nArm, #wps)
+        end
+        -- [FP-FIN plan-bras]
         perVehicle[pv.id] = { waypoints = wps, width = pv.width, index = i, maneuvers = st }
         covInput[i] = { width = pv.width, waypoints = wps }
         man.count = man.count + st.count
@@ -970,7 +1217,33 @@ local function run(job, tick)
         local outer, holes = FPPlanVines.coverArea(d.vine, vineLanes, d.vehicles[1].width)
         cov = FPPlanCoverage.measure(outer, holes, covInput, tick, 0.5) -- couloirs seulement, cases fines
     else
-        cov = FPPlanCoverage.measure(d.boundary, islandPolys, covInput, tick)
+        -- [FP-DEBUT plan-bras] grille gardée le temps du relevé des zones non faites (pulvérisateur à rampe)
+        local covGrid, covCnt
+        -- [FP-DEBUT plan-etroit] couverture déjà mesurée avec les passes en plus (pas mesurée deux fois)
+        if narrow ~= nil then
+            cov, covGrid, covCnt = narrow.cov, narrow.grid, narrow.cnt
+            for _, line in ipairs(narrow.logs) do
+                FPPlan.log("%s", line)
+            end
+        else
+            cov, covGrid, covCnt = FPPlanCoverage.measure(d.boundary, islandPolys, covInput, tick)
+        end
+        -- [FP-FIN plan-etroit]
+        if d.arms and FPPlanArms ~= nil and FPPlanArms.missedZones ~= nil then
+            local okZ, zones = pcall(FPPlanArms.missedZones, covGrid, covCnt)
+            if okZ then
+                FPPlan.log("zones non faites d'au moins %d m² : %d", FPPlanArms.ZONE_MIN, #zones)
+                for k, z in ipairs(zones) do
+                    if k > FPPlanArms.ZONE_MAX then
+                        break
+                    end
+                    FPPlan.log("zone non faite %d : %.0f m², environ %.0f m x %.0f m, centre (%.1f, %.1f)", k, z.area, z.length, z.width, z.x, z.z)
+                end
+            else
+                FPPlan.log("zones non faites : relevé impossible (%s)", tostring(zones))
+            end
+        end
+        -- [FP-FIN plan-bras]
     end
     FPPlan.log("couverture : champ %.0f m², travaillé %.0f, manqué %.0f, double %.0f, hors champ %.0f",
         cov.field, cov.worked, cov.missed, cov.overlap, cov.outside)
@@ -1010,6 +1283,19 @@ local function run(job, tick)
         angle = angle,
         headlands = headlands,
         islandHeadlands = islandHeadlands,
+        -- [FP-DEBUT plan-ilots] contours des îlots gardés avec le plan : la tâche les évite (opts.islands)
+        islands = (function()
+            local t = {}
+            for k, isl in ipairs(d.islands) do
+                local c = {}
+                for i, p in ipairs(isl.poly) do
+                    c[i] = { x = p.x, z = p.z }
+                end
+                t[k] = c
+            end
+            return t
+        end)(),
+        -- [FP-FIN plan-ilots]
         coverage = { worked = cov.worked, field = cov.field, missed = cov.missed, overlap = cov.overlap, outside = cov.outside },
         perVehicle = perVehicle,
         warnings = warnings,
@@ -1021,6 +1307,7 @@ local function run(job, tick)
         boundary = d.boundary,
         clockwise = clockwise, -- (18/11) sens des tours retenu
         vine = d.vine ~= nil or nil, -- (01/12) plan de vigne (FieldPlanVines.lua)
+        rootHarvest = d.rootEntry == true or nil, -- [FP arracheuse-plan] plan d'arracheuse : aperçus des demi-tours cachés
         vineStraddle = d.vine ~= nil and d.vine.straddle == true or nil, -- (02/12) vendangeuse : lignes sur les rangs
         vineGen = d.vine ~= nil and FPPlanVines.PLAN_VERSION or nil, -- (01/12) version du plan de vigne (FieldPlanStale.sameInput)
         direction = dirInfo, -- (18/11) { mode, clockwise, name, reason, pipeToCrop, windrowOut } (FieldPlanDirection.lua)
@@ -1296,6 +1583,9 @@ end
 -- étapes : « debut » (fourrières, angle, lignes : une image), « suite » (ordre et demi-tours, rejouée), puis les
 -- autres essais d'un plan à plus de 5 % non fait (FPPlan.retryList), chacun avec son début et sa suite
 function Job:stepReplay(clock)
+    if FPPlan.vineObstJob ~= nil then
+        pcall(FPPlan.vineObstStep)
+    end
     local t0 = clock ~= nil and clock() or nil
     local done = self:stepReplay0(clock)
     local st = self.replay

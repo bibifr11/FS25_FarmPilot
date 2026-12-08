@@ -227,7 +227,7 @@ end
 -- front short sensor blocked, but not by AD traffic, a reverse section or a head-on manoeuvre
 function ADObstacleDetourModule:isBlockedByStaticObstacle()
     local ad = self.vehicle.ad
-    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule:isBusy() then
+    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule:isBusyForManoeuvres() then
         return false
     end
     -- waiting at an intersection on purpose (27/10 06:47, Patriot): not blocked
@@ -433,7 +433,7 @@ function ADObstacleDetourModule:startFromStuck()
     if not self.vehicle.isServer or not ADObstacleDetourModule.isEnabled() or self.state ~= ADObstacleDetourModule.STATE_IDLE then
         return false
     end
-    if ad.drivePathModule:getIsReversing() or (ad.trafficYieldModule ~= nil and ad.trafficYieldModule:isBusy()) then
+    if ad.drivePathModule:getIsReversing() or (ad.trafficYieldModule ~= nil and ad.trafficYieldModule:isBusyForManoeuvres()) then
         return false
     end
     if ADIntersectionModule ~= nil and ADIntersectionModule.isWaiting ~= nil and ADIntersectionModule.isWaiting(self.vehicle) then

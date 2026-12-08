@@ -208,6 +208,29 @@ function FH.rollingAllowed(task)
     return PK() == nil or PK().rollingAllowed(task)
 end
 
+-- [FP-DEBUT bennes-apres-entree] (06/12) passes d'entrée pas encore finies : le plan commence par l'entrée (points
+-- « entry » et leurs reculs / liaisons « turn ») et la machine n'en est pas sortie. Les bennes ne sont pas appelées
+-- avant (CombineUnloaderModeFpPlan.lua, AutonomousUnloaderAutoPick.lua, AutonomousHarvesterUnloaders.lua), sauf
+-- trémie pleine à l'arrêt (sinon attente sans fin). Jamais l'ensileuse (tâche à part).
+function FH.entryPending(task)
+    local wps = task ~= nil and task.wps or nil
+    if task == nil or task.harvest == nil or task.aborted or wps == nil or wps[1] == nil or wps[1].kind ~= "entry" then
+        return false
+    end
+    if task.fpEntryEnd == nil then
+        local k = 1
+        while wps[k] ~= nil and (wps[k].kind == "entry" or wps[k].kind == "turn") do
+            k = k + 1
+        end
+        task.fpEntryEnd = k
+    end
+    if (task.idx or 1) < task.fpEntryEnd then
+        return not FH.isWaitingFull(task)
+    end
+    return false
+end
+-- [FP-FIN bennes-apres-entree]
+
 -- au travail (pour les bennes : « conducteur au travail ») : plan en cours, pas fini
 function FH.isWorking(task)
     local h = task ~= nil and task.harvest or nil

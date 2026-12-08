@@ -121,6 +121,7 @@
 		<text name="gui_ad_off"										text="Aus" />
 		<text name="gui_ad_yes"										text="Ja" />
 		<text name="gui_ad_strict"										text="Strict" />
+		<text name="gui_fp_medium" text="Mittel" />
 		<text name="gui_ad_no"											text="Nein" />
 		<text name="gui_ad_FS22"										text="FS 22" />
 		<text name="gui_ad_FS19"										text="FS 19" />
@@ -401,6 +402,8 @@
 		<text name="gui_fp_log_ensileuse_tip" text="All forage harvester lines, whatever the subject" />
 		<text name="gui_fp_log_arracheuse" text="FarmPilot logs: root crop harvester machine" />
 		<text name="gui_fp_log_arracheuse_tip" text="All root crop harvester lines (beet, potato), whatever the subject" />
+		<text name="gui_fp_log_capteurs" text="FarmPilot sensors" />
+		<text name="gui_fp_log_capteurs_tip" text="Shows our obstacle sensors (front, rear) and vine sensors, with their log. Separate from the AutoDrive sensors" />
 		<text name="gui_ad_notificationHistoryTitle"					text="Benachrichtigungen" />
 		<text name="gui_ad_colorSettingsTitle"							text="Farbzuweisungen" />
 		<!-- Please keep the numbers in the translation texts - they are used to sort / group the entries in the list -->
@@ -792,6 +795,7 @@
 		<text name="AD_fpField_start" text="FarmPilot plan, field %s: line %s/%s" />
 		<text name="AD_fpField_done" text="FarmPilot plan: field %s done" />
 		<text name="AD_fpField_noPlan" text="no FarmPilot plan possible on field %s: stopped, waiting" />
+		<text name="AD_fpField_vineArticulated" text="articulated tractor: not vine-compatible yet (field %s): stopped, waiting" />
 		<text name="AD_fpField_busy" text="field %s already worked by other FarmPilot tractors: waiting" />
 		<text name="AD_fpManure_title" text="Spreading on a crop" />
 		<text name="AD_fpManure_text" text="Field %s has a crop. The spreader will leave damage and tracks in the crop. Spread anyway?" />
@@ -1089,6 +1093,10 @@
 		<text name="gui_ad_sprayer_product" text="Zu ladendes Produkt" />
 		<text name="gui_ad_sprayer_quantity" text="Zu ladende Menge" />
 		<text name="gui_ad_sprayer_quantityFull" text="Voll" />
+		<text name="gui_ad_sprayer_onEmpty" text="Tank leer" />
+		<text name="gui_ad_sprayer_onEmptyRefill" text="Befüllen fahren" />
+		<text name="gui_ad_sprayer_onEmptyWait" text="Feld verlassen und warten" />
+		<text name="gui_ad_sprayer_onEmptyPark" text="Zum Parkplatz fahren" />
 		<text name="gui_ad_sprayer_quantityField" text="Genau so viel wie für das Feld nötig" />
 		<text name="gui_ad_sprayer_estimate" text="~%d L: %.0f L/ha auf %.1f ha" />
 		<text name="gui_ad_sprayer_noEstimate" text="keine Schätzung möglich, es wird voll geladen" />
@@ -1099,6 +1107,9 @@
 		<text name="AD_autonomous_sprayerTodo" text="Einstellungen von « %s » für « %s » bestätigen (oranges Zahnrad), Start verweigert" />
 		<text name="AD_autonomous_sprayerFill" text="Tank nicht genug gefüllt: Befüllen bei « %s » vor dem Feld" />
 		<text name="AD_autonomous_sprayerEmpty" text="Tank leer: Befüllen bei « %s », dann zurück zum Feld" />
+		<text name="AD_autonomous_sprayerWait" text="Tank leer: Feld verlassen und warten (Tank füllen, dann neu starten)" />
+		<text name="AD_autonomous_sprayerPark" text="Tank leer: Feld verlassen und zum Parkplatz fahren (Tank füllen, dann neu starten)" />
+		<text name="AD_autonomous_sprayerNoPark" text="Tank leer: kein Parkplatz gesetzt, Halt am Feldrand" />
 		<text name="AD_autonomous_dumpGo" text="Feld fertig: %s bei « %s »" />
 		<text name="AD_autonomous_dumpFailed" text="Resttank bei « %s » nicht zurückgegeben (abgelehnt oder kein Platz): bleibt im Tank" />
 		<text name="AD_autonomous_dumpParkGo" text="Parken: zuerst %s bei « %s »" />

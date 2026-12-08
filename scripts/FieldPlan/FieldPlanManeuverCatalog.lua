@@ -59,16 +59,19 @@ M.V_REV = 1.4            -- m/s en marche arrière, outil porté
 M.V_REV_TRAILED = 1.0    -- m/s en marche arrière, outil traîné
 M.CUSP_S = 3.0           -- s perdues à chaque rebroussement
 M.REV_PEN = 0.3          -- s ajoutées par mètre de recul (gêne, précision)
+M.VINE_DEPTH_PEN = 2.0   -- s par mètre de sortie au-delà du bout du rang (vigne, outil porté derrière : demi-tour en 3 temps)
 M.MISS_PEN = 0.8         -- s ajoutées par m² manqué dans un coin
 M.MISS_PEN_HARVEST = 10  -- (21/11, 1.1.9.5) récolte (ctx.harvest) : culture laissée debout dans un coin bien plus chère ; le coin carré
                          -- avec recul passe avant l'arrondi, l'arrondi seulement quand le carré ne passe pas (Lexion champ 56)
 M.ENTRY_MIN = 1.0        -- m de ligne droite avant la baisse, outil porté
 M.SHIFT_MARGIN = 0.3     -- m de marge quand on recule une manœuvre faute de place
 M.SHIFT_TRIES = 4        -- essais de recul d'une manœuvre faute de place
+M.VINE_BACK_STEP = 0.5   -- m, pas du recul droit avant le demi-tour en vigne (outil traîné)
 M.SLIDE_STEP = 4.0       -- m, pas du dernier essai (manœuvre cherchée plus en arrière le long de la passe finie)
 M.SHIFT_STEP = 2.0       -- m, pas de recul quand la place mesurée droit devant ne dit rien
 M.REV_END_MARGIN = 0.4    -- m : un recul final d'outil traîné (demi-tour) finit l'outil autant AVANT le point de
                           -- baisse ; coin carré : pas de marge, l'outil y est au ras du bord (point de baisse exact)
+M.SHORT_ALIGN_VINE = { 0.85, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 } -- (04/12) vigne, outil traîné : demi-tour en 3 temps au bout des rangs, fourrière étroite
 M.SHORT_ALIGN = { 0.85, 0.7, 0.6 } -- outil traîné à l'étroit (équerres, coin carré) : fractions de l'avance d'alignement essayées
 M.SNAP_END = 0.8        -- m : recul final plus court que cela évité si la marge le permet
 M.FWD_ENTRY_MAX = 15.0   -- m : outil traîné, recul final « court » remplacé par une entrée en avant (outil baissé
@@ -149,6 +152,8 @@ local function prepare(ctx)
         P.entry = ctx.entryMin
         P.entryAlign = true
     end
+    -- vigne, outil porté derrière qui peut reculer : rester près des bouts de rang (demi-tour en 3 temps plutôt qu'une ampoule)
+    P.compact = P.entryAlign and P.canReverse and not P.m.trailed and (P.m.a or 0) > 0 and ctx.sideToolX == nil or nil
     P.vRev = P.m.trailed and M.V_REV_TRAILED or M.V_REV
     P.endMargin = P.m.trailed and M.REV_END_MARGIN or 0
     local dev = abs(K.wrap(P.h1 - P.h0))
@@ -203,6 +208,9 @@ local function evaluate0(P, t)
             raise = t.coverRaise or t.startTool, lower = t.coverLower or t.endTool, arcTool = arcTool })
     end
     local cost = time + rev * M.REV_PEN + missed * (ctx.harvest and M.MISS_PEN_HARVEST or M.MISS_PEN)
+    if P.compact and maxU ~= nil and maxU > 0 then
+        cost = cost + maxU * M.VINE_DEPTH_PEN
+    end
     -- points rendus
     local wps = {}
     -- un point sur deux de la simulation (pas S.STEP), plus chaque fin de morceau (rebroussements exacts)
@@ -298,6 +306,14 @@ end
 -- alignK (outil traîné, second essai) : fraction de l'avance d'alignement, équerres seulement
 -- slide (dernier essai) : la manœuvre est cherchée plus loin en arrière le long de la passe finie, par pas de
 -- M.SLIDE_STEP jusqu'au-delà du début de la passe suivante ; le premier candidat valide est gardé
+-- [FP-DEBUT arracheuse-demi-tours] arracheuse : départs du demi-tour essayés pour l'entrée en avant (pas, nombre)
+M.ROOT_STEP = 1.5
+M.ROOT_TRIES = 20
+-- [FP-FIN arracheuse-demi-tours]
+-- [FP-DEBUT arracheuse-demi-tour-loin] demi-tour décalé plus loin dans la fourrière (pas en m, nombre d'essais)
+M.ROOT_FAR_STEP = 1.5
+M.ROOT_FAR_TRIES = 8
+-- [FP-FIN arracheuse-demi-tour-loin]
 local function uturns(P, list, alignK, slide)
     local ctx, m = P.ctx, P.m
     local align = m.align * (alignK or 1)
@@ -307,7 +323,8 @@ local function uturns(P, list, alignK, slide)
     local eu, ev = dot(rel, P.d0), dot(rel, left(P.d0))
     local D = abs(ev)
     local frame = { sx = Sx.x, sz = Sx.z, ux = P.d0.x, uz = P.d0.z }
-    local cores = S.uturnCores(D, { r = P.r, align = align, trailed = m.trailed, canReverse = P.canReverse })
+    local cores = S.uturnCores(D, { r = P.r, align = align, trailed = m.trailed, canReverse = P.canReverse,
+        vineRadii = ctx.vineRows ~= nil and m.trailed and S.VINE_EQ_RADII or nil })
     if alignK ~= nil then
         local eq = {}
         for _, core in ipairs(cores) do
@@ -378,7 +395,39 @@ local function uturns(P, list, alignK, slide)
     -- recul final « court » : au plus M.FWD_ENTRY_MAX, ou la distance d'alignement de l'attelage (+ marge) si elle
     -- est plus longue : un recul de cette taille ne sert qu'à aligner l'outil, ce qu'il fait aussi en roulant
     local function forwardFor(core, c)
-        if not m.trailed or c == nil or not c.valid or c.shiftA == nil then
+        -- [FP-DEBUT arracheuse-demi-tours] arracheuse (arracheur devant) : entrée en avant, arracheur baissé en entrant
+        -- et alignement en roulant (avance braquée, recul, avance), essayée aussi quand aucun candidat ne passe ; le
+        -- départ glisse de la fin du rang jusque dans le rang fini (recul d'abord)
+        local root = ctx.rootTurn == true and not m.trailed and m.a < 0
+        if not (m.trailed or root) or c == nil or (not c.valid and not root) or c.shiftA == nil then
+            return nil
+        end
+        if root then
+            -- [FP-DEBUT arracheuse-demi-tour-main] au bout de la ligne en jeu : pas d'entrée en avant (l'arracheur n'arrive
+            -- aligné qu'après 6 à 22 m de rang : début du rang laissé)
+            if ctx.liveTurn == true then
+                return nil
+            end
+            -- [FP-FIN arracheuse-demi-tour-main]
+            if c.valid and (c.reverseLength or 0) < 0.05 then
+                return nil
+            end
+            local a0 = max(0, c.shiftA)
+            for k = 0, M.ROOT_TRIES do
+                local fe = forwardEntry(core, a0 - k * M.ROOT_STEP)
+                if fe ~= nil and fe.valid then
+                    M.log("bout de rang (arracheuse) : %s, départ à %.1f m, arracheur baissé en entrant, passe avancée de %.1f m",
+                        tostring(fe.kind), a0 - k * M.ROOT_STEP, fe.entryAdvance or 0)
+                    return fe
+                end
+            end
+            M.log("bout de rang (arracheuse) : %s, aucune entrée en avant (%d départs essayés)", tostring(core.name), M.ROOT_TRIES + 1)
+            return nil
+        end
+        -- [FP-FIN arracheuse-demi-tours]
+        -- (04/12 soir, vigne 249, Hardi Mercury : passe avancée de 8 m, arrêt avant le bout du rang, entrée de travers)
+        -- vigne : passe faite jusqu'au bout et recul final gardé (hors des rangs), jamais d'outil aligné en entrant
+        if ctx.vineRows ~= nil then
             return nil
         end
         local finalRev = (c.reverseLength or 0) - max(0, -c.shiftA)
@@ -438,6 +487,50 @@ local function uturns(P, list, alignK, slide)
         end
         return
     end
+    -- (05/12, vigne 249, demi-tour fait à la main rang 4 → 5 : recul droit de 2,5 m dans le couloir fini, puis demi-tour
+    -- avant braqué à fond, puis tout droit dans le couloir suivant ; refusé au plan : 11 m droits d'alignement exigés,
+    -- donc un recul final dans le couloir) vigne, outil traîné : recul droit d'abord (0 à 2 rayons, par pas), demi-tour,
+    -- puis tout droit jusqu'au début de la passe, sans recul final ; l'outil doit y arriver aligné (contrôle de fin)
+    if ctx.vineRows ~= nil and m.trailed and P.canReverse and alignK == nil then
+        for _, core in ipairs(cores) do
+            if core.name == "demi-tour" or core.name == "ampoule" then
+                -- (05/12, vigne 249 : recul de 0,4 m choisi, nez du tracteur contre le muret ; à la main : recul jusqu'aux
+                -- roues arrière du tracteur au bout du rang) recul essayé d'abord : essieu arrière du tracteur au bout du rang
+                -- (outil au piquet de tête), puis les autres du plus court au plus long
+                local aRear = -M.VINE_BACK_STEP * math.floor(math.sqrt((Sx.x - ctx.from.x) ^ 2 + (Sx.z - ctx.from.z) ^ 2) / M.VINE_BACK_STEP + 0.5)
+                local tries = { aRear }
+                local b = 0
+                while b >= -2 * P.r - 1e-6 do
+                    if math.abs(b - aRear) > 1e-6 then
+                        tries[#tries + 1] = b
+                    end
+                    b = b - M.VINE_BACK_STEP
+                end
+                for _, a in ipairs(tries) do
+                    local lend = a - eu
+                    if lend >= 0 then
+                        local segs = {}
+                        if a < -1e-6 then
+                            S.append(segs, { S.line(a) })
+                        end
+                        S.append(segs, core.segs)
+                        S.append(segs, { S.line(lend) })
+                        if ev < 0 then
+                            segs = S.mirror(segs)
+                        end
+                        local c = evaluate(P, { kind = core.name .. (a < -1e-6 and "-recul-droit" or ""), start = Sx, segs = segs,
+                            startTool = { x = ctx.from.x, z = ctx.from.z }, endTool = { x = ctx.to.x, z = ctx.to.z }, frame = frame })
+                        c.shiftA = a
+                        if c.valid then
+                            list[#list + 1] = c
+                            note(c)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
     for _, core in ipairs(cores) do
         if core.lb >= bestValid then
             continue
@@ -458,6 +551,25 @@ local function uturns(P, list, alignK, slide)
                 end
             end
         end
+        -- [FP-DEBUT arracheuse-demi-tour-loin] arracheuse (arracheur devant) : bout de rang en biais, culture des rangs
+        -- suivants plus longue que le rang fini : même demi-tour plus loin dans la fourrière déjà récoltée (pas de
+        -- M.ROOT_FAR_STEP, M.ROOT_FAR_TRIES au plus), puis tout droit jusqu'au début du rang ; demi-tour calculé au bout
+        -- de la ligne seulement (ctx.liveTurn, FieldWorkTaskObstacle), jamais au calcul du plan
+        if ctx.rootTurn == true and ctx.liveTurn == true and not m.trailed and m.a < 0 and cand ~= nil and not cand.valid then
+            for k = 1, M.ROOT_FAR_TRIES do
+                local c2 = build(core, a0 + k * M.ROOT_FAR_STEP, core.name .. "-loin")
+                if c2 == nil then
+                    break
+                end
+                if c2.valid then
+                    M.log("bout de rang (arracheuse) : %s %.1f m plus loin dans la fourrière, puis tout droit dans le rang",
+                        tostring(core.name), k * M.ROOT_FAR_STEP)
+                    cand = c2
+                    break
+                end
+            end
+        end
+        -- [FP-FIN arracheuse-demi-tour-loin]
         if cand == nil then
             continue
         end
@@ -661,6 +773,575 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonctions principales
 -- ------------------------------------------------------------------------------------------------------------
+-- ------------------------------------------------------------------------------------------------------------
+-- (04/12) Vigne, outil traîné, fourrière trop courte pour les cœurs : demi-tour « en étoile ». Recherche A* hybride
+-- sur l'état (tracteur u, v, cap, angle d'attelage) par mouvements courts (STAR.MOVE m, 5 braquages en avant,
+-- reculs droits outil aligné comme la conduite les fait) ; dans le couloir fini, recul seulement avant la première
+-- marche avant. Le tracé trouvé est rendu en morceaux (arcs et
+-- droites) et passe le même contrôle que les autres candidats (evaluate0).
+-- ------------------------------------------------------------------------------------------------------------
+M.STAR = {
+    -- (04/12 soir, vigne 249 : demi-tour en étoile mal suivi, braquage à fond tenu en retard, attelage à 14° au
+    -- recul, entrée de couloir de travers sur un piquet) braquage à 80 % au plus (marge pour corriger) ; ligne droite
+    -- d'au moins ENTRY_MIN m avant le début du couloir (l'outil finit de s'aligner avant le premier piquet)
+    STEP = 0.5, MOVE = 1.0, CHECK_EVERY = 1, STEERS = { -0.8, -0.4, 0, 0.4, 0.8 }, SAMPLE = 0.5, ENTRY_MIN = 4.0, -- STEP = pas du contrôle (FPManeuverCheck.SAMPLE_STEP)
+    -- (04/12 soir, vigne 249, Hardi Mercury : étoiles toutes refusées « outil pas aligné à l'entrée (0,51 m) ») but
+    -- atteint seulement si l'outil sera aussi dans l'axe du couloir au début de la passe (écart de côté de l'outil
+    -- divisé par e à chaque longueur d'attelage en roulant tout droit) : demi-tour plus large, la place est prise
+    TOOL_V = 0.2,
+    GOAL_V = 0.25, GOAL_H = math.rad(3), ENTRY_TOL = math.rad(3), ANGLE_MARGIN = math.rad(3),
+    CELL = 0.25, CELL_A = math.rad(6), REV_K = 1.5, CUSP_M = 4.0, W = 5.0, MAX_NODES = 20000, PLAN_NODES = 60000, MARGIN = 0.1,
+    FREE_CELL = 0.2, LANE_MARGIN = 0.15, GOAL_TRIES = 20, TICK_NODES = 100, FRAME_MIN = 8,
+}
+
+local function starHeap(h, n)
+    h[#h + 1] = n
+    local i = #h
+    while i > 1 do
+        local p = math.floor(i / 2)
+        if h[p].f <= h[i].f then break end
+        h[p], h[i] = h[i], h[p]
+        i = p
+    end
+end
+
+local function starPop(h)
+    local top, last = h[1], h[#h]
+    h[#h] = nil
+    if #h > 0 then
+        h[1] = last
+        local i = 1
+        while true do
+            local l, r, s = 2 * i, 2 * i + 1, i
+            if l <= #h and h[l].f < h[s].f then s = l end
+            if r <= #h and h[r].f < h[s].f then s = r end
+            if s == i then break end
+            h[s], h[i] = h[i], h[s]
+            i = s
+        end
+    end
+    return top
+end
+
+-- un pas ds (signé) à la courbure k ; état { u, v, hd, tu, tv, g } (essieu de l'outil tu, tv ; g = cap tracteur - cap
+-- outil), repère du départ ; même modèle que FPManeuverKinematics.simulate (poursuite en avant, recul guidé droit)
+local function starStep(m, st, ds, k)
+    local dh = k * ds
+    local mid = st.hd + dh / 2
+    local len = abs(k) > 1e-9 and (2 * math.sin(dh / 2) / k) or ds
+    local u, v = st.u + len * math.cos(mid), st.v + len * math.sin(mid)
+    local hd = st.hd + dh
+    local hu, hv = u - m.h * math.cos(hd), v - m.h * math.sin(hd)
+    local tu, tv
+    if ds < 0 then
+        tu, tv = hu - m.L * math.cos(hd), hv - m.L * math.sin(hd)
+    else
+        local du, dv = hu - st.tu, hv - st.tv
+        local d = math.sqrt(du * du + dv * dv)
+        if d < 1e-9 then
+            tu, tv = st.tu, st.tv
+        else
+            tu, tv = hu - m.L * du / d, hv - m.L * dv / d
+        end
+    end
+    return { u = u, v = v, hd = hd, tu = tu, tv = tv, g = K.wrap(hd - atan2(hv - tv, hu - tu)) }
+end
+
+-- (04/12) calcul étalé : temps de l'image passé ? (STAR.FRAME_MIN états au moins par image, pour avancer)
+local function starFrameOver()
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    if rp == nil or rp.clock == nil then
+        return false
+    end
+    return (rp.clock() - rp.t0) * 1000 >= (rp.budget or 10)
+end
+
+-- sv : état gardé de la recherche (calcul étalé) : reprise là où l'image précédente s'est arrêtée
+local function starTurn0(P, sv)
+    local ctx, m, T = P.ctx, P.m, M.STAR
+    local Sx = toTractor(m, ctx.from, P.d0)
+    local Ex = toTractor(m, ctx.to, P.d1)
+    local l0 = left(P.d0)
+    local rel = { x = Ex.x - Sx.x, z = Ex.z - Sx.z }
+    local eu, ev = dot(rel, P.d0), dot(rel, l0)
+    local side = ev >= 0 and 1 or -1
+    local D = abs(ev)
+    -- bout des rangs : centre de l'outil en fin de passe ; couloirs à v = 0 et v = D (repère du départ, u le long de la passe)
+    local uRow = dot({ x = ctx.from.x - Sx.x, z = ctx.from.z - Sx.z }, P.d0)
+    local lh = (ctx.vineSpacing or 3.0) / 2 - T.LANE_MARGIN
+    sv = sv or {}
+    sv.cache = sv.cache or {}
+    local cache = sv.cache
+    local fieldIdx = ctx.obstacleAt ~= nil and C.index(ctx.field) or nil
+    local function passable(u, v)
+        local key = math.floor(u / T.FREE_CELL + 0.5) * 100003 + math.floor(v / T.FREE_CELL + 0.5)
+        local c = cache[key]
+        if c == nil then
+            local x = Sx.x + u * P.d0.x + side * v * l0.x
+            local z = Sx.z + u * P.d0.z + side * v * l0.z
+            c = C.passable(ctx, x, z) and (ctx.obstacleAt == nil or C.obstacle(ctx, fieldIdx, x, z) == nil)
+            cache[key] = c
+        end
+        return c
+    end
+    -- strict : hors des couloirs (recul braqué, ou après la première marche avant)
+    local function free(u, v, strict)
+        if u < uRow then
+            if strict then return false end
+            if abs(v) > lh and abs(v - D) > lh then return false end
+        end
+        return passable(u, v)
+    end
+    local toolW = m.bodyWidth or m.width
+    local zT, tl = m.zTool or 0, m.toolLen or 1.5
+    local tFront, tRear = zT + tl / 2, tl / 2 - zT
+    -- points de contrôle tous les STAR.SAMPLE m au plus (les rangs de vigne sont des îlots fins)
+    local function box(cu, cv, h, front, rear, w, strict)
+        local c, s, hw = math.cos(h), math.sin(h), w / 2
+        local nl = math.max(1, math.ceil((front + rear) / T.SAMPLE))
+        local nw = math.max(1, math.ceil(w / T.SAMPLE))
+        for i = 0, nl do
+            local l = -rear + (front + rear) * i / nl
+            for j = 0, nw do
+                local k = -hw + w * j / nw
+                if (i == 0 or i == nl or j == 0 or j == nw) and not free(cu + l * c - k * s, cv + l * s + k * c, strict) then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+    -- (04/12 soir, vigne 249 : étoile du plan refusée en roulant, « point 3 hors du champ ou sur un rang (812.2, 300.4) »)
+    -- même test des rangs que la conduite (centres du tracteur et de l'outil, FPPlanVines.rowTest)
+    local rowsT = type(ctx.vineRows) == "function" and ctx.vineRows or nil
+    local function onRow(u, v)
+        return rowsT(Sx.x + u * P.d0.x + side * v * l0.x, Sx.z + u * P.d0.z + side * v * l0.z)
+    end
+    local function poseOk(st, strict)
+        local th = st.hd - st.g
+        local tu, tv = st.tu, st.tv
+        if rowsT ~= nil and (onRow(st.u, st.v) or onRow(tu, tv)) then
+            return false
+        end
+        return box(st.u, st.v, st.hd, m.tf + T.MARGIN, m.trr + T.MARGIN, m.tw + 2 * T.MARGIN, strict)
+            and box(tu, tv, th, tFront + T.MARGIN, tRear + T.MARGIN, toolW + 2 * T.MARGIN, strict)
+    end
+    local kMax = 1 / max(P.r, 1)
+    local start = { u = 0, v = 0, hd = 0, g = 0, tu = -(m.h + m.L), tv = 0, cost = 0, dir = 0, fwd = false }
+    local function heur(st)
+        return abs(st.v - D) + abs(K.wrap(st.hd - PI)) / kMax
+    end
+    -- clé numérique de la case de l'état (u, v à CELL près, cap et attelage à CELL_A près, marche avant déjà faite)
+    local function key(st)
+        local ku = math.floor(st.u / T.CELL + 0.5) + 2048
+        local kv = math.floor(st.v / T.CELL + 0.5) + 2048
+        local kh = math.floor(K.wrap(st.hd) / T.CELL_A + 0.5) + 32
+        local kg = math.floor(st.g / T.CELL_A + 0.5) + 32
+        return (((ku * 4096 + kv) * 64 + kh) * 64 + kg) * 2 + (st.fwd and 1 or 0)
+    end
+    local canYield = ctx.tick ~= nil and (ctx.direct or (FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall()))
+    local nSteps = math.floor(T.MOVE / T.STEP + 0.5)
+    if sv.open == nil then
+        sv.open, sv.closed, sv.nodes, sv.tries = {}, {}, 0, 0
+        start.f = T.W * heur(start)
+        starHeap(sv.open, start)
+    end
+    local open, closed = sv.open, sv.closed
+    local nodes, tries, best = sv.nodes, sv.tries, sv.best
+    local here = 0
+    while #open > 0 and nodes < T.MAX_NODES and tries < T.GOAL_TRIES do
+        if here >= T.FRAME_MIN and starFrameOver() then
+            sv.nodes, sv.tries, sv.best = nodes, tries, best
+            error(FPPlan.PAUSE, 0)
+        end
+        here = here + 1
+        local n = starPop(open)
+        local kk = key(n)
+        if not closed[kk] then
+            closed[kk] = true
+            nodes = nodes + 1
+            if canYield and nodes % T.TICK_NODES == 0 then
+                ctx.tick(M.EVAL_TICK)
+            end
+            -- but : dans l'axe du couloir suivant, avant le début de la passe ; l'outil finit aligné en roulant tout droit
+            -- jusqu'au début de la passe (écart d'attelage divisé par e à chaque longueur d'attelage)
+            if abs(n.v - D) <= T.GOAL_V and abs(K.wrap(n.hd - PI)) <= T.GOAL_H and n.u - eu >= T.ENTRY_MIN
+                and abs(n.g) * math.exp(-(n.u - eu) / max(m.L + m.h, 0.5)) <= T.ENTRY_TOL
+                and (not m.trailed or abs(n.tv - D) * math.exp(-(n.u - eu) / max(m.L, 0.5)) <= T.TOOL_V) then
+                -- morceaux : mouvements (fusionnés quand identiques) puis ligne droite jusqu'au début de la passe suivante
+                tries = tries + 1
+                local chain = {}
+                local q = n
+                while q.mv ~= nil do
+                    table.insert(chain, 1, q.mv)
+                    q = q.parent
+                end
+                local segs = {}
+                for _, mv in ipairs(chain) do
+                    local last = segs[#segs]
+                    if mv.k == 0 then
+                        if last ~= nil and last.t == "S" and last.rev == mv.rev then
+                            last.len = last.len + T.MOVE
+                        else
+                            segs[#segs + 1] = S.line(mv.rev and -T.MOVE or T.MOVE)
+                        end
+                    else
+                        local sd = mv.k > 0 and 1 or -1
+                        local r = 1 / abs(mv.k)
+                        if last ~= nil and last.t == "C" and last.rev == mv.rev and last.side == sd and abs(last.r - r) < 1e-6 then
+                            last.ang = last.ang + T.MOVE / r
+                        else
+                            segs[#segs + 1] = S.arc(sd, T.MOVE / r, mv.rev, r)
+                        end
+                    end
+                end
+                segs[#segs + 1] = S.line(n.u - eu)
+                if side < 0 then
+                    segs = S.mirror(segs)
+                end
+                local c = evaluate0(P, { kind = "etoile", start = Sx, segs = segs, startTool = { x = ctx.from.x, z = ctx.from.z },
+                    endTool = { x = ctx.to.x, z = ctx.to.z }, frame = { sx = Sx.x, sz = Sx.z, ux = P.d0.x, uz = P.d0.z } })
+                if best == nil or (c.valid and not best.valid) or (c.valid == best.valid and c.violations < best.violations) then
+                    best = c
+                end
+                if c.valid then
+                    break
+                end
+            end
+            for _, dir in ipairs({ 1, -1 }) do
+                for _, sf in ipairs(T.STEERS) do
+                    local k = sf * kMax
+                    local rev = dir < 0
+                    -- recul : droit seulement, outil aligné avant de reculer (conduite : recul guidé, FPManeuverKinematics) ;
+                    -- couloir fini : recul permis seulement avant toute marche avant
+                    local strict = n.fwd and rev
+                    if not rev or (sf == 0 and (n.dir == -1 or abs(n.g) <= K.ALIGN_TOL - T.ANGLE_MARGIN)) then
+                        local cur, ok = n, true
+                        local lim = m.maxAngle - T.ANGLE_MARGIN
+                        for i = 1, nSteps do
+                            cur = starStep(m, cur, dir * T.STEP, k)
+                            if abs(cur.g) > lim then ok = false break end
+                            if cur.u < eu or ((i % T.CHECK_EVERY == 0 or i == nSteps) and not poseOk(cur, strict)) then ok = false break end
+                        end
+                        if ok then
+                            local cost = n.cost + T.MOVE * (rev and T.REV_K or 1) + ((n.dir ~= 0 and n.dir ~= dir) and T.CUSP_M or 0)
+                            local child = { u = cur.u, v = cur.v, hd = cur.hd, g = cur.g, tu = cur.tu, tv = cur.tv, cost = cost, dir = dir,
+                                fwd = n.fwd or not rev, parent = n, mv = { k = k, rev = rev } }
+                            if not closed[key(child)] then
+                                child.f = cost + T.W * heur(child)
+                                starHeap(open, child)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if best ~= nil then
+        best.note = string.format("%d etats", nodes)
+    end
+    return best, nodes
+end
+
+-- une recherche par bout de passe et par plan (ctx.starCache, table du calcul) ; STAR.PLAN_NODES états au plus pour
+-- tout le plan (petits PC : le calcul en jeu n'est pas étalé pendant une recherche)
+local function starTurn1(P)
+    local ctx = P.ctx
+    local sc = ctx.starCache
+    local k = string.format("%.1f|%.1f|%.1f|%.1f", ctx.from.x, ctx.from.z, ctx.to.x, ctx.to.z)
+    if sc ~= nil then
+        local hit = sc[k]
+        if hit ~= nil then
+            return hit.c, hit.n
+        end
+        if (sc.nodes or 0) >= M.STAR.PLAN_NODES then
+            return nil, 0
+        end
+    end
+    -- calcul étalé : recherche reprise d'une image à l'autre (FPPlan.PAUSE), état gardé dans le calcul en cours
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    local sv = nil
+    if rp ~= nil then
+        rp.starState = rp.starState or {}
+        sv = rp.starState[k] or {}
+        rp.starState[k] = sv
+    end
+    local c, n = starTurn0(P, sv)
+    if rp ~= nil then
+        rp.starState[k] = nil
+    end
+    if sc ~= nil then
+        sc.nodes = (sc.nodes or 0) + (n or 0)
+        sc[k] = { c = c, n = n }
+    end
+    return c, n
+end
+
+local function starTurn(P)
+    local ctx = P.ctx
+    if FPPlan == nil or FPPlan.rp == nil then
+        return starTurn1(P)
+    end
+    local ok, c, n = FPPlan.memoCall(string.format("etoile|%.2f|%.2f", ctx.from.x, ctx.from.z), false, starTurn1, P)
+    if not ok then
+        error(c, 0)
+    end
+    return c, n
+end
+
+-- [FP-DEBUT Vigne-formes 1.6.5.6]
+-- (5/12 14h22, 1.6.5.5, vigne 249 ligne 2 : 9,5 m avant le muret, le U touche le muret, le coin arrondi passe sur un
+-- rang, l'étoile n'est pas lancée (branche des coins) : « aucun chemin », alors qu'à la main le demi-tour passe.)
+-- Formes fixes de bout de rang en vigne, outil traîné (demi-tours des constructeurs :
+-- recul puis U, K en 3 temps, queue de poisson, U commencé tôt, ampoule, trou de serrure). Chaque tracé passe le même
+-- contrôle que les autres (evaluate0 : muret, rangs, angle d'attelage, outil aligné à l'entrée) et finit par une ligne
+-- droite d'au moins VF.ENTRY m dans l'axe du couloir suivant. Reculs : droits seulement (conduite guidée), dans le
+-- couloir fini seulement avant la première marche avant (règle vigne). Calcul étalé comme l'étoile, VF.MAX_EVAL
+-- essais au plus par bout de rang ; première bonne de chaque forme gardée, la moins chère prise au tri.
+M.VF = {
+    R_STEP = 0.5, R_MAX_K = 1.6,      -- rayons essayés : du rayon de braquage à 1,6 fois
+    A_STEP = 0.5, A_MAX = 10, BACK_MAX = 3.0, -- avance (ou recul droit dans le couloir fini) avant la forme
+    ALIGNS = { 0, 2, 4, 6 },          -- K : avance d'alignement de l'outil avant le recul
+    SOFT = { { 0, 1 }, { 20, 2 }, { 40, 2 } }, -- U « tôt » : braquage progressif { angle en degrés, rayon x k }
+    ENTRY = 4.0,                       -- m droits au moins dans l'axe du couloir suivant
+    MAX_EVAL = 480, PER_SHAPE = 60, LAT_TOL = 0.05, -- essais évalués au plus par bout de rang, et par forme
+}
+
+local function vfQuarter(R, sd, bd, k2)
+    local b = math.rad(bd)
+    if bd <= 0 then
+        return { { "A", PI / 2, sd, R } }, R, R
+    end
+    local R2 = k2 * R
+    return { { "A", b, sd, R2 }, { "A", PI / 2 - b, sd, R } }, R2 * math.sin(b) + R * (1 - math.sin(b)), R2 * (1 - math.cos(b)) + R * math.cos(b)
+end
+
+-- liste des tracés à essayer : { name, segs (repère u le long de la passe depuis le tracteur en fin de passe, v vers
+-- le couloir suivant ; { "L", len } droite, len < 0 recul ; { "A", ang, côté, r } arc avant) }
+local function vfTries(P, D, shift)
+    local VF, out = M.VF, {}
+    local rs = {}
+    local r = max(P.r, 1)
+    while r <= VF.R_MAX_K * max(P.r, 1) + 1e-6 do
+        rs[#rs + 1] = r
+        r = r + VF.R_STEP
+    end
+    -- avances a : 0, +pas … A_MAX puis -pas … -back (recul droit dans le couloir fini)
+    local function as(back)
+        local t, a = {}, 0
+        while a <= VF.A_MAX + 1e-6 do t[#t + 1] = a; a = a + VF.A_STEP end
+        a = -VF.A_STEP
+        while a >= -back - 1e-6 do t[#t + 1] = a; a = a - VF.A_STEP end
+        return t
+    end
+    local function push(name, pre, body)
+        local segs = { { "L", pre } }
+        for _, x in ipairs(body) do segs[#segs + 1] = x end
+        out[#out + 1] = { name = name, segs = segs }
+    end
+    -- 1. recul-demi-tour : (recul droit dans le couloir fini, tracteur ramené au bout du rang) puis U
+    -- 2. demi-tour-tot : U commencé dès que le tracteur est sorti, braquage progressif
+    -- 3. k / k-tot / queue-poisson : quart de tour, alignement, recul droit, quart de tour
+    local shapes = {
+        { name = "recul-demi-tour", early = true, back = VF.BACK_MAX, kind = "u" },
+        { name = "k", early = false, back = 0, kind = "k" },
+        { name = "queue-poisson", early = true, back = VF.BACK_MAX, kind = "k", opposite = true },
+        { name = "k-tot", early = true, back = VF.BACK_MAX, kind = "k" },
+        { name = "demi-tour-tot", early = true, back = 0, kind = "u" },
+        { name = "ampoule", early = false, back = 0, kind = "bulb" },
+        { name = "serrure", early = true, back = 0, kind = "key" },
+        { name = "y", early = true, back = VF.BACK_MAX, kind = "y" }, -- [FP Vigne-Y 1.6.5.8]
+    }
+    for _, sh in ipairs(shapes) do
+        local base = sh.early and shift or 0
+        for _, R in ipairs(rs) do
+            if sh.kind == "u" then
+                for _, sf in ipairs(sh.early and VF.SOFT or { VF.SOFT[1] }) do
+                    local q, du, dv = vfQuarter(R, 1, sf[1], sf[2])
+                    local mid = D - dv - R
+                    if mid >= -1e-6 then
+                        for _, a in ipairs(as(sh.back)) do
+                            local body = {}
+                            for _, x in ipairs(q) do body[#body + 1] = x end
+                            body[#body + 1] = { "L", mid }
+                            body[#body + 1] = { "A", PI / 2, 1, R }
+                            push(sh.name, base + a, body)
+                        end
+                    end
+                end
+            elseif sh.kind == "k" then
+                local sd = sh.opposite and -1 or 1
+                for _, sf in ipairs(sh.early and VF.SOFT or { VF.SOFT[1] }) do
+                    local q, du, dv = vfQuarter(R, sd, sf[1], sf[2])
+                    for _, a in ipairs(as(sh.back)) do
+                        for _, al in ipairs(VF.ALIGNS) do
+                            local rv, last
+                            if sh.opposite then
+                                rv, last = -(D + R + dv + al), { "A", PI / 2, -1, R }
+                            else
+                                rv, last = (D - R) - (dv + al), { "A", PI / 2, 1, R }
+                            end
+                            local body = {}
+                            for _, x in ipairs(q) do body[#body + 1] = x end
+                            body[#body + 1] = { "L", al }
+                            body[#body + 1] = { "L", rv }
+                            body[#body + 1] = last
+                            push(sh.name, base + a, body)
+                        end
+                    end
+                end
+            elseif sh.kind == "bulb" and D < 2 * R then
+                local t = sqrt(max(0, 4 * R * R - ((D + 2 * R) / 2) ^ 2))
+                local al = PI / 2 - atan2(D / 2 + R, t)
+                for _, a in ipairs(as(0)) do
+                    push(sh.name, base + a, { { "A", al, -1, R }, { "A", PI + 2 * al, 1, R }, { "A", al, -1, R } })
+                end
+            -- [FP-DEBUT Vigne-Y 1.6.5.8] Y (couloir suivant à moins de 2 rayons) : arc avant, arc ARRIÈRE braqué de l'autre
+            -- côté (outil traîné : attelage <= K.REV_CURVE_MAX), arc avant
+            elseif sh.kind == "y" and D < 2 * R then
+                local phi = atan2(R - D / 2, sqrt(max(0, 4 * R * R - ((2 * R - D) / 2) ^ 2)))
+                for _, a in ipairs(as(sh.back)) do
+                    push(sh.name, base + a, { { "A", PI / 2 - phi, 1, R }, { "A", -2 * phi, -1, R }, { "A", PI / 2 - phi, 1, R } })
+                end
+            -- [FP-FIN Vigne-Y 1.6.5.8]
+            elseif sh.kind == "key" then
+                for _, bd in ipairs({ 20, 30, 45 }) do
+                    local b = math.rad(bd)
+                    local c = (-2 * R * (1 - math.cos(b)) + 2 * R * math.cos(b) - D) / (2 * math.sin(b))
+                    if c >= 0 then
+                        for _, a in ipairs(as(0)) do
+                            push(sh.name, base + a, { { "A", b, -1, R }, { "L", c }, { "A", PI + 2 * b, 1, R }, { "L", c }, { "A", b, -1, R } })
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- bout d'un tracé (repère u, v, cap) ; morceaux de FieldPlanManeuverShapes ; droites de même sens fusionnées
+local function vfBuild(segs)
+    local u, v, hd = 0, 0, 0
+    local out = {}
+    for _, s in ipairs(segs) do
+        if s[1] == "L" then
+            local len = s[2]
+            if abs(len) > 1e-6 then
+                u, v = u + len * math.cos(hd), v + len * math.sin(hd)
+                local last = out[#out]
+                if last ~= nil and last.t == "S" and last.rev == (len < 0) then
+                    last.len = last.len + abs(len)
+                else
+                    out[#out + 1] = S.line(len)
+                end
+            end
+        else
+            local ang, sd, r = s[2], s[3], s[4]
+            local dh = sd * ang
+            local ch = 2 * r * math.sin(ang / 2)
+            u, v = u + ch * math.cos(hd + dh / 2), v + ch * math.sin(hd + dh / 2)
+            hd = hd + dh
+            -- [FP Vigne-Y 1.6.5.8] ang < 0 : arc en marche arrière (recul braqué voulu, marqué revCurve)
+            local a = S.arc(sd, abs(ang), ang < 0, r)
+            if ang < 0 then a.revCurve = true end
+            out[#out + 1] = a
+        end
+    end
+    return out, u, v, hd
+end
+
+local function vfShapes0(P, sv)
+    local ctx, m, VF = P.ctx, P.m, M.VF
+    local Sx = toTractor(m, ctx.from, P.d0)
+    local Ex = toTractor(m, ctx.to, P.d1)
+    local l0 = left(P.d0)
+    local rel = { x = Ex.x - Sx.x, z = Ex.z - Sx.z }
+    local eu, ev = dot(rel, P.d0), dot(rel, l0)
+    local side = ev >= 0 and 1 or -1
+    local D = abs(ev)
+    -- « tôt » : tracteur juste sorti du rang (outil encore dedans) = recul droit dans le couloir fini depuis la fin de passe
+    local tRear = (m.toolLen or 1.5) / 2 - (m.zTool or 0)
+    local shift = (m.trr + 0.3) - (m.h + m.L + max(tRear, 0) + 0.2)
+    sv.tries = sv.tries or vfTries(P, D, min(0, shift))
+    sv.i = sv.i or 0
+    sv.n = sv.n or 0
+    sv.done = sv.done or {}
+    sv.found = sv.found or {}
+    sv.per = sv.per or {}
+    while sv.i < #sv.tries and sv.n < VF.MAX_EVAL do
+        if sv.n > 0 and starFrameOver() then
+            error(FPPlan.PAUSE, 0)
+        end
+        local i = sv.i + 1
+        local tr = sv.tries[i]
+        -- chaque forme a sa part des essais (une forme qui n'aboutit pas ne prend pas la place des autres)
+        if not sv.done[tr.name] and (sv.per[tr.name] or 0) < VF.PER_SHAPE then
+            local segs, uE, vE, hE = vfBuild(tr.segs)
+            local fin = uE - eu
+            if abs(vE - D) <= VF.LAT_TOL and abs(K.wrap(hE - PI)) <= 1e-3 and fin >= VF.ENTRY then
+                segs[#segs + 1] = S.line(fin)
+                if side < 0 then
+                    segs = S.mirror(segs)
+                end
+                sv.n = sv.n + 1
+                sv.per[tr.name] = (sv.per[tr.name] or 0) + 1
+                local c = evaluate0(P, { kind = "vigne-" .. tr.name, start = Sx, segs = segs, startTool = { x = ctx.from.x, z = ctx.from.z },
+                    endTool = { x = ctx.to.x, z = ctx.to.z }, frame = { sx = Sx.x, sz = Sx.z, ux = P.d0.x, uz = P.d0.z } })
+                -- même test des rangs que la conduite (centres du tracteur et de l'outil, comme l'étoile)
+                if c.valid and type(ctx.vineRows) == "function" then
+                    for _, q in ipairs(c.waypoints) do
+                        if ctx.vineRows(q.x, q.z) then c.valid, c.invalid, c.reason, c.violations = false, true, "tracteur sur un rang", 100 break end
+                    end
+                    if c.valid then
+                        for _, q in ipairs(c.toolPath) do
+                            if ctx.vineRows(q.x, q.z) then c.valid, c.invalid, c.reason, c.violations = false, true, "outil sur un rang", 100 break end
+                        end
+                    end
+                end
+                if c.valid then
+                    sv.done[tr.name] = true
+                    sv.found[#sv.found + 1] = c
+                elseif sv.best == nil or c.violations < sv.best.violations then
+                    sv.best = c
+                end
+            end
+        end
+        sv.i = i
+    end
+    return sv.found, sv.best, sv.n
+end
+
+local function vfShapes1(P)
+    local ctx = P.ctx
+    local k = string.format("vf|%.1f|%.1f|%.1f|%.1f", ctx.from.x, ctx.from.z, ctx.to.x, ctx.to.z)
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    local sv = {}
+    if rp ~= nil then
+        rp.vfState = rp.vfState or {}
+        sv = rp.vfState[k] or {}
+        rp.vfState[k] = sv
+    end
+    local found, best, n = vfShapes0(P, sv)
+    if rp ~= nil then
+        rp.vfState[k] = nil
+    end
+    return { found = found, best = best, n = n }
+end
+
+local function vfShapes(P)
+    local ctx = P.ctx
+    if FPPlan == nil or FPPlan.rp == nil then
+        return vfShapes1(P)
+    end
+    local ok, res = FPPlan.memoCall(string.format("vformes|%.2f|%.2f|%.2f|%.2f", ctx.from.x, ctx.from.z, ctx.to.x, ctx.to.z), false, vfShapes1, P)
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+-- [FP-FIN Vigne-formes 1.6.5.6]
+
 function M.candidates(ctx)
     local P = prepare(ctx)
     local list = {}
@@ -676,8 +1357,10 @@ function M.candidates(ctx)
         end
         if P.m.trailed and P.canReverse then
             -- outil traîné sans place pour l'avance d'alignement complète : équerres aux alignements plus courts (le
-            -- contrôle de l'angle d'attelage dit s'ils suffisent)
-            for _, k in ipairs(M.SHORT_ALIGN) do
+            -- contrôle de l'angle d'attelage dit s'ils suffisent) ; (04/12) vigne : alignements encore plus courts
+            -- et équerres à des rayons plus larges (outil moins braqué, aligné plus vite)
+            local list_ = ctx.vineRows ~= nil and M.SHORT_ALIGN_VINE or M.SHORT_ALIGN
+            for _, k in ipairs(list_) do
                 if anyValid() then
                     break
                 end
@@ -687,7 +1370,47 @@ function M.candidates(ctx)
         if P.canReverse and not anyValid() then
             uturns(P, list, nil, true)
         end
+        if ctx.vineRows ~= nil and P.m.trailed and P.canReverse and not anyValid() then
+            -- [FP Vigne-formes 1.6.5.6] formes fixes avant l'étoile
+            local vf = vfShapes(P)
+            for _, c in ipairs(vf.found) do
+                list[#list + 1] = c
+            end
+            M.log("vigne : formes de bout de rang : %d bonne(s) sur %d essai(s)%s", #vf.found, vf.n or 0,
+                (#vf.found == 0 and vf.best ~= nil) and (" ; plus proche " .. tostring(vf.best.kind) .. " : " .. tostring(vf.best.reason)) or "")
+            if not anyValid() then
+                local c, n = starTurn(P)
+                if c ~= nil then
+                    list[#list + 1] = c
+                    M.log("vigne : demi-tour en etoile %s (%s, %d etats)", c.valid and "trouve" or "refuse", tostring(c.reason or ""), n or 0)
+                end
+            end
+        end
     end
+    -- [FP-DEBUT Vigne-formes 1.6.5.6] (5/12, ligne 2 : branche des coins prise, U et étoile jamais essayés) vigne,
+    -- outil traîné, rien de bon dans la branche des coins : formes fixes puis étoile aussi
+    if ctx.vineRows ~= nil and P.m.trailed and P.canReverse and P.corner then
+        local okAny = false
+        for _, c in ipairs(list) do
+            if c.valid then okAny = true break end
+        end
+        if not okAny then
+            local vf = vfShapes(P)
+            for _, c in ipairs(vf.found) do
+                list[#list + 1] = c
+                okAny = true
+            end
+            M.log("vigne : formes de bout de rang (coin) : %d bonne(s) sur %d essai(s)", #vf.found, vf.n or 0)
+            if not okAny then
+                local c, n = starTurn(P)
+                if c ~= nil then
+                    list[#list + 1] = c
+                    M.log("vigne : demi-tour en etoile %s (%s, %d etats)", c.valid and "trouve" or "refuse", tostring(c.reason or ""), n or 0)
+                end
+            end
+        end
+    end
+    -- [FP-FIN Vigne-formes 1.6.5.6]
     for i, c in ipairs(list) do
         c.order = i
     end
@@ -747,11 +1470,23 @@ end
 
 -- (01/12) vigne : manœuvre qui finit par une ligne droite d'au moins entryMins[i] m dans l'axe du rang suivant
 -- (le plus long qui passe) ; aucune ne passe : manœuvre habituelle
+-- (04/12) calcul étalé : chaque essai = une unité gardée (sinon les essais finis sont refaits à chaque image)
+local function bestUnit(ctx, tag)
+    if FPPlan == nil or FPPlan.rp == nil then
+        return M.best(ctx)
+    end
+    local ok, c, why = FPPlan.memoCall(string.format("aligne|%s|%.2f|%.2f", tostring(tag), ctx.from.x, ctx.from.z), false, M.best, ctx)
+    if not ok then
+        error(c, 0)
+    end
+    return c, why
+end
+
 function M.bestAligned(ctx, entryMins)
     if entryMins ~= nil then
         for _, e in ipairs(entryMins) do
             ctx.entryMin = e
-            local c, why = M.best(ctx)
+            local c, why = bestUnit(ctx, e)
             if c ~= nil and c.valid then
                 c.entryMin = e
                 return c, why
@@ -759,7 +1494,7 @@ function M.bestAligned(ctx, entryMins)
         end
         ctx.entryMin = nil
     end
-    return M.best(ctx)
+    return bestUnit(ctx, "fin")
 end
 
 -- repli invalide : ses points ne doivent jamais emmener l'attelage hors du sol permis (champ, bordure permise,

@@ -69,6 +69,11 @@ T.JUMP_MARGIN = 3           -- m après l'obstacle avant de reprendre le rang
 T.BACKOFF = 8               -- m de recul au plus pour se dégager
 T.BACKOFF_MIN = 2           -- m : moins = pas de recul possible
 T.BACKOFF_STEP = 1          -- m entre deux contrôles du recul
+-- [FP-DEBUT Degagement-braque 1.6.5.5]
+T.BACKOFF_CLEAR = 1.0       -- m gardés avant l'objet vu par le capteur arrière
+T.BACKOFF_ZONE_CLEAR = 0.3  -- m de plus que le rayon d'un obstacle mémorisé (rayon déjà élargi de ZONE_MARGIN)
+T.BACKOFF_ARC_ANGLE = math.rad(30) -- attelage visé au plus pendant un dégagement braqué (outil traîné)
+-- [FP-FIN Degagement-braque 1.6.5.5]
 T.BACKOFF_SAME = 5          -- m : obstacle revu à moins de ça du précédent = le même (plafond des reculs gardé)
 T.RETRY = 10000             -- ms entre deux essais quand rien ne passe
 T.MAX_TRIES = 2             -- essais (calcul, puis après recul) avant de rester sur place
@@ -81,12 +86,21 @@ local sqrt, abs, max = math.sqrt, math.abs, math.max
 -- ------------------------------------------------------------------------------------------------------------
 -- (02/12 soir) rayon des manœuvres recalculées : en vigne, outil porté, braquage à fond du tracteur + FPPlanVines.TURN_MARGIN
 -- (comme le plan) ; ailleurs le rayon du profil
+T.VINE_TRAILED_MARGIN = 0.75 -- m : vigne, outil traîné : braquage du tracteur + 0,75 m (3,3 -> 4,05 m, trace à la main ≈ 4 m)
 function T:vineTurnRadius(p)
     local r0 = tonumber(p.tractorRadius)
-    local hitch = p.hitch
-    if self.opts ~= nil and self.opts.vineRows ~= nil and FPPlanVines ~= nil and FPPlanVines.TURN_MARGIN ~= nil and r0 ~= nil and r0 > 0
-        and (hitch == nil or hitch.kind == nil or hitch.kind == "porte") then
-        return math.min(p.turnRadius or math.huge, r0 + FPPlanVines.TURN_MARGIN)
+    -- (05/12 11h32, vigne 249, Mercury traîné : demi-tour fait à la main en une passe au braquage du tracteur, rayon
+    -- mesuré sur la trace ≈ 4 m au lieu des 5,8 m de l'outil ; rayon des traces validé 11h36) vigne : outil traîné
+    -- aussi au braquage du tracteur + TURN_MARGIN ; l'angle d'attelage est contrôlé par la simulation du catalogue
+    if self.opts ~= nil and self.opts.vineRows ~= nil and FPPlanVines ~= nil and FPPlanVines.TURN_MARGIN ~= nil and r0 ~= nil and r0 > 0 then
+        -- (05/12 12h05 : « les demi-tours sont pris un peu trop serrés », outil traîné) marge VINE_TRAILED_MARGIN
+        local margin = (p.hitch ~= nil and p.hitch.kind ~= nil and p.hitch.kind ~= "porte") and T.VINE_TRAILED_MARGIN or FPPlanVines.TURN_MARGIN
+        return math.min(p.turnRadius or math.huge, r0 + margin)
+    end
+    -- [FP manoeuvre-braquage-reel] arracheuse : rayon réel mesuré s'il est plus grand que la fiche
+    if self.realTurnRadius ~= nil and ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil
+        and ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
+        return self:realTurnRadius(p.turnRadius)
     end
     return p.turnRadius
 end
@@ -104,9 +118,37 @@ function T:onObstacle(o)
         self.backoffObs = { x = o.x, z = o.z }
     end
     self.stats.obstacles = self.stats.obstacles + 1
+    -- [FP Recul-trace-cap] obstacle pendant un recul : point visé au bout du recul et distance qui restait
+    if self.leg ~= nil and self.leg.reverse and self.leg.ref ~= nil and self.reverseLeft ~= nil then
+        local okR, tx, tz, left = pcall(self.reverseLeft, self, self.leg)
+        if okR and left ~= nil then
+            log("%s : obstacle pendant le recul (%s) : point visé (%.1f, %.1f), il restait %.2f m", self:name(),
+                tostring(self.leg.label or self.leg.maneuver or "plan"), tx, tz, left)
+            -- [FP-DEBUT Vigne-piquet-recul-reel 1.6.5.6] (5/12 14h20, 1.6.5.5, vigne 249 ligne 2 : recul de 8 m coupé presque
+            -- tout de suite par un piquet, compté 8 m faits : « pas de place pour reculer ») recul de dégagement compté pour ce
+            -- qu'il a vraiment fait
+            if self.leg.label == "dégagement" and (self.backoffTotal or 0) > 0 then
+                self.backoffTotal = max(0, (self.backoffTotal or 0) - left)
+                log("%s : recul de dégagement interrompu : %.1f m non faits rendus (%.1f m comptés depuis le dernier travail)", self:name(),
+                    left, self.backoffTotal)
+            end
+            -- [FP-FIN Vigne-piquet-recul-reel 1.6.5.6]
+        end
+    end
     self:setState("obstacle")
     log("%s : obstacle %s en (%.1f, %.1f), rayon %.1f m, %s au point %d : arrêt et attente", self:name(), o.what or "", o.x, o.z, o.r or 0,
         inTurn and "pendant un demi-tour" or "sur un rang", self.idx)
+    -- [FP-DEBUT Vigne-contact-recul] (5/12, 1.6.4.0, vigne 249 : avant contre un piquet, « il ne fait pas de marche
+    -- arrière au contact ») contact devant en vigne : recul de dégagement tout de suite (tout droit derrière l'attelage,
+    -- jamais fini dans un rang, BACKOFF au plus), puis nouvel essai ; sinon suite habituelle
+    if o.contact then
+        self.obs.backedOff = true
+        log("%s : vigne : contact devant : recul de dégagement avant de recalculer", self:name())
+        if self:backoff() then
+            return
+        end
+    end
+    -- [FP-FIN Vigne-contact-recul]
 end
 
 function T:updateObstacle(dt)
@@ -188,6 +230,24 @@ end
 -- Obstacle fixe
 -- ------------------------------------------------------------------------------------------------------------
 function T:addObstacleZone(o)
+    -- [FP-DEBUT Vigne-piquet-recul-reel 1.6.5.6] (5/12 14h20, ligne 2 : piquet touché en se replaçant devenu « îlot de
+    -- 4 m », plus aucun demi-tour possible) vigne : un pied de vigne ou un piquet n'est pas un îlot (les rangs sont
+    -- déjà dans le plan, la manœuvre ne passe jamais dessus) ; sonde du jeu sans rien d'autre (muret, arbre, engin)
+    -- autour du point = pas d'îlot
+    if self.opts ~= nil and self.opts.vineRows ~= nil and FPPlanBorder ~= nil and FPPlanBorder.obstacleAt ~= nil then
+        local half = (FieldWorkTaskGame ~= nil and FieldWorkTaskGame.VINE_PROBE_HALF) or 1.5
+        local ok, what = pcall(FPPlanBorder.obstacleAt, o.x, o.z, half, nil, true)
+        local veh = false
+        if self.io ~= nil and self.io.otherVehicleNear ~= nil then
+            local okV, near = pcall(self.io.otherVehicleNear, self.io, o.x, o.z, half + ((FieldWorkTaskGame ~= nil and FieldWorkTaskGame.VINE_VEHICLE_MARGIN) or 2.5))
+            veh = okV and near == true
+        end
+        if ok and what == nil and not veh then
+            log("%s : vigne : obstacle en (%.1f, %.1f) = pied de vigne ou piquet seulement : pas d'îlot", self:name(), o.x, o.z)
+            return nil
+        end
+    end
+    -- [FP-FIN Vigne-piquet-recul-reel 1.6.5.6]
     local r = (o.r or 1) + T.ZONE_MARGIN
     for _, z in ipairs(self.obstacleZones) do
         if abs(z.x - o.x) + abs(z.z - o.z) < 0.5 then
@@ -243,8 +303,66 @@ function T:onLiveTurn(b0, b1, name)
         tostring(name))
     self.obs = { o = nil, invalid = { b0 = b0, b1 = b1 }, live = true, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = true, tries = 0,
         backedOff = false, idx = b0 }
+    if self:vineBackToStake(b0) then -- [FP Vigne-recul-au-piquet]
+        return
+    end
     self:invalidRecalc()
 end
+
+-- [FP-DEBUT Vigne-recul-au-piquet]
+-- (05/12 11h31, vigne 249 : « ta première chose quand tu as le signal de bout de vigne c'est de reculer droit pour
+-- que le piquet de vigne soit entre les roues AV et AR, de là tu peux calculer ton demi-tour ») vigne : au repère de
+-- bout de ligne, recul tout droit dans l'axe du couloir fini jusqu'au milieu de l'empattement au dernier piquet
+-- (fin de la passe), puis demi-tour calculé sur place depuis cette pose
+T.VINE_STAKE_BACK_MIN = 0.3 -- m : en dessous, pas de recul
+T.VINE_STAKE_BACK_MAX = 12  -- m : recul au plus
+function T:vineBackToStake(b0)
+    if self.opts == nil or self.opts.vineRows == nil then
+        return false
+    end
+    -- (05/12 11h37) tous les outils de vigne sauf la prétailleuse
+    if self.vineTaille ~= nil and self:vineTaille() then
+        return false
+    end
+    local a, b = self.wps[b0 - 2], self.wps[b0 - 1]
+    if a == nil or b == nil then
+        return false
+    end
+    local dx, dz = F.norm(b.x - a.x, b.z - a.z)
+    local g = self.geo
+    local px, pz, hx, hz = self.io:tractorPose()
+    local ox, oz = self.io:toolPose()
+    -- [FP-DEBUT Vigne-recul-roues-AR]
+    -- recul droit jusqu'à ce que le dernier piquet soit aux roues arrière du tracteur (essieu arrière = point de
+    -- conduite), sans limite à l'empattement
+    local len = (px - b.x) * dx + (pz - b.z) * dz
+    if len < T.VINE_STAKE_BACK_MIN then
+        return false
+    end
+    len = math.min(len, T.VINE_STAKE_BACK_MAX)
+    -- [FP-FIN Vigne-recul-roues-AR]
+    if self.toolCmd == "down" then
+        self:toolUp("bout de rang de vigne", self.idx)
+    end
+    local leg
+    if g.trailed and ox ~= nil then
+        local k0 = (ox - b.x) * dx + (oz - b.z) * dz -- recul droit dans l'axe du rang
+        leg = self:virtualLeg({ { x = b.x + dx * k0, z = b.z + dz * k0 }, { x = b.x + dx * (k0 - len), z = b.z + dz * (k0 - len) } }, true, "tool", "recul au piquet", F.REVERSE_SPEED_TRAILED, true)
+    else
+        leg = self:virtualLeg({ { x = px, z = pz }, { x = px - dx * len, z = pz - dz * len } }, true, "tractor", "recul au piquet", F.REVERSE_SPEED, true)
+    end
+    leg.after = "vineturn"
+    self.leg = nil
+    self.queue = { leg }
+    self.joinIdx = nil
+    self:setState("recul")
+    log("%s : vigne : recul droit de %.1f m, dernier piquet aux roues arrière, puis demi-tour calculé", self:name(), len)
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(string.format("[AD-DemiTourVigne] %s : recul droit de %.1f m au dernier piquet (%.1f, %.1f) avant le demi-tour", self:name(), len, b.x, b.z))
+    end
+    return true
+end
+-- [FP-FIN Vigne-recul-au-piquet]
 
 -- manœuvre recalculée (catalogue, contexte réel) jusqu'au premier point après la manœuvre ; sinon chemin au plus près
 -- sur le champ ; sinon reste sur place (« Obstacle au demi-tour ») et réessaie
@@ -368,7 +486,55 @@ function T:liveFree()
     end
 end
 
+-- [FP Vigne-entree-place] place libre (m) derrière le début de rang w, sens du rang (dx, dz) : premier obstacle ou point
+-- hors du sol permis, par pas de ENTRY_ROOM_STEP, ENTRY_ROOM_MAX au plus
+T.ENTRY_ROOM_MARGIN = 1.0 -- m gardés avant l'obstacle
+T.ENTRY_ROOM_STEP = 0.5
+T.ENTRY_ROOM_MAX = 15
+function T:vineEntryRoom(w, dx, dz, obstacleAt)
+    if w == nil or dx == nil then
+        return nil
+    end
+    local half = math.max(0.8, (self.vehicle ~= nil and self.vehicle.size ~= nil and tonumber(self.vehicle.size.width) or 1.6) / 2)
+    local s = T.ENTRY_ROOM_STEP
+    while s <= T.ENTRY_ROOM_MAX do
+        local x, z = w.x - dx * s, w.z - dz * s
+        if not self.io:pointAllowed(x, z) then
+            return s - T.ENTRY_ROOM_STEP
+        end
+        if obstacleAt ~= nil then
+            local ok, hit = pcall(obstacleAt, x, z, half)
+            if ok and hit ~= nil and hit ~= false then
+                return s - T.ENTRY_ROOM_STEP
+            end
+        end
+        s = s + T.ENTRY_ROOM_STEP
+    end
+    return T.ENTRY_ROOM_MAX
+end
+
 -- manœuvre recalculée (catalogue) de la pose actuelle au début du rang L, l'obstacle en îlot ; true si retenue
+-- [FP-DEBUT Vigne-demi-tour-etale]
+function T.vineClock()
+    if getTimeSec ~= nil then
+        return getTimeSec()
+    end
+    return os.clock()
+end
+
+-- image suivante d'un demi-tour de vigne en cours de calcul : tracteur arrêté ; fini sans demi-tour = chemin
+function T:vineCalcStep()
+    local vc = self.vineCalc
+    local done = self:catalogDetour(vc.L)
+    if self.vineCalc ~= nil then
+        return
+    end
+    if not done then
+        self:startJoin(math.min(vc.L + 1, #self.wps), self.obstacleZones, "après le demi-tour de vigne impossible")
+    end
+end
+-- [FP-FIN Vigne-demi-tour-etale]
+
 function T:catalogDetour(L)
     local M, O = FPManeuver, FPPlanOrder
     local g = self.geo
@@ -393,11 +559,55 @@ function T:catalogDetour(L)
             sideEntry = (fm + bm) / 2 + FPPlanVines.ROW_END_CLEAR + FPPlanVines.LOWER_BEFORE + fm - bm
         end
     end
+    -- [FP Vigne-demi-tour-plan] vigne, demi-tour sur place : le demi-tour rangé dans le plan (valide à son calcul) est
+    -- suivi tel quel, sans recalcul (le capteur avant veille toujours) ; recalcul seulement s'il était invalide
+    if vine then
+        local mk = nil
+        local inv = self.obs ~= nil and self.obs.live and self.obs.invalid or nil
+        for i = inv ~= nil and inv.b0 or 1, inv ~= nil and inv.b1 or 0 do
+            if self.wps[i] ~= nil and self.wps[i].liveTurn then
+                mk = self.wps[i]
+                break
+            end
+        end
+        if mk ~= nil and FieldWorkTask.VINE_PLAN_TURN and not (mk.previewValid and type(mk.preview) == "table" and #mk.preview >= 2) then
+            log("%s : vigne : demi-tour du plan pas suivi (valide au calcul %s, %d point(s) d'aperçu) : recalcul", self:name(),
+                tostring(mk.previewValid == true), type(mk.preview) == "table" and #mk.preview or 0)
+        end
+        -- (05/12 11h15, vigne 249 : demi-tours rangés partis loin au bout, à travers le chemin) en vigne comme en champ, le
+        -- demi-tour est toujours calculé sur place au bout de la ligne, d'après la vraie pose : jamais repris du plan
+        if mk ~= nil and FieldWorkTask.VINE_PLAN_TURN and mk.previewValid and type(mk.preview) == "table" and #mk.preview >= 2 then
+            log("%s : vigne : demi-tour du plan suivi sans recalcul (%d points, valide au calcul du plan)", self:name(), #mk.preview)
+            -- [FP Vigne-demi-tour-trace] écart entre la vraie pose et le départ du demi-tour du plan
+            local q1 = mk.preview[1]
+            log("%s : vigne : outil en (%.1f, %.1f) cap %.0f°, départ du demi-tour du plan (%.1f, %.1f), écart %.2f m, fin (%.1f, %.1f), début du rang (%.1f, %.1f)",
+                self:name(), ox, oz, math.deg(math.atan2(hz, hx)), q1.x, q1.z, sqrt((ox - q1.x) ^ 2 + (oz - q1.z) ^ 2),
+                mk.preview[#mk.preview].x, mk.preview[#mk.preview].z, self.wps[L].x, self.wps[L].z)
+            if self:queueDetourPoints(L, mk.preview, mk.maneuver or "demi-tour du plan", sideX) then
+                return true
+            end
+        end
+    end
     local dx, dz = F.moveDir(self.wps, L)
+    -- [FP-DEBUT Vigne-demi-tour-large]
+    -- (05/12 12h08, dessin : le demi-tour serré tout contre le bout des rangs (rouge) ne va pas ; sortir droit
+    -- du rang (vert), tourner large en U (bleu), rentrer droit (vert)) vigne, outil traîné : rayon = la moitié de
+    -- l'écart entre le couloir fini et le suivant (U complet), jamais sous le rayon de braquage
+    local vRad = self:vineTurnRadius(p)
+    if vine and g.trailed and vRad ~= nil then
+        local lat = math.abs((w.x - ox) * -dz + (w.z - oz) * dx)
+        if lat / 2 > vRad and self.vineSmallTurn ~= L then
+            vRad = lat / 2
+        end
+        if self.vineCalc == nil or self.vineCalc.L ~= L then
+            log("%s : vigne : demi-tour en U, écart des couloirs %.1f m, rayon %.1f m", self:name(), lat, vRad)
+        end
+    end
+    -- [FP-FIN Vigne-demi-tour-large]
     local ctx = {
         from = { x = ox, z = oz, dir = { x = hx, z = hz } },
         to = { x = w.x, z = w.z, dir = { x = dx, z = dz } },
-        turnRadius = self:vineTurnRadius(p), width = p.width, frontMarker = p.frontMarker, backMarker = p.backMarker, hitch = p.hitch,
+        turnRadius = vRad, width = p.width, frontMarker = p.frontMarker, backMarker = p.backMarker, hitch = p.hitch,
         canReverse = p.canReverse ~= false, field = field, islands = self:islandsWithObstacles(), outside = self.opts.outside,
         offsetX = p.offsetX,
         -- (23/11, 1.2.5.0) poteaux et arbres près du bord, comme au calcul du plan
@@ -408,11 +618,54 @@ function T:catalogDetour(L)
         obstHalf = vine and FPManeuverCheck ~= nil and FPManeuverCheck.OBST_HALF_VINE or nil,
         sideToolX = sideX,
         sideEntry = sideEntry,
+        vineRows = self.opts.vineRows, -- (03/12) jamais de recul dans un couloir de vigne
         free = self:liveFree(),
+        -- [FP-DEBUT arracheuse-demi-tours] arracheuse : entrée en avant dans le rang (FPManeuver, FPManeuverCheck)
+        rootTurn = (self.opts.vineRows == nil and ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil
+            and ADFieldWorkMode.isRootHarvester(self.vehicle, false)) or nil,
+        -- [FP-FIN arracheuse-demi-tours]
+        liveTurn = true, -- [FP arracheuse-demi-tour-loin] demi-tour calculé au bout de la ligne (pas au plan)
     }
     -- (01/12) vigne : arrivée alignée dans le rang (ligne droite avant le premier piquet)
     local entryMins = self.opts.vineRows ~= nil and FPPlanVines ~= nil and M.bestAligned ~= nil and FPPlanVines.ENTRY_ALIGN or nil
+    -- [FP Vigne-entree-place] (4/12 22h08 : « si ya 8 m jusqu'au muret profite de 7 m de place, pas de 4 m ») ligne
+    -- droite avant le rang : toute la place libre derrière le début du rang (jusqu'au premier obstacle ou au bord permis)
+    -- moins ENTRY_ROOM_MARGIN, essayée d'abord ; sinon les longueurs habituelles
+    if entryMins ~= nil then
+        local room = self:vineEntryRoom(w, dx, dz, ctx.obstacleAt)
+        local want = room ~= nil and math.floor(room - T.ENTRY_ROOM_MARGIN) or nil
+        if want ~= nil and want > (entryMins[1] or 0) then
+            local list = { want }
+            for _, e in ipairs(entryMins) do
+                list[#list + 1] = e
+            end
+            entryMins = list
+        end
+        if self.vineCalc == nil or self.vineCalc.L ~= L then
+            log("%s : vigne : place libre avant le rang %.1f m : ligne droite essayée %s m", self:name(), room or -1, table.concat(entryMins, ", "))
+        end
+    end
     local ok, cand, why
+    -- [FP-DEBUT Vigne-demi-tour-etale]
+    -- (05/12, vérification 1.6.4.4) vigne : demi-tour calculé sur place étalé sur plusieurs images (pas de coroutine en
+    -- jeu) : calcul rejoué à chaque image (FPPlan.rp, budget FPPlan.REPLAY_BUDGET_MS), recherche en étoile reprise où
+    -- elle s'était arrêtée, gardée par la tâche (starCache) ; tracteur arrêté au bout du rang pendant le calcul
+    local vc = nil
+    if vine and FPPlan ~= nil and FPPlan.PAUSE ~= nil then
+        vc = self.vineCalc
+        if vc == nil or vc.L ~= L then
+            vc = { L = L, rp = { level = { seq = 0, memo = {} }, fresh = 0 }, starCache = {}, frames = 0 }
+            self.vineCalc = vc
+        end
+        ctx.starCache = vc.starCache
+        local rp = vc.rp
+        rp.level.seq, rp.fresh = 0, 0
+        rp.clock = T.vineClock
+        rp.t0 = T.vineClock()
+        rp.budget = FPPlan.REPLAY_BUDGET_MS or 10
+        FPPlan.rp = rp
+    end
+    -- [FP-FIN Vigne-demi-tour-etale]
     if entryMins ~= nil then
         ok, cand, why = pcall(M.bestAligned, ctx, entryMins)
         if ok and cand ~= nil and cand.valid ~= false then
@@ -421,14 +674,145 @@ function T:catalogDetour(L)
     else
         ok, cand, why = pcall(M.best, ctx)
     end
+    -- [FP-DEBUT Vigne-demi-tour-etale]
+    if vc ~= nil then
+        FPPlan.rp = nil
+        vc.frames = vc.frames + 1
+        if not ok and cand == FPPlan.PAUSE then
+            return true -- calcul repris à l'image suivante (FieldWorkTask:update -> T:vineCalcStep)
+        end
+        self.vineCalc = nil
+        if ADTraces ~= nil and ADTraces.add ~= nil then
+            ADTraces.add(string.format("[AD-DemiTourVigne] %s : demi-tour calculé sur place en %d image(s)", self:name(), vc.frames))
+        end
+    end
+    -- [FP-FIN Vigne-demi-tour-etale]
+    -- [FP Vigne-demi-tour-large] U large impossible (muret proche, couloirs écartés) : nouvel essai au rayon serré
+    if (not ok or cand == nil or cand.valid == false) and vine and g.trailed and self.vineSmallTurn ~= L
+        and (tonumber(ctx.turnRadius) or 0) > (self:vineTurnRadius(p) or 0) + 0.01 then
+        self.vineSmallTurn = L
+        log("%s : vigne : demi-tour en U de %.1f m impossible : nouvel essai au rayon de braquage %.1f m", self:name(), ctx.turnRadius, self:vineTurnRadius(p) or -1)
+        return self:catalogDetour(L)
+    end
     if not ok or cand == nil or cand.valid == false then
         log("%s : manœuvre recalculée impossible (%s)", self:name(), tostring(ok and (why or (cand and cand.reason)) or cand))
+        -- [FP Vigne-demi-tour-trace] données du recalcul refusé
+        log("%s : recalcul refusé : outil (%.1f, %.1f) cap %.0f°, tracteur (%.1f, %.1f), vers (%.1f, %.1f) cap %.0f°, rayon %.1f m, %d îlot(s) dont %d obstacle(s) vu(s), vigne %s",
+            self:name(), ox, oz, math.deg(math.atan2(hz, hx)), px, pz, w.x, w.z, math.deg(math.atan2(dz, dx)), tonumber(ctx.turnRadius) or -1,
+            #ctx.islands, #self.obstacleZones, tostring(vine))
+        for _, z in ipairs(self.obstacleZones) do
+            log("%s : recalcul refusé : obstacle vu en (%.1f, %.1f), îlot de %.1f m", self:name(), z.x, z.z, 2 * (z.radius or 0))
+        end
         return false
     end
     local okP, pts = pcall(O.candidatePoints, {}, ctx, cand)
     if not okP or type(pts) ~= "table" or #pts < 2 then
         return false
     end
+    if vine then
+        pts = self:vineEntryOnAxis(pts, w, dx, dz, cand.entryMin)
+    end
+    -- [FP-DEBUT arracheuse-demi-tours] entrée en avant : manœuvre coupée quand l'arracheur arrive au début du rang ;
+    -- la suite du rang est conduite outil baissé (baisse au point L), l'alignement se finit en roulant
+    if ctx.rootTurn and cand.entryAdvance ~= nil then
+        local cut = nil
+        for i = #pts, 2, -1 do
+            if pts[i].reverse == true then
+                break
+            end
+            if (pts[i].x - w.x) * dx + (pts[i].z - w.z) * dz >= -0.5 then
+                cut = i
+            end
+        end
+        if cut ~= nil and cut < #pts then
+            local kept = {}
+            for i = 1, cut do
+                kept[i] = pts[i]
+            end
+            log("%s : arracheuse : %s, entrée en avant, arracheur baissé au début du rang (%d points gardés sur %d, passe avancée de %.1f m au calcul)",
+                self:name(), tostring(cand.kind), cut, #pts, cand.entryAdvance)
+            pts = kept
+        end
+    end
+    -- [FP-FIN arracheuse-demi-tours]
+    return self:queueDetourPoints(L, pts, cand.kind, sideX)
+end
+
+-- [FP-DEBUT Vigne-entree-sur-l-axe]
+-- vigne : la fin du demi-tour finit exactement sur l'axe du couloir suivant (ligne de départ), droite et parallèle,
+-- sur la longueur de la ligne droite d'entrée (au moins T.VINE_AXIS_ENTRY) ; raccord de T.VINE_AXIS_BLEND m
+T.VINE_AXIS_ENTRY = 4
+T.VINE_AXIS_BLEND = 2
+T.VINE_AXIS_MAX_SIDE = 2.5 -- m : au-delà, fin du demi-tour laissée telle quelle
+function T:vineEntryOnAxis(pts, w, dx, dz, entryMin)
+    local E = math.max(T.VINE_AXIS_ENTRY, tonumber(entryMin) or 0)
+    local function along(q)
+        return ((q.tx or q.x) - w.x) * dx + ((q.tz or q.z) - w.z) * dz
+    end
+    local function side(q)
+        return ((q.tx or q.x) - w.x) * -dz + ((q.tz or q.z) - w.z) * dx
+    end
+    local last = pts[#pts]
+    if last.reverse == true or math.abs(side(last)) > T.VINE_AXIS_MAX_SIDE then
+        return pts
+    end
+    local k = nil
+    for i = #pts, 1, -1 do
+        if pts[i].reverse == true or along(pts[i]) <= -(E + T.VINE_AXIS_BLEND) then
+            k = i
+            break
+        end
+    end
+    if k == nil or math.abs(side(pts[k])) > T.VINE_AXIS_MAX_SIDE then
+        return pts
+    end
+    local before = side(last)
+    -- outil traîné : sur la droite finale il suit l'axe à la distance tracteur-outil de la fin du demi-tour
+    local back = 0
+    if last.tx ~= nil then
+        back = math.sqrt((last.tx - last.x) ^ 2 + (last.tz - last.z) ^ 2)
+    end
+    local out = {}
+    for i = 1, k do
+        out[i] = pts[i]
+    end
+    local function put(tx, tz, ox, oz)
+        local q = {}
+        for key, v in pairs(last) do
+            q[key] = v
+        end
+        q.tx, q.tz, q.x, q.z = tx, tz, ox, oz
+        q.reverse = false
+        out[#out + 1] = q
+    end
+    -- raccord pts[k] -> axe à -E, échantillonné tous les 1 m
+    local pk = pts[k]
+    local ax0, az0 = w.x - dx * E, w.z - dz * E
+    local otx, otz = ax0 - dx * back, az0 - dz * back
+    local span = math.sqrt(((pk.tx or pk.x) - ax0) ^ 2 + ((pk.tz or pk.z) - az0) ^ 2)
+    local n = math.max(1, math.ceil(span))
+    for j = 1, n - 1 do
+        local f = j / n
+        put((pk.tx or pk.x) + (ax0 - (pk.tx or pk.x)) * f, (pk.tz or pk.z) + (az0 - (pk.tz or pk.z)) * f,
+            pk.x + (otx - pk.x) * f, pk.z + (otz - pk.z) * f)
+    end
+    for sAx = -E, 0.001, 1 do
+        local ax, az = w.x + dx * sAx, w.z + dz * sAx
+        put(ax, az, ax - dx * back, az - dz * back)
+    end
+    log("%s : vigne : fin du demi-tour posée sur l'axe du couloir (%.1f m droits, écart corrigé %.2f m)", self:name(), E, before)
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(string.format("[AD-DemiTourVigne] %s : entrée sur l'axe du couloir, %.1f m droits, écart corrigé %.2f m", self:name(), E, before))
+    end
+    return out
+end
+-- [FP-FIN Vigne-entree-sur-l-axe]
+
+-- tronçons d'une manœuvre (points outil x, z ; tracteur tx, tz ; reverse) jusqu'au début du rang L ; true si retenue
+function T:queueDetourPoints(L, pts, kind, sideX)
+    local g = self.geo
+    local w = self.wps[L]
+    local cand = { kind = kind }
     -- jamais hors du champ (et de sa bordure permise)
     if self.io.onField ~= nil then
         -- outil de côté (prétailleuse) : ses brosses longent le rang, le rang ne compte que pour le tracteur
@@ -495,6 +879,7 @@ function T:catalogDetour(L)
         legs[#legs].cusp = false
     end
     for _, leg in ipairs(legs) do
+        leg.detourL = L -- [FP manoeuvre-recul-de-travers] début du rang visé, pour un recalcul en cours de manœuvre
         self:queueLeg(leg)
     end
     self.joinIdx = math.min(L + 1, #self.wps)
@@ -526,6 +911,18 @@ function T:vineReposition(L, why)
     if L == nil then
         L = self.an.nextLower[math.max(1, self.idx - 1)]
     end
+    -- [FP-DEBUT Vigne-repos-en-cours]
+    -- (05/12 12h03, 1.6.4.7 : 3 repositionnements en 120 ms, un par image, sans bouger, chacun remplaçant l'avance ou le
+    -- recul du précédent, puis « Pas aligné à l'entrée du rang ») repositionnement en cours pour ce rang, pas fini, et
+    -- tracteur pas bougé de VINE_REPOS_STILL m : ni relancé ni compté
+    local bx, bz = self.io:tractorPose()
+    local busy = self.vineReposBusy
+    if busy ~= nil and busy.L == L and bx ~= nil and (self.leg ~= nil or #self.queue > 0)
+        and (bx - busy.x) ^ 2 + (bz - busy.z) ^ 2 < T.VINE_REPOS_STILL ^ 2 then
+        return
+    end
+    self.vineReposBusy = { L = L, x = bx, z = bz }
+    -- [FP-FIN Vigne-repos-en-cours]
     self.vineAlign = nil
     self.vineGateOk = nil
     self.io.vineGateArmed = false
@@ -663,6 +1060,122 @@ function T:backoff()
     self:setState("recul")
     return true
 end
+
+-- [FP-DEBUT Degagement-braque 1.6.5.5]
+-- (5/12 13h11-13h12, 1.6.5.2, vigne 249 ligne 8, point 236 : recul de dégagement droit dans l'axe de l'outil, droit
+-- dans le muret (798.8, 305.4), deux fois, puis « Obstacle au demi-tour ». Le dégagement doit se réorienter
+-- vers où il n'y a aucun obstacle, pas reculer droit puis s'arrêter devant.) Outil traîné : reculs droit, braqués à
+-- gauche et à droite (attelage <= 30°, à fond et à moitié) essayés ; chacun suivi par le bout de l'outil, mètre par
+-- mètre : sol permis, loin des obstacles mémorisés, et capteur arrière lancé sur la même courbe (5 m). Le plus long
+-- libre est pris (à longueur égale le moins braqué) ; moins de BACKOFF_MIN partout = « pas de place pour reculer ».
+
+-- longueur libre d'un recul de l'outil sur un arc de courbure c (c > 0 : vers la gauche du sens de marche arrière)
+function T:backoffArcFree(c, maxLen)
+    local g = self.geo
+    local ox, oz, ux, uz = self.io:toolPose()
+    local rear = (g.toolLen or 2) / 2
+    local px, pz, dx, dz = ox, oz, -ux, -uz
+    local pts = { { x = px, z = pz } }
+    local len, why = 0, nil
+    while len + T.BACKOFF_STEP <= maxLen do
+        local a = c * T.BACKOFF_STEP
+        local ca, sa = math.cos(a), math.sin(a)
+        local nx, nz = px + dx * T.BACKOFF_STEP, pz + dz * T.BACKOFF_STEP
+        local ndx, ndz = dx * ca + dz * sa, dz * ca - dx * sa
+        local rx, rz = nx + ndx * rear, nz + ndz * rear
+        if not self.io:pointAllowed(rx, rz) then
+            why = "hors du sol permis"
+            break
+        end
+        local hit = nil
+        for _, zo in ipairs(self.obstacleZones or {}) do
+            if sqrt((zo.x - rx) ^ 2 + (zo.z - rz) ^ 2) < (zo.radius or 1) + T.BACKOFF_ZONE_CLEAR then
+                hit = zo
+                break
+            end
+        end
+        if hit ~= nil then
+            why = string.format("obstacle mémorisé en (%.1f, %.1f)", hit.x, hit.z)
+            break
+        end
+        px, pz, dx, dz = nx, nz, ndx, ndz
+        pts[#pts + 1] = { x = px, z = pz }
+        len = len + T.BACKOFF_STEP
+    end
+    -- capteur arrière sur la même courbe, depuis le bout de l'outil
+    local io = self.io
+    if io.levelRay ~= nil then
+        if io.rayCache ~= nil then io.rayCache.AR = nil end
+        local okR, dR = pcall(io.levelRay, io, ox - ux * rear, oz - uz * rear, -ux, -uz, io:tractorHalf(), "AR", c)
+        if io.rayCache ~= nil then io.rayCache.AR = nil end
+        if okR and dR ~= nil then
+            local cap = math.max(0, math.floor((dR - T.BACKOFF_CLEAR) / T.BACKOFF_STEP) * T.BACKOFF_STEP)
+            if len > cap then
+                len = cap
+                why = string.format("objet vu à %.1f m (capteur)", dR)
+                while #pts > len / T.BACKOFF_STEP + 1 do
+                    pts[#pts] = nil
+                end
+            end
+        end
+    end
+    return len, pts, why
+end
+
+local baseBackoffArc = T.backoff
+function T:backoff()
+    local g = self.geo
+    if not g.trailed then
+        return baseBackoffArc(self)
+    end
+    local left = T.BACKOFF - (self.backoffTotal or 0)
+    local maxLen = math.min(T.BACKOFF, math.floor(left))
+    if maxLen < T.BACKOFF_MIN then
+        log("%s : pas de place pour reculer (déjà %.0f m reculés depuis le dernier travail)", self:name(), self.backoffTotal or 0)
+        return false
+    end
+    local k = math.tan(T.BACKOFF_ARC_ANGLE) / math.max(g.L or 3, 1)
+    local best, bestC, bestPts = -1, 0, nil
+    local parts = {}
+    for _, c in ipairs({ 0, k, -k, k / 2, -k / 2 }) do
+        local len, pts, why = self:backoffArcFree(c, maxLen)
+        parts[#parts + 1] = string.format("%s %.0f m%s", c == 0 and "droit" or string.format("%s %.0f°", c > 0 and "gauche" or "droite",
+            math.deg(math.atan(math.abs(c) * math.max(g.L or 3, 1)))), len, why ~= nil and (" (" .. why .. ")") or "")
+        if len > best then
+            best, bestC, bestPts = len, c, pts
+        end
+    end
+    log("%s : dégagement : %s", self:name(), table.concat(parts, ", "))
+    if best < T.BACKOFF_MIN then
+        log("%s : pas de place pour reculer (aucun sens libre sur %.0f m)", self:name(), T.BACKOFF_MIN)
+        return false
+    end
+    -- vigne : pas de recul qui finit dans un couloir entre deux rangs (règle Vigne-pas-de-recul-dans-le-rang 1.5.8.7)
+    local vr = self.opts ~= nil and self.opts.vineRows or nil
+    local last = bestPts[#bestPts]
+    local prev = bestPts[#bestPts - 1] or bestPts[1]
+    if vr ~= nil and FPPlanVines ~= nil and FPPlanVines.inLane ~= nil and last ~= nil then
+        local ex, ez = prev.x - last.x, prev.z - last.z
+        local n = sqrt(ex * ex + ez * ez)
+        if n > 1e-6 then
+            local ok, inside = pcall(FPPlanVines.inLane, vr, last.x, last.z, ex / n, ez / n)
+            if ok and inside then
+                log("%s : vigne : pas de recul de dégagement : il finirait dans le rang", self:name())
+                return false
+            end
+        end
+    end
+    self.backoffTotal = (self.backoffTotal or 0) + best
+    local leg = self:virtualLeg(bestPts, true, "tool", "dégagement", F.REVERSE_SPEED_TRAILED, true)
+    leg.after = "retry"
+    self.leg = nil
+    self.queue = { leg }
+    self.joinIdx = nil
+    log("%s : recul de %.0f m %s pour se dégager", self:name(), best, bestC == 0 and "droit" or (bestC > 0 and "braqué à gauche" or "braqué à droite"))
+    self:setState("recul")
+    return true
+end
+-- [FP-FIN Degagement-braque 1.6.5.5]
 
 -- (21/11, Lexion champ 56) récolteuse (moissonneuse-batteuse ou ensileuse, jamais un autre outil) dont le calcul de
 -- chemin vers le début d'une ligne vient d'échouer : le nouvel essai peut traverser la culture en dernier recours

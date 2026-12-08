@@ -54,6 +54,7 @@ T.ARRIVE_EXTRA = 1
 -- de chemin refusait la cible (« emmurée ») et le tracteur roulait un trajet partiel vers les arbres ; même contrôle
 -- d'obstacles fixes que le bord du plan (FPPlanBorder.obstacleAt), APPROACH_OBST_HALF m autour de l'axe
 T.APPROACH_OBST_HALF = 2.5
+T.DIRECT_OBST_ALL = true -- [FP chemin-direct-obstacles] obstacles fixes contrôlés sur le chemin direct de toutes les machines
 function T:approachObstacle(x, z)
     if FPPlanBorder == nil or FPPlanBorder.obstacleAt == nil then
         return false
@@ -210,13 +211,37 @@ function T:directPath(ax, az, dx, dz, zones)
         end
         -- (01/12, vigne 249 : demi-tour impossible côté muret, chemin direct de secours monté sur le muret bas)
         -- vigne : muret, poteaux, arbres sur le chemin direct (tracteur et outil) : refusé, le chercheur de chemin prend le relais
-        if vine and (self:approachObstacle(p.x, p.z) or self:approachObstacle(bx, bz)
+        -- [FP chemin-direct-obstacles] (07/12, champ 56 : chemin de secours de la Varitron contre la grange) toutes
+        -- les machines : chemin direct refusé sur un obstacle fixe (bâtiment, arbre, poteau)
+        if (vine or T.DIRECT_OBST_ALL) and (self:approachObstacle(p.x, p.z) or self:approachObstacle(bx, bz)
             or self:approachObstacle((p.x + q.x) / 2, (p.z + q.z) / 2)) then
             log("%s : chemin direct refusé : obstacle fixe vers (%.0f, %.0f)", self:name(), p.x, p.z)
             return nil
         end
+        -- vigne : pieds de vigne sur le chemin direct (tracteur ou outil), même hors des rangs connus : refusé
+        if vine and (self:directPlantAt(p.x, p.z, ux, uz) or self:directPlantAt(bx, bz, ux, uz)) then
+            log("%s : chemin direct refusé : pieds de vigne vers (%.1f, %.1f)", self:name(), p.x, p.z)
+            return nil
+        end
     end
     return pts
+end
+
+-- vigne : true si un pied de vigne est à moins de END_PROBE_HALF m du point (largeur du tracteur) ; dans un
+-- couloir, dans l'axe (hx, hz), les pieds des deux rangs voisins sont normaux : pas de refus
+function T:directPlantAt(x, z, hx, hz)
+    if FPPlanBorder == nil or FPPlanBorder.obstacleAt == nil then
+        return false
+    end
+    if FPPlanVines ~= nil and FPPlanVines.inLane ~= nil and self.opts ~= nil and self.opts.vineRows ~= nil then
+        local okL, inside = pcall(FPPlanVines.inLane, self.opts.vineRows, x, z, hx, hz)
+        if okL and inside == true then
+            return false
+        end
+    end
+    local half = FPPlanVines ~= nil and FPPlanVines.END_PROBE_HALF or 1.0
+    local ok, what = pcall(FPPlanBorder.obstacleAt, x, z, half, nil, false)
+    return ok and what ~= nil
 end
 
 -- chemin direct puis ligne d'approche ; true si retenu

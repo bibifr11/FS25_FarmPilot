@@ -187,4 +187,53 @@ if ADHarvestManager ~= nil and ADHarvestManager.isHarvesterActive ~= nil then
 end
 -- [FP-FIN Epinard-benne 1.4.3.7]
 
+-- [FP-DEBUT bennes-apres-entree] (06/12) aucune benne appelée avant la fin des passes d'entrée (toutes les machines de
+-- récolte de notre plan, jamais l'ensileuse) ; trémie pleine à l'arrêt : appel quand même
+function S.entryPending(vehicle)
+    if vehicle == nil or (vehicle.ad ~= nil and vehicle.ad.isChopper) or FieldWorkTaskHarvest == nil
+        or FieldWorkTaskHarvest.entryPending == nil then
+        return false
+    end
+    local t = S.taskOf(vehicle)
+    if t == nil then
+        return false
+    end
+    local pending = FieldWorkTaskHarvest.entryPending(t) == true
+    if pending and not t.fpEntryCallLogged then
+        t.fpEntryCallLogged = true
+        if FPPlan ~= nil and FPPlan.log ~= nil then
+            FPPlan.log("%s : passes d'entrée en cours (jusqu'au point %d) : aucune benne appelée avant leur fin",
+                tostring(vehicle.getName ~= nil and vehicle:getName() or "?"), tonumber(t.fpEntryEnd) or 0)
+        end
+    elseif not pending and t.fpEntryCallLogged == true and t.fpEntryEnd ~= nil and (t.idx or 1) >= t.fpEntryEnd then
+        t.fpEntryCallLogged = false
+        if FPPlan ~= nil and FPPlan.log ~= nil then
+            FPPlan.log("%s : passes d'entrée finies : les bennes peuvent être appelées",
+                tostring(vehicle.getName ~= nil and vehicle:getName() or "?"))
+        end
+    end
+    return pending
+end
+
+if ADHarvestManager ~= nil and ADHarvestManager.isHarvesterActive ~= nil then
+    local baseActiveEntry = ADHarvestManager.isHarvesterActive
+    function ADHarvestManager.isHarvesterActive(harvester)
+        if S.entryPending(harvester) then
+            return false
+        end
+        return baseActiveEntry(harvester)
+    end
+end
+
+if ADHarvestManager ~= nil and ADHarvestManager.doesHarvesterNeedUnloading ~= nil then
+    local baseNeedEntry = ADHarvestManager.doesHarvesterNeedUnloading
+    function ADHarvestManager.doesHarvesterNeedUnloading(harvester, ignorePipe)
+        if S.entryPending(harvester) then
+            return false
+        end
+        return baseNeedEntry(harvester, ignorePipe)
+    end
+end
+-- [FP-FIN bennes-apres-entree]
+
 return S

@@ -48,8 +48,9 @@ ADLogSwitches.CATS = {
     divers = 1048576,
     ensileuse = 2097152, -- machine
     arracheuse = 4194304, -- machine
+    capteurs = 8388608, -- capteurs FarmPilot (avant/arrière, vigne) : affichage en jeu + lignes [FP-Capteur] ; coupé par défaut
 }
-ADLogSwitches.ALL = 8388607
+ADLogSwitches.ALL = 16777215
 
 -- étiquette de la ligne -> catégorie ; étiquette inconnue : « divers »
 ADLogSwitches.TAGS = {
@@ -93,6 +94,7 @@ ADLogSwitches.TAGS = {
     { "^AD%-Passage", "croisements" },
     { "^AD%-Yield", "croisements" },
     { "^AD%-Arret", "croisements" },
+    { "^FP%-Capteur", "capteurs" },
     { "^AD%-Obst", "obstacles" },
     { "^AD%-Poteau", "obstacles" },
     { "^AD%-Decor", "obstacles" },

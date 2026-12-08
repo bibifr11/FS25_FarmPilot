@@ -86,11 +86,12 @@ function ADSprayerSettingsGui:loadContext()
     local saved = ADSprayerManager:get(ctx.field, ctx.toolKey)
     self.saved = saved
     local base = saved or ADSprayerManager:lastFor(ctx.toolKey)
-    local draft = { fillType = nil, quantity = ADSprayerManager.QUANTITY_FULL, refill = nil }
+    local draft = { fillType = nil, quantity = ADSprayerManager.QUANTITY_FULL, refill = nil, onEmpty = ADSprayerManager.ON_EMPTY_REFILL } -- [FP cuve-vide-attente] onEmpty
     if base ~= nil then
         draft.fillType = base.fillType
         draft.quantity = base.quantity or ADSprayerManager.QUANTITY_FULL
         draft.refill = base.refill
+        draft.onEmpty = base.onEmpty or ADSprayerManager.ON_EMPTY_REFILL -- [FP cuve-vide-attente]
         if draft.refill ~= nil and ADGraphManager:getMapMarkerByName(draft.refill) == nil then
             draft.refill = nil
         end
@@ -200,6 +201,13 @@ function ADSprayerSettingsGui:refreshItems()
             quantityValue = g_i18n:getText("gui_ad_sprayer_quantityFull")
         end
         self.rows[#self.rows + 1] = { kind = "quantity", text = g_i18n:getText("gui_ad_sprayer_quantity"), value = quantityValue }
+        -- [FP-DEBUT cuve-vide-attente] cuve vide au champ : aller remplir / sortir du champ et attendre / rentrer au parking (avant la zone : la zone reste la dernière ligne)
+        self.rows[#self.rows + 1] = {
+            kind = "onEmpty", text = g_i18n:getText("gui_ad_sprayer_onEmpty"),
+            value = g_i18n:getText(d.onEmpty == ADSprayerManager.ON_EMPTY_WAIT and "gui_ad_sprayer_onEmptyWait"
+                or d.onEmpty == ADSprayerManager.ON_EMPTY_PARK and "gui_ad_sprayer_onEmptyPark" or "gui_ad_sprayer_onEmptyRefill")
+        }
+        -- [FP-FIN cuve-vide-attente]
         -- zone de ravitaillement
         self.rows[#self.rows + 1] = {
             kind = "refill", text = g_i18n:getText("gui_ad_seeder_refill"),
@@ -240,6 +248,7 @@ end
 function ADSprayerSettingsGui:draftEqualsSaved()
     local a, b = self.draft, self.saved
     return a ~= nil and b ~= nil and a.fillType == b.fillType and a.refill == b.refill and (a.quantity or "full") == (b.quantity or "full")
+        and (a.onEmpty or ADSprayerManager.ON_EMPTY_REFILL) == (b.onEmpty or ADSprayerManager.ON_EMPTY_REFILL) -- [FP cuve-vide-attente]
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -272,6 +281,10 @@ function ADSprayerSettingsGui:act(row)
         return
     elseif row.kind == "quantity" then
         d.quantity = d.quantity == ADSprayerManager.QUANTITY_FIELD and ADSprayerManager.QUANTITY_FULL or ADSprayerManager.QUANTITY_FIELD
+    elseif row.kind == "onEmpty" then -- [FP cuve-vide-attente]
+        local cycle = { [ADSprayerManager.ON_EMPTY_REFILL] = ADSprayerManager.ON_EMPTY_WAIT, [ADSprayerManager.ON_EMPTY_WAIT] = ADSprayerManager.ON_EMPTY_PARK,
+            [ADSprayerManager.ON_EMPTY_PARK] = ADSprayerManager.ON_EMPTY_REFILL }
+        d.onEmpty = cycle[ADSprayerManager.onEmptyValue(d.onEmpty)]
     elseif row.kind == "refill" then
         self.mode = "markers"
         self:refreshItems()

@@ -178,6 +178,18 @@ local function normWaypoint(w)
             n[k] = v
         end
     end
+    -- [FP Vigne-demi-tour-plan-range] demi-tour prévu (aperçu) gardé en mémoire avec le plan rangé : il est roulé tel quel
+    -- en vigne (FieldWorkTaskObstacle.lua) ; écrit aussi dans le fichier (encodeWaypoint)
+    if type(w.preview) == "table" then
+        local pv = {}
+        for _, q in ipairs(w.preview) do
+            if type(q) == "table" and isFiniteNumber(q.x) and isFiniteNumber(q.z) then
+                pv[#pv + 1] = { x = q.x, z = q.z, tx = isFiniteNumber(q.tx) and q.tx or nil, tz = isFiniteNumber(q.tz) and q.tz or nil,
+                    reverse = q.reverse == true }
+            end
+        end
+        n.preview = pv
+    end
     return n
 end
 
@@ -235,6 +247,19 @@ local function encodeWaypoint(w)
                 parts[#parts + 1] = escape(k) .. "=b" .. (v and "1" or "0")
             elseif t == "string" then
                 parts[#parts + 1] = escape(k) .. "=s" .. escape(v)
+            elseif t == "table" and k == "preview" then
+                -- [FP Vigne-demi-tour-plan-fichier] demi-tour prévu écrit aussi dans le fichier (relu après un
+                -- chargement de partie) : points « x:z:tx:tz:recul » au cm, séparés par « / »
+                local pts = {}
+                for _, q in ipairs(v) do
+                    if type(q) == "table" and isFiniteNumber(q.x) and isFiniteNumber(q.z) then
+                        pts[#pts + 1] = string.format("%s:%s:%s:%s:%d", numText(cm(q.x)), numText(cm(q.z)),
+                            isFiniteNumber(q.tx) and numText(cm(q.tx)) or "", isFiniteNumber(q.tz) and numText(cm(q.tz)) or "", q.reverse and 1 or 0)
+                    end
+                end
+                if #pts > 0 then
+                    parts[#parts + 1] = "preview=p" .. table.concat(pts, "/")
+                end
             end
         end
     end
@@ -263,6 +288,16 @@ local function decodeWaypoint(token)
                 w[k] = v == "1"
             elseif t == "s" then
                 w[k] = unescape(v)
+            elseif t == "p" then
+                local pv = {}
+                for q in string.gmatch(v, "[^/]+") do
+                    local x, z, tx, tz, r = string.match(q, "^([^:]*):([^:]*):([^:]*):([^:]*):(%d)$")
+                    if tonumber(x) ~= nil and tonumber(z) ~= nil then
+                        pv[#pv + 1] = { x = tonumber(x) / 100, z = tonumber(z) / 100, tx = tonumber(tx) ~= nil and tonumber(tx) / 100 or nil,
+                            tz = tonumber(tz) ~= nil and tonumber(tz) / 100 or nil, reverse = r == "1" }
+                    end
+                end
+                w[k] = pv
             end
         end
     end

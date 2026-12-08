@@ -121,6 +121,7 @@
 		<text name="gui_ad_off"										text="Off" />
 		<text name="gui_ad_yes"										text="Yes" />
 		<text name="gui_ad_strict"										text="Strict" />
+		<text name="gui_fp_medium" text="Medium" />
 		<text name="gui_ad_no"											text="No" />
 		<text name="gui_ad_FS22"										text="FS 22" />
 		<text name="gui_ad_FS19"										text="FS 19" />
@@ -136,7 +137,7 @@
 		<text name="gui_ad_autoConnect_end"							text="Auto connect (end)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Auto connect suitable node on end of recording" />
 		<text name="gui_ad_parkInField"								text="Park in field" />
-		<text name="gui_ad_parkInField_tooltip"						text="After unloading a combine - if not parked in fruit" />
+		<text name="gui_ad_parkInField_tooltip"						text="Yes: while waiting for a combine call, the driver parks on a free spot in the field. No: it waits at the entrance point." />
 		<text name="gui_ad_unloadFillLevel"							text="Unload fill level" />
 		<text name="gui_ad_unloadFillLevel_tooltip"					text="After unloading combine. Directly go to deliver at this fill level." />
 		<text name="gui_ad_fpSiloEmptyWait" text="Loading stopped: leave after" />
@@ -401,6 +402,8 @@
 		<text name="gui_fp_log_ensileuse_tip" text="All forage harvester lines, whatever the subject" />
 		<text name="gui_fp_log_arracheuse" text="FarmPilot logs: root crop harvester machine" />
 		<text name="gui_fp_log_arracheuse_tip" text="All root crop harvester lines (beet, potato), whatever the subject" />
+		<text name="gui_fp_log_capteurs" text="FarmPilot sensors" />
+		<text name="gui_fp_log_capteurs_tip" text="Shows our obstacle sensors (front, rear) and vine sensors, with their log. Separate from the AutoDrive sensors" />
 		<text name="gui_ad_notificationHistoryTitle"					text="Notifications" />
 		<text name="gui_ad_colorSettingsTitle"							text="Color Assignments" />
 		<!-- Please keep the numbers in the translation texts - they are used to sort / group the entries in the list -->
@@ -797,6 +800,7 @@
 		<text name="AD_fpField_start" text="FarmPilot plan, field %s: line %s/%s" />
 		<text name="AD_fpField_done" text="FarmPilot plan: field %s done" />
 		<text name="AD_fpField_noPlan" text="no FarmPilot plan possible on field %s: stopped, waiting" />
+		<text name="AD_fpField_vineArticulated" text="articulated tractor: not vine-compatible yet (field %s): stopped, waiting" />
 		<text name="AD_fpField_busy" text="field %s already worked by other FarmPilot tractors: waiting" />
 		<text name="AD_fpManure_title" text="Spreading on a crop" />
 		<text name="AD_fpManure_text" text="Field %s has a crop. The spreader will leave damage and tracks in the crop. Spread anyway?" />
@@ -1094,6 +1098,10 @@
 		<text name="gui_ad_sprayer_product" text="Product to load" />
 		<text name="gui_ad_sprayer_quantity" text="Quantity to take" />
 		<text name="gui_ad_sprayer_quantityFull" text="Full" />
+		<text name="gui_ad_sprayer_onEmpty" text="Empty tank" />
+		<text name="gui_ad_sprayer_onEmptyRefill" text="Go and refill" />
+		<text name="gui_ad_sprayer_onEmptyWait" text="Leave the field and wait" />
+		<text name="gui_ad_sprayer_onEmptyPark" text="Go back to parking" />
 		<text name="gui_ad_sprayer_quantityField" text="Just enough for the field" />
 		<text name="gui_ad_sprayer_estimate" text="~%d L: %.0f L/ha over %.1f ha" />
 		<text name="gui_ad_sprayer_noEstimate" text="no estimate possible, it will be full" />
@@ -1104,6 +1112,9 @@
 		<text name="AD_autonomous_sprayerTodo" text="settings of « %s » to validate for « %s » (orange gear), start refused" />
 		<text name="AD_autonomous_sprayerFill" text="tank not filled enough: filling at « %s » before the field" />
 		<text name="AD_autonomous_sprayerEmpty" text="tank empty: filling at « %s », then back to the field" />
+		<text name="AD_autonomous_sprayerWait" text="tank empty: leaving the field and waiting (fill the tank, then restart)" />
+		<text name="AD_autonomous_sprayerPark" text="tank empty: leaving the field and going back to parking (fill the tank, then restart)" />
+		<text name="AD_autonomous_sprayerNoPark" text="tank empty: no parking position set, stopping at the field edge" />
 		<text name="AD_autonomous_dumpGo" text="field done: %s at « %s »" />
 		<text name="AD_autonomous_dumpFailed" text="rest of the tank not returned at « %s » (refused or no space): kept in the tank" />
 		<text name="AD_autonomous_dumpParkGo" text="parking: first, %s at « %s »" />
@@ -1488,7 +1499,7 @@
 		<text name="fp_help_b5_2_title" text="It stays under the pipe" />
 		<text name="fp_help_b5_2_text" text="As long as the combine unloads into its trailer and the trailer is not full, the tractor does not reverse and does not leave: it stays stopped if the combine stops, moves with it, and only reverses if the combine reverses. It leaves when the trailer is full, the pipe is folded, or nothing has come in for 3 s." />
 		<text name="fp_help_b5_3_title" text="Waiting inside the field" />
-		<text name="fp_help_b5_3_text" text="While waiting for the call, the trailer enters the field and parks along the edge, on already harvested ground, flat, at least 40 m from the entrance, on the side where the machine is working. The next trailers park in a queue behind it. The place is kept for the field. Field full: the trailer waits at the roadside before the entrance. Setting « Wait inside the field » (Yes by default)." />
+		<text name="fp_help_b5_3_text" text="While waiting for the call, the trailer enters the field and parks along the edge, on already harvested ground, flat, at least 40 m from the entrance, on the side where the machine is working. The next trailers park in a queue behind it. The place is kept for the field. Field full: the trailer waits at the roadside before the entrance. Vehicle setting « Park in field » (Yes by default); No: the trailer waits at the entrance point." />
 		<text name="fp_help_b5_4_title" text="Not in the crop" />
 		<text name="fp_help_b5_4_text" text="The trailer refuses a line that would take it into the standing crop (crop block between 2 and 10 m ahead). The path to the place never goes through the crop." />
 		<text name="fp_help_b5_5_title" text="Trailers chosen automatically" />
@@ -1698,7 +1709,7 @@
 		<text name="fp_help_d5_3_title" text="Road end too tight" />
 		<text name="fp_help_d5_3_text" text="If the last bend before the destination is too tight, FarmPilot plans before leaving a manoeuvre (forward, reverse, forward again), or another arrival through a detour, and keeps the fastest. With a trailed implement, it only reverses straight, 8 m at most." />
 		<text name="fp_help_d5_4_title" text="Turn lights" />
-		<text name="fp_help_d5_4_text" text="« Turnlight Automatic » on Yes: the indicator comes on at the set distance (« Turnlight Distance », 20 to 100 m) before a bend or a junction of the network, and stays on until the tractor is straight again. No indicator for a sidestep. Engine off: it goes off." />
+		<text name="fp_help_d5_4_text" text="The indicator comes on before a bend or a junction of the network, at a random distance between 20 and 70 m, and stays on until the tractor is straight again. No indicator for a sidestep. Engine off: it goes off." />
 		<text name="fp_help_d6_title" text="Road types" />
 		<text name="fp_help_d6_1_title" text="The road types" />
 		<text name="fp_help_d6_1_text" text="- Main: the normal road.&#10;- Secondary: limited speed (« Max speed on secondary roads »), taken if it saves time.&#10;- Tertiary (dirt track): normal road at limited speed (« Max speed on tertiary roads », 25 km/h by default), taken, shortcuts included, as soon as it saves time overall. The vehicle slows down 30 m before.&#10;- Access: only taken to reach the point it leads to (a place, a silo…), never to pass through.&#10;- Intersection: the vehicle slows down and looks before crossing." />
@@ -1714,7 +1725,7 @@
 		<text name="fp_help_d7_2_title" text="« Field exit » setting" />
 		<text name="fp_help_d7_2_text" text="Vehicle setting: Default (the field entrance first, then the nearest route points) or Closest point (the nearest route point first). A combine's trailer always leaves through the entrance." />
 		<text name="fp_help_d7_3_title" text="Strict mode" />
-		<text name="fp_help_d7_3_text" text="« Restrict pathfinder to field » and « Avoid fruit » have a Strict value: the calculation never lifts the restriction, and the trailer never drives on the neighbouring field. Combines and forage harvesters: « Restrict pathfinder to field » on Yes and « Avoid fruit » on No by default. Small forgotten crop islands are ignored." />
+		<text name="fp_help_d7_3_text" text="« Restrict pathfinder to field » and « Avoid fruit »: Off / Medium / Strict, Medium by default. Medium: the rule is lifted as a last resort when no path exists. Strict: the calculation never lifts the restriction, and the trailer never drives on the neighbouring field. Small forgotten crop islands are ignored." />
 		<text name="fp_help_d7_4_title" text="Stuck" />
 		<text name="fp_help_d7_4_text" text="A stuck combination (crop around, bend too tight) frees itself with small forward curves. A spot that keeps blocking becomes a no-go zone for 5 minutes." />
 		<text name="fp_help_cat_E" text="FarmPilot - Route editor" />
@@ -1761,7 +1772,7 @@
 		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (numpad) or HUD button. Tabs: Vehicle (for the vehicle you are in), Unload combine, General (the whole game), User (your display), Environment (lights), Colours, Debug. A bought vehicle starts with « Swath detection » on No and « Fold implements » on Yes. Each row has a tooltip. Shift + C / Shift + V copy the settings from one vehicle to another." />
 		<text name="fp_help_f2_title" text="Vehicle settings" />
 		<text name="fp_help_f2_1_title" text="Driving" />
-		<text name="fp_help_f2_1_text" text="Corner speed, Restrict pathfinder to field (No / Yes / Strict), Avoid fruit (No / Yes / Strict), Field exit, Maximum trigger distance." />
+		<text name="fp_help_f2_1_text" text="Corner speed, Restrict pathfinder to field (Off / Medium / Strict), Avoid fruit (Off / Medium / Strict), Field exit, Maximum trigger distance." />
 		<text name="fp_help_f2_2_title" text="Loading" />
 		<text name="fp_help_f2_2_text" text="Unload fill level (start level), Loading stopped: leave after, Cycle Pickup and Deliver, Automatic Tip Side, Automatic Trailer Covers, Fold implements, Autoload: Unload Position and wait time, Swath detection." />
 		<text name="fp_help_f2_3_title" text="Combine" />
@@ -1772,14 +1783,14 @@
 		<text name="fp_help_f3_1_title" text="Traffic" />
 		<text name="fp_help_f3_1_text" text="Secondary roads and Tertiary roads (with their cog per vehicle type), Speed limit (None / By ground: Speed on hard ground, on gravel, on soft ground / Secondary and tertiary roads: Max speed on secondary and tertiary roads), Collision detection, Driving side, Maximum detour." />
 		<text name="fp_help_f3_2_title" text="Work" />
-		<text name="fp_help_f3_2_text" text="Wait inside the field, Field course source (field work), Autonomous without Courseplay, Driver wages, Autostart helpers (at loading), Bunker Silo / Unload Manager Range (vehicles go one at a time)." />
+		<text name="fp_help_f3_2_text" text="Field course source (field work), Autonomous without Courseplay, Driver wages, Autostart helpers (at loading), Bunker Silo / Unload Manager Range (vehicles go one at a time)." />
 		<text name="fp_help_f3_3_title" text="Calculation and editor" />
 		<text name="fp_help_f3_3_text" text="Pathfinder factor, Collisionheigth over ground, Use folders, Auto connect (start) and (end), Record offset in driving direction / in opposite driving direction, Fieldpoint Offset, field point max. distance, Maximum trigger distance, Routemanager on Server." />
 		<text name="fp_help_f4_title" text="User and environment settings" />
 		<text name="fp_help_f4_1_title" text="Display" />
 		<text name="fp_help_f4_1_text" text="Gui scale for FarmPilot HUD, Notifications, Display help (keys in F1), Show next path, Line height, Show tooltips, Show markers (on the map), Switch to markers, Add settings to HUD, Logo personalization, Wide HUD, Sound, Scale Lines, Scale Destination Name, Custom colors, Record without driver." />
 		<text name="fp_help_f4_2_title" text="Environment (lights)" />
-		<text name="fp_help_f4_2_text" text="Turnlight Automatic (Yes / No), Turnlight Distance, Engine Stop Delay (Never, 10 s, 30 s, 1, 2 or 5 min), Beacon lights (outside fields), Worklight when Loading / Unloading, Worklight when in a Silo Bunker, Hazard Lights (when reversing), Remaining Drive time (calculation for other mods; increase or turn off if the game slows down)." />
+		<text name="fp_help_f4_2_text" text="Engine Stop Delay (Never, 10 s, 30 s, 1, 2 or 5 min), Beacon lights (outside fields), Worklight when Loading / Unloading, Worklight when in a Silo Bunker, Hazard Lights (when reversing), Remaining Drive time (calculation for other mods; increase or turn off if the game slows down)." />
 		<text name="fp_help_f5_title" text="Built-in functions (former Addon)" />
 		<text name="fp_help_f5_1_title" text="Weighbridge" />
 		<text name="fp_help_f5_1_text" text="The vehicle centres the whole combination on the bridge, stops 5 s and shows product, load and total weight, then drives on. Stopping by hand 3 s on the bridge: the weight is shown too. With AutoSwitch, each weighing goes into its register.&#10;(Screen Update coming)" />

@@ -36,6 +36,9 @@ ADHeaderPlanJoin.SPAN_EXTRA = 1.0      -- m : barre plus large que la machine d'
 ADHeaderPlanJoin.START_FREE = 14       -- m autour de la machine au départ : la culture y est permise (elle y est déjà)
 ADHeaderPlanJoin.NODES_PER_FRAME = 80  -- positions étudiées par image (petits PC)
 ADHeaderPlanJoin.TIMEOUT = 60000       -- ms de calcul au plus
+-- (06/12, 1.6.7.0, Lexion champ 5, Strict sans bordure : arrière de la machine hors du contour au départ, « 1 positions »,
+-- même culture permise) : hors du champ permis à START_OUT m du départ de la machine, pour en sortir et rentrer au champ
+ADHeaderPlanJoin.START_OUT = 14        -- m autour du départ de la machine : hors du champ permis (obstacles et eau refusés)
 
 local function log(fmt, ...)
     if ADHeaderFlow ~= nil and ADHeaderFlow.log ~= nil then
@@ -89,6 +92,7 @@ end
 function ADHeaderPlanJoin.rules(io, v, from, goal, mayCrossCrop)
     local yield = v.ad.trafficYieldModule
     local free2 = ADHeaderPlanJoin.START_FREE * ADHeaderPlanJoin.START_FREE
+    local out2 = ADHeaderPlanJoin.START_OUT * ADHeaderPlanJoin.START_OUT
     local near2 = ADHeaderAccess.CROP_NEAR * ADHeaderAccess.CROP_NEAR
     local body = function(x, z)
         if overlap(yield, x, z, ADFrontShunt.OVERLAP_HEIGHT, ADFrontShunt.OVERLAP_HALF_Y) then
@@ -98,7 +102,10 @@ function ADHeaderPlanJoin.rules(io, v, from, goal, mayCrossCrop)
             return true
         end
         if io.onField ~= nil and io:onField(x, z) ~= true then
-            return true
+            local ox, oz = x - from.x, z - from.z
+            if ox * ox + oz * oz > out2 then
+                return true
+            end
         end
         if not mayCrossCrop and PathFinderModule ~= nil and PathFinderModule.getMapCropAt ~= nil then
             local ok, crop = pcall(PathFinderModule.getMapCropAt, x, z)

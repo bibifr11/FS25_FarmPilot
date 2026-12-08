@@ -40,7 +40,7 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- standing in the entrance or on the road while waiting: a field park place is looked for (ADFieldPark rules)
 function DriveToVehicleTask:parkInFieldFirst(because)
-    if ADFieldPark == nil or ADFieldPark.isEnabled == nil or not ADFieldPark.isEnabled() or self.vehicle.ad.trafficYieldModule == nil then
+    if ADFieldPark == nil or ADFieldPark.isEnabled == nil or not ADFieldPark.isEnabled(self.vehicle) or self.vehicle.ad.trafficYieldModule == nil then
         return false
     end
     local good, why = ADFieldPark.isGoodWaitingPlace(self.vehicle)

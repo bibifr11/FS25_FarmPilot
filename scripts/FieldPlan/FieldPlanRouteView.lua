@@ -55,12 +55,12 @@ if AutoDrive ~= nil and AutoDrive.settings ~= nil then
     AutoDrive.settings[R.SETTING_ON] = {
         values = {0, 1}, texts = {"gui_ad_no", "gui_ad_yes"}, default = 2, current = 2,
         text = "gui_fpGroundPlan_tooltip", tooltip = "gui_fpGroundPlan_tooltip", translate = true,
-        isVehicleSpecific = false, isUserSpecific = true
+        isVehicleSpecific = true, isUserSpecific = false -- propre à chaque véhicule
     }
     AutoDrive.settings[R.SETTING_FULL] = {
         values = {0, 1}, texts = {"gui_ad_no", "gui_ad_yes"}, default = 1, current = 1,
         text = "gui_fpGroundPlan_tooltip", tooltip = "gui_fpGroundPlan_tooltip", translate = true,
-        isVehicleSpecific = false, isUserSpecific = true
+        isVehicleSpecific = true, isUserSpecific = false -- propre à chaque véhicule
     }
 end
 R.fallback = { [R.SETTING_ON] = 2, [R.SETTING_FULL] = 1 } -- sans réglages FarmPilot (hors jeu)
@@ -95,14 +95,14 @@ end
 
 local function getState(name)
     if hasSetting(name) then
-        return AutoDrive.getSettingState(name)
+        return AutoDrive.getSettingState(name, R.controlled())
     end
     return R.fallback[name]
 end
 
 local function setState(name, st)
     if hasSetting(name) then
-        AutoDrive.setSettingState(name, st)
+        AutoDrive.setSettingState(name, st, R.controlled())
     else
         R.fallback[name] = st
     end
@@ -162,7 +162,8 @@ function R.setEnabled(on)
         setState(R.SETTING_ON, on and 2 or 1)
         R.version = R.version + 1
         saveUser()
-        trace("plan au sol %s", R.stateText())
+        local v = R.controlled()
+        trace("plan au sol %s (%s)", R.stateText(), v ~= nil and v.getName ~= nil and tostring(v:getName()) or "sans véhicule")
     end
     return R.isEnabled()
 end

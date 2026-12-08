@@ -38,7 +38,7 @@
 -- WaitForCallTaskRoadside.lua et DriveToDestinationTaskFieldEntrance.lua (champ complet, attente à l'entrée),
 -- CatchCombinePipeTask:update (holdForExit), ExitFieldTaskExitPoints.lua (setFieldExit, isExitPointTaken),
 -- ADHarvestManager:update (trackHarvester), PathFinderModulePark.lua et CombineUnloaderModeTracks.lua (getPassWidth,
--- isInHarvesterWay). Réglage général « fieldParkWhileWaiting » (isEnabled).
+-- isInHarvesterWay). Réglage du véhicule « parkInField » (isEnabled, 1.6.7.2).
 -- (16/11) isCrushedState (culture écrasée par les roues) est lue aussi par PathFinderModuleCropMap.lua et
 -- PathFinderModuleCrop.lua (chargés après ce fichier) pour les bennes de moissonneuse.
 -- ============================================================================================================
@@ -91,10 +91,15 @@ ADFieldPark.RUN_OUT_STEP = 2.5
 -- ------------------------------------------------------------------------------------------------------------
 -- Réglage du jeu
 -- ------------------------------------------------------------------------------------------------------------
-function ADFieldPark.isEnabled()
-    local value = AutoDrive.getSetting("fieldParkWhileWaiting")
+-- [FP-DEBUT reglages-champ-culture 1.6.7.2] lié au réglage du véhicule « Garer au champ » (parkInField) ; Non = attente au point d'entrée
+function ADFieldPark.isEnabled(vehicle)
+    if vehicle == nil then
+        return true -- suivi des moissonneuses (HarvestManager) : toujours, pour les bennes qui se garent
+    end
+    local value = AutoDrive.getSetting("parkInField", vehicle)
     return value == true or value == 1
 end
+-- [FP-FIN reglages-champ-culture 1.6.7.2]
 
 -- ------------------------------------------------------------------------------------------------------------
 -- Sol : culture debout, petite plaque oubliée, bande laissée au bord, champ de la machine

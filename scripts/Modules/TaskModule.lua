@@ -51,6 +51,7 @@ function ADTaskModule:setCurrentTaskFinished(stoppedFlag)
     if not self.vehicle.spec_locomotive then
         self:RefuelIfNeeded()
         self:RepairIfNeeded()
+        if self.activeTask == nil and FarmPilotCall ~= nil then FarmPilotCall(self.fpRefuelOnTheWay, self) end -- [FP Plein-sur-le-chemin] sous 60 %, pompe à moins de 300 m de détour
     end
 
     -- No refuel needed or no refuel trigger available
@@ -151,11 +152,19 @@ function ADTaskModule:shouldPostponeRefuel()
     if vehicle.ad.onRouteToRefuel then
         return false
     end
+    -- [FP-DEBUT Plein-benne-au-champ] seuil de secours = réglage du tracteur « Plein pendant le travail sous »
+    -- (ADFuelRun.workThreshold : 5 à 20 %, Jamais = aucun plein pendant la tâche) ; sans lui, REFUEL_EMERGENCY_LEVEL
+    local emergency = ADTaskModule.REFUEL_EMERGENCY_LEVEL
+    if ADFuelRun ~= nil and ADFuelRun.workThreshold ~= nil then
+        local ok, low = FarmPilotCall(ADFuelRun.workThreshold, vehicle)
+        if ok then emergency = low or 0 end
+    end
+    -- [FP-FIN Plein-benne-au-champ]
     local spec = vehicle.spec_motorized
     if spec ~= nil and spec.consumersByFillTypeName ~= nil then
         for fillTypeName, consumer in pairs(spec.consumersByFillTypeName) do
             if not table.contains(AutoDrive.nonFillableFillTypes, fillTypeName)
-                and vehicle:getFillUnitFillLevelPercentage(consumer.fillUnitIndex) < ADTaskModule.REFUEL_EMERGENCY_LEVEL then
+                and vehicle:getFillUnitFillLevelPercentage(consumer.fillUnitIndex) < emergency then
                 return false
             end
         end
@@ -175,6 +184,12 @@ function ADTaskModule:isJobRunning(what, logTag)
         or mode.state == CombineUnloaderMode.STATE_FOLLOW_COMBINE or mode.state == CombineUnloaderMode.STATE_ACTIVE_UNLOAD_COMBINE
         or mode.state == CombineUnloaderMode.STATE_FOLLOW_CURRENT_UNLOADER or mode.state == CombineUnloaderMode.STATE_REVERSE_FROM_BAD_LOCATION) then
         reason = "working for a harvester"
+    -- [FP-DEBUT Plein-benne-au-champ] benne arrivée au champ de sa récolteuse : elle attend l'appel,
+    -- revient du vidage ou y part, c'est toujours la même tâche. Le plein se fait entre deux tâches (départ,
+    -- chantier fini), sinon seulement sous 5 % (REFUEL_EMERGENCY_LEVEL).
+    elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD and vehicle.ad.fpUnloaderOnField and not vehicle.ad.harvestJobDone then
+        reason = "unloader on its harvest job (state " .. tostring(mode ~= nil and mode.getStateName ~= nil and mode:getStateName() or "?") .. ")"
+    -- [FP-FIN Plein-benne-au-champ]
     elseif vehicle.ad.stateModule:getMode() == AutoDrive.MODE_AUTONOMOUS and mode ~= nil and mode.headerStage ~= nil then
         -- barre de coupe en cours (attente de la remorque, pose) : le plein attend qu'elle soit finie, la moissonneuse
         -- ne part pas du champ avec la barre montée
@@ -192,14 +207,110 @@ function ADTaskModule:isJobRunning(what, logTag)
     self.postponedReasons = self.postponedReasons or {}
     if reason ~= nil then
         if self.postponedReasons[what] ~= reason then
-            Logging.info("[%s] %s : %s postponed, %s", logTag, tostring(vehicle.ad.stateModule:getName()), what, reason)
+            Logging.info("[%s] %s : %s postponed, %s (fuel %s)", logTag, tostring(vehicle.ad.stateModule:getName()), what, reason, ADTaskModule.fpFuelText(vehicle)) -- [FP Plein-benne-au-champ] niveau au log
         end
         self.postponedReasons[what] = reason
         return true
     end
-    self.postponedReasons[what] = nil
+    -- [FP Plein-benne-au-champ] pourquoi la tâche ne compte pas comme en cours (benne)
+    if vehicle.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD and self.postponedReasons[what] ~= false then
+        Logging.info("[%s] %s : %s allowed now (state %s, waited on field %s, job done %s, fuel %s)", logTag, tostring(vehicle.ad.stateModule:getName()), what, tostring(mode ~= nil and mode.getStateName ~= nil and mode:getStateName() or "?"), tostring(vehicle.ad.fpUnloaderOnField == true), tostring(vehicle.ad.harvestJobDone == true), ADTaskModule.fpFuelText(vehicle))
+    end
+    self.postponedReasons[what] = false
     return false
 end
+
+-- [FP-DEBUT Plein-benne-au-champ] niveaux carburant / AdBlue en texte pour le log
+function ADTaskModule.fpFuelText(vehicle)
+    local parts = {}
+    local spec = vehicle ~= nil and vehicle.spec_motorized or nil
+    if spec ~= nil and spec.consumersByFillTypeName ~= nil then
+        for fillTypeName, consumer in pairs(spec.consumersByFillTypeName) do
+            if not table.contains(AutoDrive.nonFillableFillTypes, fillTypeName) then
+                table.insert(parts, string.format("%s %.0f %%", tostring(fillTypeName), 100 * vehicle:getFillUnitFillLevelPercentage(consumer.fillUnitIndex)))
+            end
+        end
+    end
+    return #parts > 0 and table.concat(parts, ", ") or "?"
+end
+-- [FP-FIN Plein-benne-au-champ]
+
+-- [FP-DEBUT Plein-sur-le-chemin] entre deux trajets : sous 60 % de carburant ou d'AdBlue, si une pompe ne rallonge
+-- le trajet suivant que de 300 m au plus, il y passe faire le plein. Seulement aux changements de tâche, et
+-- seulement dans les modes qui roulent d'une destination à l'autre (le mode Autonome a son propre plein).
+ADTaskModule.ON_THE_WAY_LEVEL = 0.60
+ADTaskModule.ON_THE_WAY_DETOUR = 300
+function ADTaskModule.isOnTheWayMode(mode)
+    return mode == AutoDrive.MODE_UNLOAD or mode == AutoDrive.MODE_PICKUPANDDELIVER or mode == AutoDrive.MODE_DELIVERTO or mode == AutoDrive.MODE_LOAD
+end
+
+local function fpRouteLength(fromId, toId)
+    if fromId == nil or toId == nil then return nil end
+    if fromId == toId then return 0 end
+    local wp = ADGraphManager:pathFromTo(fromId, toId, {}, nil)
+    if wp == nil or #wp == 0 or wp[#wp].id ~= toId then return nil end
+    local len = 0
+    for i = 2, #wp do
+        len = len + MathUtil.vector2Length(wp[i].x - wp[i - 1].x, wp[i].z - wp[i - 1].z)
+    end
+    return len
+end
+
+function ADTaskModule:fpRefuelOnTheWay()
+    local vehicle = self.vehicle
+    local ad = vehicle.ad
+    if ad.fpFuelRun or ad.onRouteToRefuel or ad.onRouteToRepair or ad.onRouteToPark then return end
+    if not AutoDrive.getSetting("autoRefuel", vehicle) then return end
+    if not ADTaskModule.isOnTheWayMode(ad.stateModule:getMode()) then return end
+    local spec = vehicle.spec_motorized
+    if spec == nil or spec.consumersByFillTypeName == nil then return end
+    local low = false
+    for fillTypeName, consumer in pairs(spec.consumersByFillTypeName) do
+        if not table.contains(AutoDrive.nonFillableFillTypes, fillTypeName)
+            and vehicle:getFillUnitFillLevelPercentage(consumer.fillUnitIndex) < ADTaskModule.ON_THE_WAY_LEVEL then
+            low = true
+        end
+    end
+    if not low then return end
+    -- prochaine tâche = un trajet vers une destination (la file n'est pas vidée : Peek décompte)
+    local items = self.tasks:GetItems()
+    local nextTask = items ~= nil and items[1] or nil
+    local destId = nextTask ~= nil and nextTask.destinationID or nil
+    if destId == nil or ADGraphManager:getWayPointById(destId) == nil then return end
+    local startId = ADGraphManager:findMatchingWayPointForVehicle(vehicle)
+    local direct = fpRouteLength(startId, destId)
+    if direct == nil then return end
+    local name = tostring(ad.stateModule:getName())
+    local x, _, z = getWorldTranslation(vehicle.components[1].node)
+    local dest = ADGraphManager:getWayPointById(destId)
+    local best, bestDetour = nil, math.huge
+    for _, item in pairs(ADTriggerManager.getRefuelDestinations(vehicle, true)) do
+        local marker = ADGraphManager:getMapMarkerById(item.mapMarkerID)
+        local p = marker ~= nil and ADGraphManager:getWayPointById(marker.id) or nil
+        -- tri à vol d'oiseau d'abord (une route n'est jamais plus courte), puis les deux routes
+        if p ~= nil and MathUtil.vector2Length(p.x - x, p.z - z) + MathUtil.vector2Length(dest.x - p.x, dest.z - p.z) <= direct + ADTaskModule.ON_THE_WAY_DETOUR then
+            local toPump = fpRouteLength(startId, marker.id)
+            local fromPump = toPump ~= nil and fpRouteLength(marker.id, destId) or nil
+            if fromPump ~= nil then
+                local detour = toPump + fromPump - direct
+                if detour < bestDetour then
+                    best, bestDetour = item.mapMarkerID, detour
+                end
+            end
+        end
+    end
+    if best ~= nil and bestDetour <= ADTaskModule.ON_THE_WAY_DETOUR then
+        Logging.info("[AD-Refuel] %s : refuel on the way (fuel %s), pump %s, detour %.0f m (route %.0f m)", name, ADTaskModule.fpFuelText(vehicle), tostring(ADGraphManager:getMapMarkerById(best).name), math.max(bestDetour, 0), direct)
+        ADHarvestManager:unregisterAsUnloader(vehicle)
+        self.followingUnloader = nil
+        self.combine = nil
+        ad.onRouteToRefuel = true
+        self.activeTask = RefuelTask:new(vehicle, ADGraphManager:getMapMarkerById(best).id)
+    else
+        Logging.info("[AD-Refuel] %s : fuel %s, no pump on the way (best detour %s, max %d m)", name, ADTaskModule.fpFuelText(vehicle), best ~= nil and string.format("%.0f m", bestDetour) or "none", ADTaskModule.ON_THE_WAY_DETOUR)
+    end
+end
+-- [FP-FIN Plein-sur-le-chemin]
 
 function ADTaskModule:RefuelIfNeeded()
     if self:hasToRefuel() then
@@ -210,6 +321,7 @@ function ADTaskModule:RefuelIfNeeded()
             self.followingUnloader = nil
             self.combine = nil
             self.vehicle.ad.onRouteToRefuel = true
+            Logging.info("[AD-Refuel] %s : refuel started (fuel %s, state %s)", tostring(self.vehicle.ad.stateModule:getName()), ADTaskModule.fpFuelText(self.vehicle), tostring(self.vehicle.ad.stateModule:getCurrentMode() ~= nil and self.vehicle.ad.stateModule:getCurrentMode().getStateName ~= nil and self.vehicle.ad.stateModule:getCurrentMode():getStateName() or "-")) -- [FP Plein-benne-au-champ]
             self.activeTask = RefuelTask:new(self.vehicle, ADGraphManager:getMapMarkerById(refuelDestinationMarkerID).id)
         else
             self.vehicle.ad.isStoppingWithError = true

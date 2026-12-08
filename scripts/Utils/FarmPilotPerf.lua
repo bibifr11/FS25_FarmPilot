@@ -18,6 +18,9 @@
 -- AutoDrive:onUpdateTick, AutoDrive:onDrawUIInfo, ADScheduler:update, ADGraphManager:pathFromTo, getPathTo.
 -- Les recherches du point le plus proche sont comptées par GraphManagerGrid.lua. Commande posée au chargement de la
 -- carte (AutoDrive:loadMap), enlevée à sa fermeture (AutoDrive:deleteMap). Chargé par register.lua.
+-- (07/12) Écouteurs de FarmPilot mesurés aussi (dessins au sol, aperçu, fenêtre du plan, pesée...) ; durée réelle
+-- des images (horloge, pas le dt du jeu, plafonné quand le jeu rame) ; version de test seulement (ADTestLogs
+-- présent) : mesure lancée toute seule quand le jeu reste sous AUTO_FPS images/s, puis pause AUTO_PAUSE_MS.
 -- ============================================================================================================
 
 ADFarmPilotPerf = {}
@@ -29,6 +32,19 @@ ADFarmPilotPerf.REPORT_INTERVAL = 10000 -- ms entre deux lignes
 ADFarmPilotPerf.TOP_VEHICLES = 5
 
 ADFarmPilotPerf.active = false
+
+-- [FP-DEBUT Perf-auto]
+ADFarmPilotPerf.AUTO_FPS = 15            -- images/s sous lesquelles le jeu est dit lent
+ADFarmPilotPerf.AUTO_SLOW_MS = 5000      -- ms d'images lentes cumulées avant de lancer la mesure
+ADFarmPilotPerf.AUTO_SECONDS = 30        -- durée de la mesure automatique
+ADFarmPilotPerf.AUTO_PAUSE_MS = 120000   -- ms après une mesure automatique avant la suivante
+ADFarmPilotPerf.AUTO_GAP_MS = 2000       -- image plus longue (pause, menu, chargement) : pas comptée
+-- écouteurs de FarmPilot comptés dans le temps du mod (update / draw)
+ADFarmPilotPerf.LISTENERS = { "FieldWorkTaskDraw", "FPDrivePathDraw", "FPFieldGround", "FPPlanPreview", "FPPlanWindow",
+    "ADAddon", "ADAddonRearTool", "ADAddonWeighing" }
+-- montrés à part, déjà dans le temps général (appelés depuis AutoDrive:update)
+ADFarmPilotPerf.DETAILS = { { "ADTraces", "update" }, { "ADTestLogs", "update" }, { "ADTestLogs", "flush" } }
+-- [FP-FIN Perf-auto]
 
 -- horloge en ms (la plus fine disponible)
 function ADFarmPilotPerf.now()
@@ -42,14 +58,19 @@ function ADFarmPilotPerf.now()
 end
 
 local function log(fmt, ...)
-    print("[FarmPilot Perf] " .. string.format(fmt, ...))
+    local line = "[FarmPilot Perf] " .. string.format(fmt, ...)
+    print(line)
+    if ADTestLogs ~= nil and ADTestLogs.add ~= nil then
+        pcall(ADTestLogs.add, line)
+    end
 end
 
 local function newWindow()
     return {
         frames = 0, frameMs = 0,
         vehicles = 0, global = 0, pathfinder = 0, draw = 0,
-        peak = 0, frameFp = 0,
+        peak = 0, frameFp = 0, listeners = 0, realMs = 0,
+        byPart = {},
         closestN = 0, closestMs = 0, routeN = 0, routeMs = 0,
         byVehicle = {}, active = {}
     }
@@ -168,6 +189,26 @@ local function timedSub(what)
     end
 end
 
+-- écouteur (name = « Table.update ») : compté dans le temps du mod si counted, sinon montré à part seulement
+local function timedNamed(name, counted)
+    return function(base)
+        return function(...)
+            local w = ADFarmPilotPerf.window
+            if w == nil then
+                return base(...)
+            end
+            local t0 = ADFarmPilotPerf.now()
+            local a, b, c, d = base(...)
+            local ms = ADFarmPilotPerf.now() - t0
+            if counted then
+                addFrameTime(w, "listeners", ms)
+            end
+            w.byPart[name] = (w.byPart[name] or 0) + ms
+            return a, b, c, d
+        end
+    end
+end
+
 -- AutoDrive:update : une fois par image ; sert aussi à mesurer la durée d'une image du jeu
 local function frameWrapper(base)
     return function(self, dt, ...)
@@ -202,6 +243,19 @@ function ADFarmPilotPerf.installWrappers()
         wrap(ADGraphManager, "pathFromTo", timedSub("route"))
         wrap(ADGraphManager, "getPathTo", timedSub("route"))
     end
+    for _, tname in ipairs(ADFarmPilotPerf.LISTENERS) do
+        local t = _G[tname]
+        if type(t) == "table" then
+            wrap(t, "update", timedNamed(tname .. ".update", true))
+            wrap(t, "draw", timedNamed(tname .. ".draw", true))
+        end
+    end
+    for _, e in ipairs(ADFarmPilotPerf.DETAILS) do
+        local t = _G[e[1]]
+        if type(t) == "table" then
+            wrap(t, e[2], timedNamed(e[1] .. "." .. e[2], false))
+        end
+    end
 end
 
 -- enlevées seulement si personne n'a enveloppé par-dessus (sinon elles restent, sans rien mesurer)
@@ -221,6 +275,7 @@ end
 function ADFarmPilotPerf.start(seconds)
     ADFarmPilotPerf.installWrappers()
     ADFarmPilotPerf.active = true
+    ADFarmPilotPerf.lastFrameAt = nil
     ADFarmPilotPerf.window = newWindow()
     ADFarmPilotPerf.total = newWindow()
     ADFarmPilotPerf.remaining = seconds * 1000
@@ -250,7 +305,7 @@ function ADFarmPilotPerf.stop(why)
 end
 
 local function merge(into, w)
-    for _, k in ipairs({ "frames", "frameMs", "vehicles", "global", "pathfinder", "draw", "closestN", "closestMs", "routeN", "routeMs" }) do
+    for _, k in ipairs({ "frames", "frameMs", "vehicles", "global", "pathfinder", "draw", "closestN", "closestMs", "routeN", "routeMs", "listeners", "realMs" }) do
         into[k] = into[k] + w[k]
     end
     if w.peak > into.peak then
@@ -262,6 +317,9 @@ local function merge(into, w)
     for v in pairs(w.active) do
         into.active[v] = true
     end
+    for k, ms in pairs(w.byPart) do
+        into.byPart[k] = (into.byPart[k] or 0) + ms
+    end
 end
 
 -- fin d'une image (appelé au début de l'image suivante)
@@ -270,21 +328,25 @@ function ADFarmPilotPerf.endFrame(dt)
     if w == nil then
         return
     end
+    local t = ADFarmPilotPerf.now()
+    local real = ADFarmPilotPerf.lastFrameAt ~= nil and t - ADFarmPilotPerf.lastFrameAt or (dt or 0)
+    ADFarmPilotPerf.lastFrameAt = t
     if w.started then
         w.frames = w.frames + 1
         w.frameMs = w.frameMs + (dt or 0)
+        w.realMs = w.realMs + real
         if w.frameFp > w.peak then
             w.peak = w.frameFp
         end
     end
     w.started = true
     w.frameFp = 0
-    ADFarmPilotPerf.untilReport = ADFarmPilotPerf.untilReport - (dt or 0)
-    ADFarmPilotPerf.remaining = ADFarmPilotPerf.remaining - (dt or 0)
+    ADFarmPilotPerf.untilReport = ADFarmPilotPerf.untilReport - real
+    ADFarmPilotPerf.remaining = ADFarmPilotPerf.remaining - real
     if ADFarmPilotPerf.untilReport <= 0 then
         ADFarmPilotPerf.untilReport = ADFarmPilotPerf.REPORT_INTERVAL
         if w.frames > 0 then
-            ADFarmPilotPerf.report(w, string.format("%.0f s", w.frameMs / 1000))
+            ADFarmPilotPerf.report(w, string.format("%.0f s", w.realMs / 1000))
             merge(ADFarmPilotPerf.total, w)
         end
         local fresh = newWindow()
@@ -298,15 +360,15 @@ end
 
 function ADFarmPilotPerf.report(w, title)
     local n = math.max(w.frames, 1)
-    local fpMs = (w.vehicles + w.global + w.draw) / n
-    local frame = w.frameMs / n
+    local fpMs = (w.vehicles + w.global + w.draw + w.listeners) / n
+    local frame = (w.realMs > 0 and w.realMs or w.frameMs) / n
     local fps = frame > 0 and 1000 / frame or 0
     local nActive = 0
     for _ in pairs(w.active) do
         nActive = nActive + 1
     end
-    log("%s : %.0f images/s (%.1f ms par image) ; FarmPilot %.2f ms par image (%.0f %%) = véhicules %.2f (%d en route) + général %.2f (dont calcul de chemin %.2f) + affichage %.2f ; pic %.1f ms ; point le plus proche : %d %s, %.1f ms ; routes : %d %s, %.1f ms",
-        title, fps, frame, fpMs, frame > 0 and fpMs / frame * 100 or 0, w.vehicles / n, nActive, w.global / n, w.pathfinder / n, w.draw / n, w.peak,
+    log("%s : %.0f images/s (%.1f ms par image, reste du jeu et autres mods %.1f ms) ; FarmPilot %.2f ms par image (%.0f %%) = véhicules %.2f (%d en route) + général %.2f (dont calcul de chemin %.2f) + affichage %.2f + écouteurs %.2f ; pic %.1f ms ; point le plus proche : %d %s, %.1f ms ; routes : %d %s, %.1f ms",
+        title, fps, frame, math.max(0, frame - fpMs), fpMs, frame > 0 and fpMs / frame * 100 or 0, w.vehicles / n, nActive, w.global / n, w.pathfinder / n, w.draw / n, w.listeners / n, w.peak,
         w.closestN, w.closestN == 1 and "recherche" or "recherches", w.closestMs, w.routeN, w.routeN == 1 and "calcul" or "calculs", w.routeMs)
     local list = {}
     for v, ms in pairs(w.byVehicle) do
@@ -319,6 +381,18 @@ function ADFarmPilotPerf.report(w, title)
             parts[#parts + 1] = string.format("%s %.2f ms", vehicleName(list[i].v), list[i].ms / n)
         end
         log("  plus lourds (ms par image) : %s", table.concat(parts, ", "))
+    end
+    local byPart = {}
+    for k, ms in pairs(w.byPart) do
+        byPart[#byPart + 1] = { k = k, ms = ms }
+    end
+    table.sort(byPart, function(a, b) return a.ms > b.ms end)
+    if #byPart > 0 then
+        local parts = {}
+        for i = 1, #byPart do
+            parts[#parts + 1] = string.format("%s %.2f ms", byPart[i].k, byPart[i].ms / n)
+        end
+        log("  écouteurs et traces (ms par image) : %s", table.concat(parts, ", "))
     end
 end
 
@@ -360,3 +434,46 @@ function AutoDrive:deleteMap(...)
     end
     return baseDeleteMap(self, ...)
 end
+
+-- [FP-DEBUT Perf-auto] version de test seulement : mesure lancée toute seule quand le jeu rame
+ADFarmPilotPerf.auto = { slowMs = 0, last = nil, pauseUntil = 0 }
+
+-- une image de plus (ms = durée réelle) : true quand il faut lancer la mesure (PUR CALCUL, testable hors jeu)
+function ADFarmPilotPerf.autoStep(a, t, ms, active)
+    if active or ms == nil or ms > ADFarmPilotPerf.AUTO_GAP_MS then
+        a.slowMs = 0
+        return false
+    end
+    if ms > 1000 / ADFarmPilotPerf.AUTO_FPS then
+        a.slowMs = a.slowMs + ms
+    else
+        a.slowMs = math.max(0, a.slowMs - ms)
+    end
+    if a.slowMs >= ADFarmPilotPerf.AUTO_SLOW_MS and t >= a.pauseUntil then
+        a.slowMs = 0
+        a.pauseUntil = t + ADFarmPilotPerf.AUTO_SECONDS * 1000 + ADFarmPilotPerf.AUTO_PAUSE_MS
+        return true
+    end
+    return false
+end
+
+ADFarmPilotPerf.autoListener = {}
+function ADFarmPilotPerf.autoListener:update(dt)
+    if ADTestLogs == nil or ADTestLogs.add == nil or g_currentMission == nil then
+        return
+    end
+    local a = ADFarmPilotPerf.auto
+    local t = ADFarmPilotPerf.now()
+    local ms = a.last ~= nil and t - a.last or nil
+    a.last = t
+    if ADFarmPilotPerf.autoStep(a, t, ms, ADFarmPilotPerf.active) then
+        log("jeu sous %d images/s depuis %.0f s : mesure automatique de %d s", ADFarmPilotPerf.AUTO_FPS,
+            ADFarmPilotPerf.AUTO_SLOW_MS / 1000, ADFarmPilotPerf.AUTO_SECONDS)
+        ADFarmPilotPerf.start(ADFarmPilotPerf.AUTO_SECONDS)
+    end
+end
+
+if addModEventListener ~= nil then
+    addModEventListener(ADFarmPilotPerf.autoListener)
+end
+-- [FP-FIN Perf-auto]

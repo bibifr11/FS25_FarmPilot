@@ -38,10 +38,12 @@ V.MIN_SEGMENT = 1     -- m : segment plus court ignoré
 V.ROW_HALF = 0.15     -- m : demi-épaisseur d'un rang (pieds, piquets)
 V.SIDE_CLEAR = 0.05   -- m : jeu de chaque côté de l'outil dans un couloir
 V.END_EXTRA = 0.2     -- m : la ligne dépasse le bout des rangs de cette longueur plus l'arrière de l'outil : l'outil passe le dernier piquet de 0,20 m au plus et le virage commence (1/12 : était 5,5 puis 1,0)
-V.PLAN_VERSION = 22  -- version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12) ; 9 = outil 0,20 m au plus après le dernier piquet (1/12) ; 10 = traitement un couloir sur deux, outil traîné en avant (2/12) ; 11 = prétailleuse, rang du côté de l'outil (2/12) ; 12 = un couloir sur deux seulement si l'outil couvre deux couloirs (2/12), 13 = prétailleuse : tracteur à 0,93 m du rang (2/12), 14 = prétailleuse à 0,98 m (2/12), 15 = prétailleuse à 0,88 m (2/12), 16 = côté de la prétailleuse gardé dans les blocs, 1,40 m (2/12), 17 = prétailleuse : plan normal, tous les couloirs (2/12), 18 = passes rapprochées du rang de l'outil (2/12 soir), 19 = rang à 1,30 m, bouts droits des demi-tours décalés aussi (2/12 soir), 20 = brosses sur leur rang : passe jamais raccourcie (2/12 soir), 21 = demi-tours au braquage à fond + 0,25 m (2/12 soir), 22 = prétailleuse : passe commencée essieu au premier pied, sonde des obstacles à 0,25 m (3/12)
+V.PLAN_VERSION = 46  -- [FP Vigne-ordre-unique] 46 = un seul ordre pour toute la vigne, sauts de 3 à 5 couloirs (5/12) ; [FP Vigne-formes 1.6.5.6] 44 = formes fixes de bout de rang (plans refaits) ; version des plans de vigne, rangée avec le plan (vineGen) : plan de vigne rangé plus ancien refait (FieldPlanStale.sameInput) ; 2 = bouts de rangs courts (1/12) ; 3 = pieds de vigne plus comptés comme obstacles (1/12) ; 4 = pieds de vigne reconnus par l'objet vigne posé (1/12) ; 5 = outil baissé 1 m avant le premier piquet (1/12) ; 6 = demi-tours finis dans l'axe du rang (1/12) ; 7 = blocs séparés par une allée (1/12) ; 8 = départ au couloir du bord (1/12) ; 9 = outil 0,20 m au plus après le dernier piquet (1/12) ; 10 = traitement un couloir sur deux, outil traîné en avant (2/12) ; 11 = prétailleuse, rang du côté de l'outil (2/12) ; 12 = un couloir sur deux seulement si l'outil couvre deux couloirs (2/12), 13 = prétailleuse : tracteur à 0,93 m du rang (2/12), 14 = prétailleuse à 0,98 m (2/12), 15 = prétailleuse à 0,88 m (2/12), 16 = côté de la prétailleuse gardé dans les blocs, 1,40 m (2/12), 17 = prétailleuse : plan normal, tous les couloirs (2/12), 18 = passes rapprochées du rang de l'outil (2/12 soir), 19 = rang à 1,30 m, bouts droits des demi-tours décalés aussi (2/12 soir), 20 = brosses sur leur rang : passe jamais raccourcie (2/12 soir), 21 = demi-tours au braquage à fond + 0,25 m (2/12 soir), 22 = prétailleuse : passe commencée essieu au premier pied, sonde des obstacles à 0,25 m (3/12), 23 = outil porté derrière : couloir voisin, demi-tour en 3 temps (3/12), 24 = rang voisin seulement pour le travail du sol (3/12), 25 = pulvé large : un passage tous les N couloirs couverts (3/12), 26 = outil traîné : recul dans le couloir fini, équerres courtes, pulvé à la largeur de la cuve (4/12), 27 = genre de travail du jeu (vineKind) (4/12), 28 = demi-tour en étoile, outil traîné à l'étroit (4/12), 29 = étoile refaite (même simulation que le contrôle) (4/12), 30 = passes jamais raccourcies après un demi-tour raté (calcul plus rapide) (4/12), 31 = passe détachée : remontée par le couloir déjà fait (4/12), 32 = pulvé compté à la largeur de ses pneus (4/12), 33 = demi-tour prévu écrit dans le fichier des plans (4/12), 34 = étoile braquée à 80 %, 4 m droits avant le couloir, attelage jusqu'à 60° en vigne (4/12), 35 = étoile finie outil dans l'axe du couloir, recul final gardé au lieu d'une passe avancée (4/12), 36 = pulvé : aucune ligne hors de la vigne, demi-tour recul droit puis avant, passe jamais raccourcie (5/12), 37 = pulvé : couloirs du bord refaits, groupe de couloirs fini à côté du suivant (5/12), 38 = outil traîné : recul jusqu'à l'essieu arrière au bout du rang, demi-tour à 3, 4 puis 5 couloirs (5/12), 39 = passe prise par l'autre bout retirée (calcul trop long), choix gardés pendant le calcul étalé (5/12), 40 = passe prise par l'autre bout remise (essai seulement au bout bloqué), un seul calcul (aucun tour en vigne) (5/12), 41 = pulvé traîné un couloir par passage : rotation à 3 rangs (5/12), 42 = aucun demi-tour dans le plan, calculé sur place au bout de la ligne (5/12), 43 = Mercury : rotation à 4 rangs (5/12), 45 = tracteur au milieu du couloir pour tous les outils (5/12)
 V.TURN_MARGIN = 0.25     -- (02/12 soir) m : outil porté en vigne, rayon des demi-tours = braquage à fond du tracteur + cette marge
 V.SKIP_MAX = 3        -- « tourner à 3 rangs » : morceaux de 6 couloirs, demi-tours à 3 puis 2 couloirs (6 = tourner à 6 rangs)
 V.WIDE_TWO = 1.95          -- (02/12) traitement : largeur de travail >= 2 écarts de rangs (à 2,5 % près) = un passage tous les deux couloirs, le sol de deux couloirs couvert ; plus étroit (turbine 4 m) = chaque couloir
+V.WIDE_LANE_K = 0.975      -- (03/12) traitement large : couloirs couverts par passage = largeur / (0,975 x écart), arrondi en dessous (9,5 m pour 3 m : 3)
+V.TANK_DEFAULT = 2.0        -- (04/12) pulvé de vigne : largeur de cuve prise pour les manœuvres si le jeu ne la donne pas (bras aériens)
 V.SKIP_MAX_TRAILED = 7     -- (02/12) outil traîné : pas de manœuvre en Y, demi-tour en avant (2 rayons) quitte à tourner plus loin (4 ou 5 rangs)
 V.SIDE_ONE_PASS = false   -- (02/12) prétailleuse : un passage par rang coupé (demi-tours refusés en jeu, vigne 249) : plan de vigne normal, tous les couloirs
 V.SIDE_REACH = 1.30        -- (02/12 soir) prétailleuse : rang à cette distance du centre du tracteur ; en jeu 1,40 m : un peu trop loin, 10 cm de plus vers le rang suffisent
@@ -56,6 +58,7 @@ V.END_PROBE_HALF = 1.0 -- m : demi-largeur sondée (poteaux, muret) au-delà du 
 V.OTHER_CLEAR = 1.5   -- m : la ligne et le demi-tour s'arrêtent à cette distance d'un rang d'une autre vigne
 V.DRIVE_BAND = 0.6    -- m : conduite (chemins, lignes d'approche) : bande interdite de chaque côté d'un rang
 V.ROW_END_CLEAR = 1.2 -- m : conduite, interdit aussi devant le bout d'un rang (demi-largeur du tracteur + piquet de bout) ; était 0,3 (1/12, vigne 249 : départ en travers au ras des derniers pieds) ; 1,5 refusait les demi-tours en Y côté muret (banc)
+V.LEN_GROUP = 15      -- m : (05/12) couloirs voisins dont un bout diffère de plus : groupes faits l'un après l'autre
 V.BLOCK_GAP = 9       -- m : trou dans les rangs (allée entre deux blocs) au moins aussi long : blocs travaillés l'un après l'autre,
                       -- demi-tour dans l'allée (banc : ~9 m du dernier piquet au demi-tour en 3 temps) ; plus court : traversée dans le rang
 
@@ -555,6 +558,184 @@ function V.orderCore(n, skip, middleFirst, loose)
     return out
 end
 
+-- rotation à ROTATION rangs (outil traîné, un passage par couloir) : tous les couloirs faits, départ au couloir du bord,
+-- sauts de ROTATION couloirs, sinon le plus proche au-dessus ; blocs de 2 x ROTATION + 1 couloirs (à 4 : 1, 5, 9, 4, 8, 3, 7,
+-- 2, 6) enchaînés à ROTATION couloirs, le reste cherché (sauts R / R+1, puis R+2, puis plus courts) ; petite vigne :
+-- sauts plus courts permis
+V.ROTATION = 4
+
+-- sauts permis pour le reste, du meilleur au moins bon (à garder accordé à ROTATION)
+V.ROTATION_SETS = { { 4, 5 }, { 4, 5, 6 }, { 4, 5, 6, 7 }, { 3, 4, 5, 6, 7 }, { 2, 3, 4, 5, 6, 7 }, { 1, 2, 3, 4, 5, 6, 7 } }
+
+-- (05/12) reste de 1 à 17 couloirs pour ROTATION = 4, calculé hors jeu (pas de recherche pendant le plan)
+V.ROTATION_TAIL = { [1] = { 1 }, [2] = { 1, 2 }, [3] = { 1, 2, 3 }, [4] = { 1, 2, 3, 4 }, [5] = { 1, 3, 5, 2, 4 }, [6] = { 1, 3, 5, 2, 4, 6 }, [7] = { 1, 4, 7, 3, 6, 2, 5 }, [8] = { 1, 4, 7, 3, 6, 2, 5, 8 }, [9] = { 1, 5, 9, 4, 8, 3, 7, 2, 6 }, [10] = { 1, 5, 9, 4, 8, 3, 7, 2, 6, 10 }, [11] = { 1, 5, 9, 4, 10, 6, 2, 8, 3, 7, 11 }, [12] = { 1, 5, 10, 4, 9, 3, 7, 11, 6, 2, 8, 12 }, [13] = { 1, 5, 9, 13, 8, 12, 7, 3, 10, 4, 11, 6, 2 }, [14] = { 1, 5, 11, 4, 8, 12, 7, 3, 10, 14, 9, 13, 6, 2 }, [15] = { 1, 5, 12, 8, 4, 11, 15, 10, 14, 9, 13, 6, 2, 7, 3 }, [16] = { 1, 4, 7, 10, 13, 16, 12, 15, 11, 14, 9, 6, 3, 8, 5, 2 }, [17] = { 1, 5, 9, 14, 10, 15, 11, 16, 12, 17, 13, 6, 2, 7, 3, 8, 4 } }
+
+local function rotationSearch(n, jumps)
+    local seen, path = { [1] = true }, { 1 }
+    local count = 0
+    local function dfs()
+        if #path == n then
+            return true
+        end
+        count = count + 1
+        if count > 100000 then
+            return false
+        end
+        local p = path[#path]
+        for _, j in ipairs(jumps) do
+            for _, q in ipairs({ p + j, p - j }) do
+                if q >= 1 and q <= n and not seen[q] then
+                    seen[q] = true
+                    path[#path + 1] = q
+                    if dfs() then
+                        return true
+                    end
+                    path[#path] = nil
+                    seen[q] = nil
+                end
+            end
+        end
+        return false
+    end
+    if dfs() then
+        return path
+    end
+    return nil
+end
+
+-- [FP-DEBUT Vigne-ordre-unique]
+-- (05/12, vigne 249, Fendt 207 V + Mercury, 16 couloirs en 2 groupes de longueurs différentes : ordre refait groupe
+-- par groupe, petit groupe de 5 couloirs tourné à 2) un seul ordre pour toute la vigne : sauts de 3 couloirs, sinon 4,
+-- sinon 5 (MIX_JUMPS) ; passage d'un couloir à l'autre seulement par le bout où les deux finissent ensemble (à
+-- MIX_END m près) : les passes alternent de sens, la k-ième sort par u2 si k et le sens de départ le disent.
+-- Renvoie ordre, entrées permises du bloc (FieldPlanOrder.traverse : 1, 2 = premier couloir de l'ordre, 3, 4 = dernier,
+-- choisies pour que chaque passe garde le même sens), sauts ; nil si rien dans le budget
+V.MIX_JUMPS = { 3, 4, 5 }
+V.MIX_END = 15        -- m : bouts de deux couloirs « ensemble » (comme LEN_GROUP et FieldPlanOrder.VINE_DETACH)
+V.MIX_BUDGET = 60000  -- essais au plus pour toute la recherche (petits PC)
+function V.rotationMixed(lanes)
+    local n = #lanes
+    if n < 2 then
+        return nil
+    end
+    local starts = { 1, n }
+    for i = 2, n - 1 do
+        starts[#starts + 1] = i
+    end
+    local count = 0
+    for _, s in ipairs(starts) do
+        for p = 0, 1 do
+            local used, out = { [s] = true }, { s }
+            local function exitU(i, k)
+                local hi = (k % 2 == 1) ~= (p == 1)
+                return hi and lanes[i].u2 or lanes[i].u1
+            end
+            local function dfs()
+                count = count + 1
+                if count > V.MIX_BUDGET then
+                    return false
+                end
+                if #out == n then
+                    return true
+                end
+                local a, k = out[#out], #out
+                local ea = exitU(a, k)
+                for _, j in ipairs(V.MIX_JUMPS) do
+                    for _, b in ipairs({ a + j, a - j }) do
+                        if b >= 1 and b <= n and not used[b] and math.abs(exitU(b, k) - ea) <= V.MIX_END then
+                            used[b] = true
+                            out[#out + 1] = b
+                            if dfs() then
+                                return true
+                            end
+                            used[b] = nil
+                            out[#out] = nil
+                        end
+                    end
+                end
+                return false
+            end
+            if dfs() then
+                local rev
+                if n % 2 == 1 then
+                    rev = p == 1 and 3 or 4
+                else
+                    rev = p == 0 and 3 or 4
+                end
+                local jumps = {}
+                for k = 2, n do
+                    jumps[#jumps + 1] = math.abs(out[k] - out[k - 1])
+                end
+                return out, { [p == 0 and 1 or 2] = true, [rev] = true }, jumps
+            end
+            if count > V.MIX_BUDGET then
+                return nil
+            end
+        end
+    end
+    return nil
+end
+-- [FP-FIN Vigne-ordre-unique]
+
+V.rotationCache = {}
+
+-- ordre gardé par (rotation, n) : la recherche du reste peut prendre ~0,15 s, faite une seule fois
+function V.rotationOrder(n)
+    if n <= 0 then
+        return {}
+    end
+    local key = tostring(V.ROTATION) .. "|" .. tostring(n)
+    local hit = V.rotationCache[key]
+    if hit == nil then
+        hit = V.rotationOrderCalc(n)
+        V.rotationCache[key] = hit
+    end
+    local copy = {}
+    for k, v in ipairs(hit) do
+        copy[k] = v
+    end
+    return copy
+end
+
+function V.rotationOrderCalc(n)
+    local r = math.max(1, V.ROTATION)
+    local size = 2 * r + 1
+    -- bloc : 1, 1 + r, 1 + 2r, puis - (r + 1), + r, ... (fini sur size - r + 1 : bloc suivant à r couloirs)
+    local block = { 1, 1 + r }
+    while #block < size do
+        local p = block[#block]
+        block[#block + 1] = (#block % 2 == 0) and (p + r) or (p - r - 1)
+        if #block == 3 then
+            block[3] = 1 + 2 * r
+        end
+    end
+    local out, first = {}, 0
+    for _ = 1, math.floor(n / size) - 1 do
+        for _, k in ipairs(block) do
+            out[#out + 1] = first + k
+        end
+        first = first + size
+    end
+    local tail = r == 4 and V.ROTATION_TAIL[n - first] or nil
+    if tail ~= nil then
+        for _, k in ipairs(tail) do
+            out[#out + 1] = first + k
+        end
+        return out
+    end
+    for _, jumps in ipairs(V.ROTATION_SETS) do
+        local last = rotationSearch(n - first, jumps)
+        if last ~= nil then
+            for _, k in ipairs(last) do
+                out[#out + 1] = first + k
+            end
+            return out
+        end
+    end
+    log("vigne : rotation à %d rangs introuvable pour %d couloirs, ordre avec saut gardé", r, n)
+    return V.order(n, r)
+end
+
 -- couloirs d'une vigne pour un outil de largeur `width` : liste de { v, u1, u2 } triée par v ; nil, raison si
 -- l'outil ne passe pas
 function V.lanes(vine, width, boundary, back, radius, obstacleAt)
@@ -576,6 +757,11 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     -- dépassement du bout des rangs : arrière de l'outil + END_EXTRA, réduit mètre par mètre tant que le demi-tour
     -- (un rayon devant) ne tient pas dans le contour
     local extra = V.END_EXTRA + math.abs(tonumber(back) or 0)
+    -- (04/12, vigne 249 : nez du tracteur contre le muret au bout de la passe, demi-tour impossible) pulvé traîné au-dessus
+    -- des rangs : la passe s'arrête au piquet de tête (outil jamais plus loin), le demi-tour recule d'abord dans le couloir
+    if vine.wide and vine.trailed then
+        extra = 0
+    end
     local ahead = tonumber(radius) or 0
     -- (01/12, vigne 249 : muret au bout ouest, poteaux au bout est, demi-tours tous invalides et tracteur arrêté contre
     -- le muret) place libre au-delà du bout des rangs, mètre par mètre : contour, obstacle sondé dans l'axe du couloir
@@ -636,7 +822,12 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     local side = math.max(vine.spacing / 2, need / 2)
     local r1, rn = rows[1], rows[#rows]
     -- (02/12) vendangeuse : pas de ligne hors de la vigne (rien à récolter dans l'herbe du bord)
-    if not vine.straddle and inside(r1.u1, r1.v - side - width / 2) and inside(r1.u2, r1.v - side - width / 2) then
+    -- (04/12 soir, vigne 249, Hardi Mercury : ligne 1 et ligne 16 dans l'herbe entre le dernier rang et le muret,
+    -- demi-tours partis dans le pré) pulvé au-dessus des rangs : pas de ligne hors de la vigne non plus
+    -- (05/12, vigne 249, Mercury : face extérieure du rang du bord jamais traitée, départ au 2e couloir) pulvé au-dessus
+    -- des rangs : couloirs du bord refaits ; ses demi-tours sont jugés comme les autres (contour, rangs, obstacles)
+    local outerOk = not vine.straddle
+    if outerOk and inside(r1.u1, r1.v - side - width / 2) and inside(r1.u2, r1.v - side - width / 2) then
         add(r1.v - side, r1.u1, r1.u2)
     end
     local narrow = nil
@@ -652,7 +843,7 @@ function V.lanes(vine, width, boundary, back, radius, obstacleAt)
     if narrow ~= nil then
         return nil, string.format("outil de %.1f m trop large pour les rangs de vigne (couloir de %.1f m, il faut %.1f m)", width, narrow, need)
     end
-    if not vine.straddle and inside(rn.u1, rn.v + side + width / 2) and inside(rn.u2, rn.v + side + width / 2) then
+    if outerOk and inside(rn.u1, rn.v + side + width / 2) and inside(rn.u2, rn.v + side + width / 2) then
         add(rn.v + side, rn.u1, rn.u2)
     end
     return lanes
@@ -857,7 +1048,7 @@ function V.split(vine)
         -- (02/12) réglages de l'outil gardés dans chaque bloc (côté de la prétailleuse, pulvé un couloir sur deux, outil traîné) :
         -- ils étaient perdus, la prétailleuse roulait au milieu du couloir
         out[#out + 1] = { angle = vine.angle, rows = rows, spacing = vine.spacing, others = #others > 0 and others or nil, straddle = vine.straddle,
-            side = vine.side, wide = vine.wide, trailed = vine.trailed }
+            side = vine.side, wide = vine.wide, trailed = vine.trailed, rearY = vine.rearY }
     end
     -- le plus grand bloc d'abord
     table.sort(out, function(a, c) return #a.rows > #c.rows end)
@@ -937,14 +1128,30 @@ function V.blockOne(vine, width, radius, boundary, back, obstacleAt)
                 inner[#inner + 1] = l
             end
         end
+        -- (03/12, vigne 249, WinAir 9,5 m : bras dans les deux couloirs voisins, passages un couloir sur deux) outil qui
+        -- couvre N >= 3 couloirs (son couloir + les voisins) : un passage tous les N couloirs, le premier au milieu de
+        -- ses N couloirs, le dernier couloir toujours couvert
+        every = math.max(2, math.floor((tonumber(width) or 0) / (V.WIDE_LANE_K * vine.spacing)))
         local kept = {}
-        for i = 1, #inner, 2 do
-            kept[#kept + 1] = inner[i]
+        if every == 2 then
+            for i = 1, #inner, 2 do
+                kept[#kept + 1] = inner[i]
+            end
+            if #inner > 0 and #inner % 2 == 0 then
+                kept[#kept + 1] = inner[#inner] -- nombre de rangs impair : le dernier rang avec le dernier couloir
+            end
+        else
+            local h = math.floor((every - 1) / 2)
+            local last = 0
+            for i = math.min(1 + h, #inner), #inner, every do
+                kept[#kept + 1] = inner[i]
+                last = i
+            end
+            if last > 0 and last + h < #inner then
+                kept[#kept + 1] = inner[math.max(last + 1, #inner - h)]
+            end
         end
-        if #inner > 0 and #inner % 2 == 0 then
-            kept[#kept + 1] = inner[#inner] -- nombre de rangs impair : le dernier rang avec le dernier couloir
-        end
-        log("vigne : traitement de %.1f m : un passage tous les deux couloirs (%d sur %d)", width, #kept, #lanes)
+        log("vigne : traitement de %.1f m : un passage tous les %d couloirs (%d sur %d)", width, every, #kept, #lanes)
         lanes = kept
     end
     -- (02/12) prétailleuse (vine.side) : un passage par RANG ; chaque rang garde ses deux couloirs (v et alt), le sens
@@ -1002,8 +1209,84 @@ function V.blockOne(vine, width, radius, boundary, back, obstacleAt)
     if loose then
         -- (02/12) outil traîné : demi-tour en avant, saut le plus court = 2 rayons (au plus SKIP_MAX_TRAILED)
         skip = math.max(1, math.min(V.SKIP_MAX_TRAILED, math.ceil(2 * radius / step)))
+        -- (03/12, vigne 249, Rex + WinAir : demi-tour fait à la main vers le passage voisin, 3 couloirs plus loin :
+        -- arc en avant, recul court dans la fourrière, avant dans le couloir) traitement qui couvre 3 couloirs ou plus :
+        -- passage voisin, jamais 3 passages plus loin (27 m)
+        if every >= 3 then
+            skip = 1
+        end
     end
-    local order = V.order(sideRows ~= nil and #sideRows or #lanes, skip, loose)
+    local seq = vine.rearY or (loose and every >= 3)
+    -- (05/12) pulvé traîné qui passe dans chaque couloir (Mercury) : rotation à ROTATION rangs
+    local rotation = loose and every == 1 and sideRows == nil and not vine.rearY
+    local order
+    local vineEntries = nil -- [FP Vigne-ordre-unique] entrées permises du bloc (ordre unique), nil = toutes
+    if rotation then
+        order = V.rotationOrder(#lanes)
+        local jumps = {}
+        for k = 2, #order do
+            jumps[#jumps + 1] = math.abs(order[k] - order[k - 1])
+        end
+        log("vigne : rotation à %d rangs, %d couloirs, ordre %s, sauts %s", V.ROTATION, #order,
+            table.concat(order, ","), table.concat(jumps, ","))
+    else
+        order = V.order(sideRows ~= nil and #sideRows or #lanes, skip, loose)
+    end
+    -- (05/12, vigne 249 : 9 longs couloirs et 5 courts, passes des deux longueurs mêlées : deux passages de 70 m à travers
+    -- la vigne, refusés) couloirs de longueurs différentes (bouts à plus de LEN_GROUP m) : chaque groupe de couloirs
+    -- voisins de même longueur fini avant le suivant (remontée par un couloir déjà fait entre deux, FPPlanOrder.vineVia)
+    if not seq and sideRows == nil and not vine.straddle and #lanes > 2 then
+        local groups, cur = {}, { 1 }
+        for i = 2, #lanes do
+            local a, b = lanes[i - 1], lanes[i]
+            if math.abs(a.u1 - b.u1) > V.LEN_GROUP or math.abs(a.u2 - b.u2) > V.LEN_GROUP then
+                groups[#groups + 1] = cur
+                cur = {}
+            end
+            cur[#cur + 1] = i
+        end
+        groups[#groups + 1] = cur
+-- [FP-DEBUT Vigne-ordre-unique]
+        local mixOrder, mixJumps = nil, nil
+        if #groups > 1 and rotation then
+            mixOrder, vineEntries, mixJumps = V.rotationMixed(lanes)
+            if mixOrder ~= nil then
+                log("vigne : %d groupes de couloirs de longueurs différentes : un seul ordre %s, sauts %s (passages par le bout commun)",
+                    #groups, table.concat(mixOrder, ","), table.concat(mixJumps, ","))
+                order = mixOrder
+            else
+                vineEntries = nil
+                log("vigne : %d groupes de couloirs : aucun ordre unique à sauts de 3 à 5, chaque groupe fini avant le suivant", #groups)
+            end
+        end
+        if #groups > 1 and mixOrder == nil then
+-- [FP-FIN Vigne-ordre-unique]
+            order = {}
+            for gi, g in ipairs(groups) do
+                local og = rotation and V.rotationOrder(#g) or V.order(#g, skip, loose)
+                -- groupe suivi d'un autre : fini sur son couloir voisin du groupe suivant (passage court entre les deux)
+                if gi < #groups and #g >= 4 and not rotation then
+                    og = { 1 }
+                    for _, k in ipairs(V.orderCore(#g - 2, skip, true, loose)) do
+                        og[#og + 1] = k + 1
+                    end
+                    og[#og + 1] = #g
+                end
+                for _, k in ipairs(og) do
+                    order[#order + 1] = g[k]
+                end
+            end
+            log("vigne : %d groupes de couloirs de longueurs différentes, chacun fini avant le suivant", #groups)
+        end
+    end
+    if seq and sideRows == nil and not vine.straddle then
+        -- outil porté derrière qui peut reculer : couloir voisin, demi-tour en 3 temps au bout des rangs ; traitement
+        -- traîné qui couvre 3 couloirs ou plus : passage voisin
+        order = {}
+        for i = 1, #lanes do
+            order[i] = i
+        end
+    end
     local rows = {}
     for k, i in ipairs(order) do
         local l = sideRows ~= nil and sideRows[i] or lanes[i]
@@ -1019,7 +1302,7 @@ function V.blockOne(vine, width, radius, boundary, back, obstacleAt)
     if #rows == 0 then
         return {}, nil, lanes
     end
-    return { { rows = rows, index = 1, vine = true } }, nil, lanes
+    return { { rows = rows, index = 1, vine = true, vineEntries = vineEntries } }, nil, lanes -- [FP Vigne-ordre-unique] vineEntries
 end
 
 local function rect(f, u1, u2, v1, v2)
@@ -1151,6 +1434,23 @@ function V.laneStakeDist(test, x, z, dx, dz)
         end
     end
     return nil
+end
+
+-- true si (x, z) est dans un couloir : entre deux rangs voisins et entre leurs bouts (pas dans la fourrière)
+function V.inCouloir(test, x, z)
+    local sets = test ~= nil and V.laneSets[test] or nil
+    if sets == nil then
+        return false
+    end
+    local f, rows = sets[1].f, sets[1].rows
+    local u, v = FPPlanRows.toUV(f, x, z)
+    for k = 1, #rows - 1 do
+        local a, b = rows[k], rows[k + 1]
+        if b.v - a.v <= V.MAX_SPACING and v > a.v and v < b.v then
+            return u >= math.max(a.u1, b.u1) and u <= math.min(a.u2, b.u2)
+        end
+    end
+    return false
 end
 
 -- rangs d'un plan de vigne rangé (relus sur la carte avec son contour) : fonction de V.rowTest, ou nil

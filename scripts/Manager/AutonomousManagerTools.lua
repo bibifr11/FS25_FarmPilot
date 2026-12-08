@@ -510,5 +510,13 @@ function ADAutonomousManager.toolIdentity(vehicle)
     if all ~= nil and all.key ~= id.key then
         id.legacyKey = all.key
     end
+    -- (05/12) choix de la fenêtre « Parcours Autonome » propre à CE véhicule : identifiant du véhicule dans la clé ;
+    -- l'ancien choix commun à tous les véhicules du même outil est repris une fois (legacyKey), sans l'effacer
+    local okU, uid = FarmPilotCall(function() return vehicle:getUniqueId() end)
+    if okU and uid ~= nil and uid ~= "" then
+        id.legacyKey = id.key
+        id.keepLegacy = true
+        id.key = id.key .. "@" .. tostring(uid)
+    end
     return id
 end

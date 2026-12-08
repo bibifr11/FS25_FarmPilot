@@ -197,6 +197,7 @@ function FPPlanShown.newInput(fieldNum, slots, entry, boundary, field, stored)
     end
     local outside = FPPlanPreview ~= nil and FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict") or nil
     local input = ADFieldWorkMode.makeInput(boundary, settings, outside)
+    input.islands = FPFieldGround ~= nil and FPFieldGround.islandsOf ~= nil and FPFieldGround.islandsOf(field) or {} -- [FP plan-ilots]
     if win then
         input.finish = FPPlanWindow.finishPoint(c)
         input.direction = settings.direction -- (18/11) sens des tours de la fenêtre

@@ -34,6 +34,7 @@ FPPlanPreview = {}
 -- ------------------------------------------------------------------------------------------------------------
 FPPlanPreview.STEP_BUDGET_MS = 2      -- temps de calcul du plan par image
 FPPlanPreview.HEIGHTS_PER_FRAME = 300 -- hauteurs de terrain lues par image
+FPPlanPreview.AXIS_BACK = 4 -- [FP arracheuse-axe-marqueur] m de route remontés pour l'axe du marqueur d'entrée (dernier tronçon)
 FPPlanPreview.ENTRY_RANGE = 60        -- m : marqueur pris comme entrée s'il est à moins de cette distance du contour
 FPPlanPreview.MAX_VEHICLES = 5
 
@@ -215,7 +216,8 @@ function FPPlanPreview.findEntry(vehicle, fieldNum, boundary)
     if first ~= nil and first.id ~= nil then
         local wp = ADGraphManager:getWayPointById(first.id)
         if wp ~= nil and distToPolygon(boundary, wp.x, wp.z) <= FPPlanPreview.ENTRY_RANGE then
-            return {x = wp.x, z = wp.z, arrive = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(first.id, boundary, vehicle) or nil}, first.name -- (18/11) route d'accès prise par le véhicule : sens des tours
+            return {x = wp.x, z = wp.z, arrive = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(first.id, boundary, vehicle) or nil,
+                axis = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(first.id, boundary, vehicle, FPPlanPreview.AXIS_BACK) or nil}, first.name -- (18/11) route d'accès prise par le véhicule : sens des tours
         end
     end
     local best, bestD, bestName = nil, math.huge, nil
@@ -231,7 +233,8 @@ function FPPlanPreview.findEntry(vehicle, fieldNum, boundary)
         end
     end
     if best ~= nil then
-        return {x = best.x, z = best.z, arrive = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(best.id, boundary, vehicle) or nil}, bestName -- (18/11) route d'accès prise par le véhicule : sens des tours
+        return {x = best.x, z = best.z, arrive = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(best.id, boundary, vehicle) or nil,
+            axis = FPPlanDirection ~= nil and FPPlanDirection.arrivalOf(best.id, boundary, vehicle, FPPlanPreview.AXIS_BACK) or nil}, bestName -- (18/11) route d'accès prise par le véhicule : sens des tours
     end
     return nil
 end
@@ -276,6 +279,8 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
         angleAuto = opts.angle == nil,
         headlandCount = count,
         minHeadlands = minHeadlands, -- [FP Fourriere-4-tours]
+        headerHarvest = vehicle ~= nil and vehicle.spec_combine ~= nil and ADHeaderFlow ~= nil and ADHeaderFlow.attachedHeader ~= nil
+            and ADHeaderFlow.attachedHeader(vehicle) ~= nil or nil, -- [FP Moissonneuse-2-passes-entree]
         headlandFirst = profile.headlandFirst == true,
         finishAtEntry = profile.finishAtEntry == true,
         entrySquare = profile.entrySquare == true,
@@ -300,6 +305,17 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
     end
     parts[#parts + 1] = entry ~= nil and (fmtNum(entry.x) .. "/" .. fmtNum(entry.z)) or "-"
     if profile.pipeSide ~= nil then s.pipeSide = profile.pipeSide parts[#parts + 1] = "goulotte=" .. tostring(profile.pipeSide) end -- (récolte) voir FieldPlanHarvest.lua
+    -- [FP-DEBUT arracheuse-plan] arracheuse : entrée en bandes, aperçus cachés ; à trémie : coins en coin droit
+    if vehicle ~= nil and ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil
+        and ADFieldWorkMode.isRootHarvester(vehicle, false) then
+        s.rootEntry = true
+        parts[#parts + 1] = "arracheuse"
+        if s.cornerStyle == "auto" and ADFieldWorkMode.isRootHarvester(vehicle, true) then
+            s.cornerStyle = "droit"
+            parts[#parts + 1] = "coin=droit"
+        end
+    end
+    -- [FP-FIN arracheuse-plan]
     if profile.chopper == true and profile.entrySquare ~= true and profile.pickup ~= true then
         s.chopper = true -- (18/11) coins de l'ensileuse, voir FieldPlanChopperCorner.lua
         parts[#parts + 1] = "ensileuse"
@@ -358,7 +374,13 @@ local function makeInput(boundary, settings, outside)
         overlap = settings.overlap,
         vehicles = settings.vehicles,
         pipeSide = settings.pipeSide, -- (récolte) côté de la goulotte, voir FieldPlanHarvest.lua
-        chopper = settings.chopper -- (18/11) ensileuse : coins à elle, voir FieldPlanChopperCorner.lua
+        headerHarvest = settings.headerHarvest, -- [FP Moissonneuse-2-passes-entree]
+        rootEntry = settings.rootEntry, -- [FP arracheuse-plan]
+        chopper = settings.chopper, -- (18/11) ensileuse : coins à elle, voir FieldPlanChopperCorner.lua
+        -- [FP-DEBUT plan-bras] pulvérisateur : demi-largeur permise des bras calculée par le plan (FieldPlanArms.lua)
+        arms = settings.kind == "traitement" or nil,
+        armsProbe = settings.kind == "traitement" and FPPlanArms ~= nil and FPPlanArms.probe or nil
+        -- [FP-FIN plan-bras]
     }
 end
 
@@ -400,7 +422,9 @@ function FPPlanPreview.start(force)
         return string.format("fpPlan : champ %s, plan mémorisé repris, %s", settings.fieldId, FPPlanPreview.maneuverText(storedPlan))
     end
 
-    local okJ, job = call(FPPlan.newJob, makeInput(boundary, settings, FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict")))
+    local input0 = makeInput(boundary, settings, FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict"))
+    input0.islands = FPFieldGround ~= nil and FPFieldGround.islandsOf ~= nil and FPFieldGround.islandsOf(field) or {} -- [FP plan-ilots]
+    local okJ, job = call(FPPlan.newJob, input0)
     if not okJ or job == nil then
         FPPlanPreview.state = nil
         return "fpPlan : calcul impossible (" .. tostring(job) .. ")"

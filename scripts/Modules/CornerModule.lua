@@ -320,14 +320,66 @@ function ADCornerModule.getWheelRadius(vehicle)
     local root = vehicle.components[1].node
     local steerMax, steerZ, steerCount, fixedZ, fixedCount = 0, 0, 0, 0, 0
     local xMin, xMax = math.huge, -math.huge
+    -- [FP-DEBUT rayon-4rd]
+    local steerZMin, steerZMax = math.huge, -math.huge
+    -- [FP-FIN rayon-4rd]
+    -- [FP-DEBUT ventor-roues-appui 1.6.8.0]
+    -- roues d'appui (roues de jauge d'une coupe, roues de transport folles) : elles ne portent pas le véhicule et
+    -- ne fixent pas son axe de rotation. Ventor 4150 : 2 roues de coupe (charge 0,4) + 2 roues folles (0,3) à 6-7 m
+    -- devant, comptées comme essieu fixe -> empattement 9 m, rayon 13,7 m au lieu de ~6 m.
+    local maxLoad = 0
     for _, wheel in pairs(spec.wheels) do
         local physics = wheel.physics or wheel
-        if wheel.node ~= nil and physics.positionX ~= nil then
+        if type(physics.restLoad) == "number" then
+            maxLoad = math.max(maxLoad, physics.restLoad)
+        end
+    end
+    local steerNodes = {}
+    for _, wheel in pairs(spec.wheels) do
+        local physics = wheel.physics or wheel
+        if wheel.node ~= nil and math.max(math.abs(physics.rotMax or 0), math.abs(physics.rotMin or 0)) > 0.05 then
+            steerNodes[wheel.node] = true
+        end
+    end
+    local supportCount, supportWhy = 0, {}
+    local function isSupportWheel(wheel, physics)
+        if physics.versatileYRot == true then
+            return "folle"
+        end
+        if maxLoad > 0 and type(physics.restLoad) == "number" then
+            if physics.restLoad < 0.25 * maxLoad then
+                return string.format("charge %.1f/%.1f", physics.restLoad, maxLoad)
+            end
+            return nil
+        end
+        -- charge inconnue : roue fixe sur une autre pièce que le châssis, sans roue directrice (coupe relevable)
+        if wheel.node ~= root and not steerNodes[wheel.node] then
+            return "autre piece"
+        end
+        return nil
+    end
+    -- [FP-FIN ventor-roues-appui 1.6.8.0]
+    for _, wheel in pairs(spec.wheels) do
+        local physics = wheel.physics or wheel
+        -- [FP-DEBUT ventor-roues-appui 1.6.8.0]
+        local support = nil
+        if wheel.node ~= nil and physics.positionX ~= nil and math.max(math.abs(physics.rotMax or 0), math.abs(physics.rotMin or 0)) <= 0.05 then
+            support = isSupportWheel(wheel, physics)
+            if support ~= nil then
+                supportCount = supportCount + 1
+                supportWhy[support] = (supportWhy[support] or 0) + 1
+            end
+        end
+        -- [FP-FIN ventor-roues-appui 1.6.8.0]
+        if wheel.node ~= nil and physics.positionX ~= nil and support == nil then
             local x, _, z = localToLocal(wheel.node, root, physics.positionX, physics.positionY or 0, physics.positionZ or 0)
             local rot = math.max(math.abs(physics.rotMax or 0), math.abs(physics.rotMin or 0))
             if rot > 0.05 then
                 steerMax = math.max(steerMax, rot)
                 steerZ, steerCount = steerZ + z, steerCount + 1
+                -- [FP-DEBUT rayon-4rd]
+                steerZMin, steerZMax = math.min(steerZMin, z), math.max(steerZMax, z)
+                -- [FP-FIN rayon-4rd]
             else
                 fixedZ, fixedCount = fixedZ + z, fixedCount + 1
             end
@@ -340,13 +392,38 @@ function ADCornerModule.getWheelRadius(vehicle)
     local wheelbase
     if fixedCount > 0 then
         wheelbase = math.abs(steerZ / steerCount - fixedZ / fixedCount)
+    -- [FP-DEBUT rayon-4rd]
+    -- toutes les roues braquent (4 roues directrices) : le centre de rotation est entre les essieux, la moitié de
+    -- l'écart entre essieux avant et arrière compte
+    elseif steerCount >= 2 and steerZMax - steerZMin >= 1 then
+        wheelbase = (steerZMax - steerZMin) / 2
+    -- [FP-FIN rayon-4rd]
     else
         wheelbase = (vehicle.size ~= nil and vehicle.size.length or 4) * 0.3
     end
     if wheelbase < 1 then
         return nil
     end
-    return wheelbase / math.tan(steerMax) + (xMax - xMin) / 2
+    -- [FP-DEBUT rayon-4rd]
+    local result = wheelbase / math.tan(steerMax) + (xMax - xMin) / 2
+    if vehicle.fpWheelRadiusLogged ~= result then
+        vehicle.fpWheelRadiusLogged = result
+        print(string.format("[AD-Virage] %s: roues directrices %d, fixes %d, braquage %.0f deg, empattement %.2f m, voie %.2f m, rayon roues %.1f m",
+            tostring(vehicle.getName ~= nil and vehicle:getName() or "?"), steerCount, fixedCount, math.deg(steerMax), wheelbase, xMax - xMin, result))
+        -- [FP-DEBUT ventor-roues-appui 1.6.8.0]
+        if supportCount > 0 then
+            local parts = {}
+            for why, n in pairs(supportWhy) do
+                table.insert(parts, string.format("%d %s", n, why))
+            end
+            table.sort(parts)
+            print(string.format("[AD-Virage] %s: %d roue(s) d'appui pas comptée(s) (%s), rayon du fichier %.1f m",
+                tostring(vehicle.getName ~= nil and vehicle:getName() or "?"), supportCount, table.concat(parts, ", "), vehicle.maxTurningRadius or -1))
+        end
+        -- [FP-FIN ventor-roues-appui 1.6.8.0]
+    end
+    return result
+    -- [FP-FIN rayon-4rd]
 end
 
 -- ------------------------------------------------------------------------------------------------------------

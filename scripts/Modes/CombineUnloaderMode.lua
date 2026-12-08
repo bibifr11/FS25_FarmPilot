@@ -57,6 +57,7 @@ function CombineUnloaderMode:start(user)
 
     self:reset()
     self.vehicle.ad.harvestJobDone = nil -- a new start: the former harvester's end of job is forgotten (CombineUnloaderModeJobDone.lua)
+    self.vehicle.ad.fpUnloaderOnField = nil -- [FP Plein-benne-au-champ] nouveau départ : pas encore au champ
 
     self.activeTask = self:getNextTask()
     if self.activeTask ~= nil then
@@ -180,7 +181,14 @@ function CombineUnloaderMode:continue()
         self.activeTask:continue()
     else
         CombineUnloaderMode.debugMsg(self.vehicle, "CombineUnloaderMode:continue self.state" .. tostring(self:getStateName()))
-        self.vehicle.ad.taskModule:abortCurrentTask()
+        -- [FP-DEBUT bouton-vider-file]
+        -- tâche encore en file (pas démarrée) : abortCurrentTask la laissait passer avant le déchargement, on vide toute la file
+        local queued = self.vehicle.ad.taskModule.tasks ~= nil and self.vehicle.ad.taskModule.tasks:Count() or 0
+        if queued > 0 then
+            print(string.format("[AD-Vider] %s: bouton Continuer : %d tache(s) en file annulee(s) avant le depart", tostring(self.vehicle:getName()), queued))
+        end
+        self.vehicle.ad.taskModule:abortAllTasks()
+        -- [FP-FIN bouton-vider-file]
 
         if AutoDrive.checkIsOnField(x, y, z) and distanceToStart > 30 then
             -- is activated on a field - use ExitFieldTask to leave field according to setting
@@ -350,6 +358,13 @@ function CombineUnloaderMode:setToWaitForCall(keepCombine)
         end
     else
 	    self.state = self.STATE_WAIT_TO_BE_CALLED
+	    -- [FP-DEBUT Plein-benne-au-champ] arrivée au champ : la benne est à son travail, le plein attend
+	    -- la fin du chantier (sauf secours 5 %), voir TaskModule.lua isJobRunning
+	    -- l'attente se fait toujours au point du champ (au départ sur le champ, ou à l'arrivée au point du champ),
+	    -- même quand ce point est sur l'herbe du bord : pas de test du sol ici
+	    self.vehicle.ad.fpUnloaderOnField = true
+	    Logging.info("[AD-Refuel] %s : waits for the harvester, refuel only between jobs (on field ground %s, job done %s)", tostring(self.vehicle.ad.stateModule:getName()), tostring(AutoDrive.checkIsOnField(x, y, z)), tostring(self.vehicle.ad.harvestJobDone == true))
+	    -- [FP-FIN Plein-benne-au-champ]
 	    self.vehicle.ad.taskModule:addTask(WaitForCallTask:new(self.vehicle))
 	    if self.combine ~= nil and self.combine.ad ~= nil and (keepCombine == nil or keepCombine ~= true) then
 	        self.combine = nil

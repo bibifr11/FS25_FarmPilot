@@ -329,9 +329,20 @@ end
 ADFuelRun.SKIP_IN_FIELD_WITH_HEADER = true
 
 function ADFuelRun.inFieldWithHeader(vehicle)
-    if ADHeaderFlow == nil or ADHeaderFlow.attachedHeader == nil or ADHeaderFlow.attachedHeader(vehicle) == nil then
+    -- [FP-DEBUT Plein-depart-garage] (5/12) plein du départ seulement au départ du garage : dans un champ, coupe
+    -- attelée ou non, le niveau de gazole / AdBlue n'est pas regardé au départ. Champ vu par AutoDrive (comme la
+    -- sortie du champ du plein) ou par le jeu.
+    if vehicle == nil or vehicle.components == nil or vehicle.components[1] == nil then
         return false
     end
+    if AutoDrive ~= nil and AutoDrive.checkIsOnField ~= nil then
+        local px, py, pz = getWorldTranslation(vehicle.components[1].node)
+        local okF, onField = FarmPilotCall(AutoDrive.checkIsOnField, px, py, pz)
+        if okF and onField == true then
+            return true
+        end
+    end
+    -- [FP-FIN Plein-depart-garage]
     if g_fieldManager == nil or g_fieldManager.getFieldAtWorldPosition == nil or vehicle.components == nil
         or vehicle.components[1] == nil then
         return false
@@ -359,16 +370,51 @@ function ADFuelRun.beforeStart(mode)
     -- (28/11) relancée dans un champ avec sa coupe : pas de plein au départ (gazole, AdBlue), le travail reprend ;
     -- le plein pendant le travail (réglage « Plein pendant le travail sous ») reste actif
     if ADFuelRun.SKIP_IN_FIELD_WITH_HEADER and ADFuelRun.inFieldWithHeader(vehicle) then
-        log("%s : départ dans le champ avec la coupe, carburant à %s : pas de plein au départ", nameOf(vehicle), percent(level))
+        log("%s : départ dans un champ, carburant à %s : pas de plein au départ (seulement au départ du garage)", nameOf(vehicle), percent(level))
         return false
     end
+    local fieldId = sm:getFirstMarkerId() -- [FP Plein-depart-remorque-coupe] champ de la moissonneuse, avant le plein
     local ok, started = FarmPilotCall(ADFuelRun.start, vehicle, "start", string.format("départ, carburant à %s", percent(level)))
     if not ok then
         log("ERREUR plein de carburant : %s", tostring(started))
         return false
     end
+    if started == true then
+        local okH, err = FarmPilotCall(ADFuelRun.headerDuringFuel, vehicle, fieldId)
+        if not okH then
+            log("ERREUR remorque de coupe pendant le plein : %s", tostring(err))
+        end
+    end
     return started == true
 end
+
+-- [FP-DEBUT Plein-depart-remorque-coupe] (5/12) moissonneuse sans coupe partie au plein : le tracteur de la remorque
+-- porte-barre part tout de suite au champ ; après le plein, le départ reprend ce travail (ADHeaderFlow.rejoin :
+-- remorque en place = va atteler, sinon attend qu'elle soit devant)
+function ADFuelRun.headerDuringFuel(vehicle, fieldId)
+    if ADHeaderFlow == nil or ADHeaderFlow.findHeader == nil or ADHeaderFlow.attachedHeader(vehicle) ~= nil
+        or fieldId == nil or fieldId < 1 or vehicle.ad.fpHeaderJob ~= nil then
+        return
+    end
+    local found = ADHeaderFlow.findHeader(vehicle)
+    if found == nil or found.trailer == nil or found.header == nil then
+        log("%s : pendant le plein, pas de remorque de coupe à faire venir (barre %s)", nameOf(vehicle), found == nil and "introuvable" or "posée par terre")
+        return
+    end
+    local tractor = ADHeaderFlow.tractorFor(found.trailer, vehicle)
+    if tractor == nil or tractor.ad.stateModule:isActive() then
+        log("%s : pendant le plein, aucun tracteur libre pour la remorque de coupe : il sera cherché au départ", nameOf(vehicle))
+        return
+    end
+    local job = ADHeaderFlow.newJob(vehicle, tractor, found.trailer, found.header, fieldId, "deliver")
+    if not ADHeaderFlow.callTractor(job) then
+        ADHeaderFlow.endJob(job)
+        log("%s : pendant le plein, « %s » ne part pas : il sera cherché au départ", nameOf(vehicle), nameOf(tractor))
+        return
+    end
+    log("%s : pendant le plein, « %s » amène la remorque de coupe au champ", nameOf(vehicle), nameOf(tractor))
+end
+-- [FP-FIN Plein-depart-remorque-coupe]
 
 local baseModeStart = AutonomousMode.start
 function AutonomousMode:start(user)

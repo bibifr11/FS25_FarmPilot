@@ -164,6 +164,7 @@ function PathFinderModule:reset()
         self.minTurnRadius = AutoDrive.getDriverRadius(self.vehicle)
         self.dubinsDone = false
         self.dubinsCount = 0
+        self.dubinsGaveUp = false
         self.isNewPF = true
         self.pathFinderTime = 3
     else
@@ -227,7 +228,11 @@ function PathFinderModule:startPathPlanningToNetwork(destinationId)
     )
     local closest = self.vehicle:getClosestWayPoint()
     closest = self:getFieldExitStart(destinationId, closest) -- (sortie de champ par une destination), voir PathFinderModuleField.lua
+    -- [FP-DEBUT Sortie-culture-pulve 1.6.7.0]
+    self.fieldExitTrip = true -- (sortie de champ : épandeur/pulvé/automoteur), voir PathFinderModuleField.lua
+    -- [FP-FIN Sortie-culture-pulve 1.6.7.0]
     self:startPathPlanningToWayPoint(closest, destinationId)
+    self.fieldExitTrip = nil -- [FP Sortie-culture-pulve 1.6.7.0]
     self.goingToNetwork = true
 end
 
@@ -403,6 +408,11 @@ function PathFinderModule:startPathPlanningTo(targetPoint, targetVector)
     ADScheduler:addPathfinderVehicle(self.vehicle)
     self.minTurnRadius = self.realTurnRadius or self.minTurnRadius
     self.gridScaleStep = 1
+    -- (03/12, vigne 249 : chemin en cases de 9 m tracé par-dessus le muret) premier essai directement en cases fines
+    if self.fpStartStep ~= nil and self.fpStartStep > 1 and self.realTurnRadius ~= nil then
+        self.gridScaleStep = math.min(self.fpStartStep, self:gridSteps())
+        self.minTurnRadius = self.realTurnRadius * self:getGridScale(self.gridScaleStep)
+    end
     self.slimTrain = false -- (22/11) emprise réduite seulement au dernier essai, voir shrinkGrid
     self.gridScaleFailPrinted = false
     self.partialPath = false
@@ -883,7 +893,7 @@ function PathFinderModule:update(dt)
         if not self.isFinished then
             if MathUtil.vector2Length(self.start.x - self.target.x, self.start.z - self.target.z) < PathFinderModule.PATHFINDER_MIN_DISTANCE_START_TARGET then
                 -- try dubins first before full pathfinder if close to target
-                if not self.dubinsDone then
+                if not self.dubinsDone and not self.dubinsGaveUp then
                     self.dubinsCount = self.dubinsCount + 1
                     local dubinsPath = self:getDubinsPath()
                     PathFinderModule.debugMsg(self.vehicle, "PFM:update getDubinsPath dubinsPath %s"
@@ -906,7 +916,10 @@ function PathFinderModule:update(dt)
                         , tostring(self.fallBackMode3)
                     )
                     if self.fallBackMode3 or self.dubinsCount > 4 then
-                        self.dubinsDone = true
+                        -- (04/12, vigne 249, cases de 1 m : « chemin trouvé » puis chemin vide) Dubins abandonné, mais
+                        -- dubinsDone vrai faisait sauter la mise en points du chemin de la grille trouvé ensuite (update :
+                        -- isFinished + dubinsDone = fini, wayPoints vide) : abandon noté à part
+                        self.dubinsGaveUp = true
                         -- self.completelyBlocked = false
                         -- self.fallBackMode1 = false  -- disable restrict to field
                         -- self.fallBackMode2 = false  -- disable restrict to field border

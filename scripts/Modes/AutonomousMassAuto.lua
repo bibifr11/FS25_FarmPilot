@@ -517,7 +517,8 @@ function ADMassAuto.decide(vehicle)
     -- (25/11) modes avec remorque : toujours au moins une masse devant (remorque à palettes : pas de charge connue)
     local minOne = ADMassAutoModes ~= nil and ADMassAutoModes.rowOn ~= nil and ADMassAutoModes.rowOn(vehicle)
     if minOne and #ADMassZone.list() > 0 then
-        local lightest
+        -- (06/12) masse tampon : celle déjà attelée compte aussi (sinon pose de la 750 pour la 1 500, puis reprise de la 750)
+        local lightest = (current ~= nil and curKg > 0) and curKg or nil
         for _, c in ipairs(ADMassAuto.zoneMasses(vehicle, ADMassZone.list())) do
             if (c.kg or 0) > 0 and (lightest == nil or c.kg < lightest) then
                 lightest = c.kg

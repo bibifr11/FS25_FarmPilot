@@ -121,6 +121,7 @@
 		<text name="gui_ad_off"										text="Off" />
 		<text name="gui_ad_yes"										text="Oui" />
 		<text name="gui_ad_strict"										text="Strict" />
+		<text name="gui_fp_medium" text="Moyen" />
 		<text name="gui_ad_no"											text="Non" />
 		<text name="gui_ad_FS22"										text="FS 22" />
 		<text name="gui_ad_FS19"										text="FS 19" />
@@ -136,7 +137,7 @@
 		<text name="gui_ad_autoConnect_end"							text="Connexion automatique (fin)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Connecter automatiquement le point approprié en fin d'enregistrement." />
 		<text name="gui_ad_parkInField"								text="Garer au champ" />
-		<text name="gui_ad_parkInField_tooltip"						text="Après avoir déchargé une moissonneuse - Le chauffeur attend le chargement suivant au champ, à moins qu’il ne se trouve sur la partie non exploitée du champ ou complètement chargé." />
+		<text name="gui_ad_parkInField_tooltip"						text="Oui : en attendant l'appel d'une moissonneuse, le chauffeur se gare sur une place libre dans le champ. Non : il attend au point d'entrée." />
 		<text name="gui_ad_unloadFillLevel"							text="Décharger le contenu" />
 		<text name="gui_ad_unloadFillLevel_tooltip"					text="Après avoir déchargé une moissonneuse - Partir tout de suite et ne pas attendre le prochain remplissage." />
 		<text name="gui_ad_fpSiloEmptyWait" text="Chargement arrêté : partir après" />
@@ -401,6 +402,8 @@
 		<text name="gui_fp_log_ensileuse_tip" text="Toutes les lignes des ensileuses, quel que soit le sujet" />
 		<text name="gui_fp_log_arracheuse" text="Logs FarmPilot : machine arracheuse" />
 		<text name="gui_fp_log_arracheuse_tip" text="Toutes les lignes des arracheuses (betterave, pomme de terre), quel que soit le sujet" />
+		<text name="gui_fp_log_capteurs" text="Capteurs FarmPilot" />
+		<text name="gui_fp_log_capteurs_tip" text="Affiche nos capteurs d'obstacle (avant, arrière) et de vigne, avec leur log. Séparé des capteurs AutoDrive" />
 		<text name="gui_ad_notificationHistoryTitle"					text="Notifications" />
 		<text name="gui_ad_colorSettingsTitle"							text="Choix des couleurs" />
 		<!-- Please keep the numbers in the translation texts - they are used to sort / group the entries in the list -->
@@ -795,6 +798,7 @@
 		<text name="AD_fpField_start" text="plan FarmPilot, champ %s : ligne %s/%s" />
 		<text name="AD_fpField_done" text="plan FarmPilot : champ %s fini" />
 		<text name="AD_fpField_noPlan" text="aucun plan FarmPilot possible sur le champ %s : arrêt et attente" />
+		<text name="AD_fpField_vineArticulated" text="tracteur articulé : pas encore compatible vigne (champ %s) : arrêt et attente" />
 		<text name="AD_fpField_busy" text="champ %s déjà travaillé par d'autres tracteurs FarmPilot : attente" />
 		<text name="AD_fpManure_title" text="Épandage sur une culture" />
 		<text name="AD_fpManure_text" text="Le champ %s porte une culture. L'épandeur va laisser des dégâts et des traces dans la culture. Épandre quand même ?" />
@@ -1092,6 +1096,10 @@
 		<text name="gui_ad_sprayer_product" text="Produit à charger" />
 		<text name="gui_ad_sprayer_quantity" text="Quantité à prendre" />
 		<text name="gui_ad_sprayer_quantityFull" text="Plein" />
+		<text name="gui_ad_sprayer_onEmpty" text="Cuve vide" />
+		<text name="gui_ad_sprayer_onEmptyRefill" text="Aller remplir" />
+		<text name="gui_ad_sprayer_onEmptyWait" text="Sortir du champ et attendre" />
+		<text name="gui_ad_sprayer_onEmptyPark" text="Rentrer au parking" />
 		<text name="gui_ad_sprayer_quantityField" text="Juste ce qu'il faut pour le champ" />
 		<text name="gui_ad_sprayer_estimate" text="~%d L : %.0f L/ha sur %.1f ha" />
 		<text name="gui_ad_sprayer_noEstimate" text="estimation impossible, ce sera le plein" />
@@ -1102,6 +1110,9 @@
 		<text name="AD_autonomous_sprayerTodo" text="réglages de « %s » à valider pour « %s » (roue dentée orange), départ refusé" />
 		<text name="AD_autonomous_sprayerFill" text="cuve pas assez remplie : plein à « %s » avant le champ" />
 		<text name="AD_autonomous_sprayerEmpty" text="cuve vide : plein à « %s », puis retour au champ" />
+		<text name="AD_autonomous_sprayerWait" text="cuve vide : sortie du champ et attente (remplir la cuve puis relancer)" />
+		<text name="AD_autonomous_sprayerPark" text="cuve vide : sortie du champ et retour au parking (remplir la cuve puis relancer)" />
+		<text name="AD_autonomous_sprayerNoPark" text="cuve vide : pas de place de parking réglée, arrêt au bord du champ" />
 		<text name="AD_autonomous_dumpGo" text="champ fini : %s à « %s »" />
 		<text name="AD_autonomous_dumpFailed" text="reste de la cuve pas rendu à « %s » (refusé ou plus de place) : gardé dans la cuve" />
 		<text name="AD_autonomous_dumpParkGo" text="parking : d'abord, %s à « %s »" />
@@ -1486,7 +1497,7 @@
 		<text name="fp_help_b5_2_title" text="Il reste sous la goulotte" />
 		<text name="fp_help_b5_2_text" text="Tant que la moissonneuse vide dans sa remorque et que la remorque n'est pas pleine, le tracteur ne recule pas et ne part pas : il reste arrêté si elle s'arrête, avance avec elle, et ne recule que si elle recule. Il part quand la remorque est pleine, la goulotte rentrée, ou plus rien n'entre depuis 3 s." />
 		<text name="fp_help_b5_3_title" text="Attente dans le champ" />
-		<text name="fp_help_b5_3_text" text="En attendant l'appel, la benne entre dans le champ et se gare le long de la bordure, sur du sol déjà récolté, à plat, à 40 m au moins de l'entrée, du côté où travaille la machine. Les bennes suivantes se garent en file derrière. La place est retenue pour le champ. Champ plein : la benne attend au bord de la route avant l'entrée. Réglage « Attente dans le champ » (Oui par défaut)." />
+		<text name="fp_help_b5_3_text" text="En attendant l'appel, la benne entre dans le champ et se gare le long de la bordure, sur du sol déjà récolté, à plat, à 40 m au moins de l'entrée, du côté où travaille la machine. Les bennes suivantes se garent en file derrière. La place est retenue pour le champ. Champ plein : la benne attend au bord de la route avant l'entrée. Réglage du véhicule « Garer au champ » (Oui par défaut) ; Non : la benne attend au point d'entrée." />
 		<text name="fp_help_b5_4_title" text="Pas dans la culture" />
 		<text name="fp_help_b5_4_text" text="La benne refuse une ligne qui la ferait entrer dans la culture debout (bloc de culture entre 2 et 10 m devant). Le trajet jusqu'à la place ne passe jamais dans la culture." />
 		<text name="fp_help_b5_5_title" text="Bennes choisies automatiquement" />
@@ -1696,7 +1707,7 @@
 		<text name="fp_help_d5_3_title" text="Fin de route trop serrée" />
 		<text name="fp_help_d5_3_text" text="Si le dernier virage avant la destination est trop serré, FarmPilot prévoit avant de partir une manœuvre (avancer, reculer, repartir), ou une autre arrivée par un détour, et garde la plus rapide. Avec un outil traîné, il ne recule que tout droit, 8 m au plus." />
 		<text name="fp_help_d5_4_title" text="Clignotants" />
-		<text name="fp_help_d5_4_text" text="« Clignotant automatique » sur Oui : le clignotant s'allume à la distance réglée (« Distance clignotant », 20 à 100 m) avant un virage ou un carrefour du réseau, et reste allumé jusqu'à ce que le tracteur soit de nouveau droit. Pas de clignotant pour un écart. Moteur coupé : il s'éteint." />
+		<text name="fp_help_d5_4_text" text="Le clignotant s'allume avant un virage ou un carrefour du réseau, à une distance tirée au hasard entre 20 et 70 m, et reste allumé jusqu'à ce que le tracteur soit de nouveau droit. Pas de clignotant pour un écart. Moteur coupé : il s'éteint." />
 		<text name="fp_help_d6_title" text="Types de routes" />
 		<text name="fp_help_d6_1_title" text="Les types de routes" />
 		<text name="fp_help_d6_1_text" text="- Principale : la route normale.&#10;- Secondaire : vitesse limitée (« Vitesse maxi sur route secondaire »), prise si elle fait gagner du temps.&#10;- Tertiaire (chemin de terre) : route normale à vitesse limitée (« Vitesse maxi sur route tertiaire », 25 km/h par défaut), prise, raccourci compris, dès qu'elle fait gagner du temps au total. Le véhicule ralentit 30 m avant.&#10;- Accès : prise seulement pour rejoindre le point où elle mène (une place, un silo…), jamais pour passer.&#10;- Intersection : le véhicule ralentit et regarde avant de traverser." />
@@ -1712,7 +1723,7 @@
 		<text name="fp_help_d7_2_title" text="Réglage « Sortie de champ »" />
 		<text name="fp_help_d7_2_text" text="Réglage véhicule : Par défaut (l'entrée du champ d'abord, puis les points de route les plus proches) ou Le plus proche (le point de route le plus proche d'abord). Une benne de moissonneuse sort toujours par l'entrée." />
 		<text name="fp_help_d7_3_title" text="Mode Strict" />
-		<text name="fp_help_d7_3_text" text="« Recherche de parcours limité au champ » et « Éviter les cultures » ont une valeur Strict : le calcul ne lève jamais la restriction, et la benne ne passe jamais sur le champ voisin. Moissonneuses et ensileuses : « Recherche de parcours limité au champ » sur Oui et « Éviter les cultures » sur Non par défaut. Les petits îlots de culture oubliés sont ignorés." />
+		<text name="fp_help_d7_3_text" text="« Recherche de parcours limité au champ » et « Éviter les cultures » : Off / Moyen / Strict, Moyen par défaut. Moyen : la règle est levée en dernier recours s'il n'existe aucun chemin. Strict : le calcul ne lève jamais la restriction, et la benne ne passe jamais sur le champ voisin. Les petits îlots de culture oubliés sont ignorés." />
 		<text name="fp_help_d7_4_title" text="Coincé" />
 		<text name="fp_help_d7_4_text" text="Un attelage coincé (culture autour, virage trop serré) se dégage par de petites courbes en avant. Un endroit qui bloque sans arrêt devient une zone interdite pendant 5 minutes." />
 		<text name="fp_help_cat_E" text="FarmPilot - Éditeur de routes" />
@@ -1759,7 +1770,7 @@
 		<text name="fp_help_f1_1_text" text="Ctrl + Alt + 0 (pavé num.) ou bouton du HUD. Onglets : Véhicule (pour le véhicule où vous êtes), Déchargement moissonneuse, Général (toute la partie), Utilisateur (votre affichage), Environnement (feux), Couleurs, Débogage. Un véhicule acheté démarre avec « Détection des andains » sur Non et « Replier les outils » sur Oui. Chaque ligne a une infobulle. Maj + C / Maj + V copient les réglages d'un véhicule à l'autre." />
 		<text name="fp_help_f2_title" text="Réglages du véhicule" />
 		<text name="fp_help_f2_1_title" text="Conduite" />
-		<text name="fp_help_f2_1_text" text="Vitesse dans les virages, Recherche de parcours limité au champ (Non / Oui / Strict), Éviter les cultures (Non / Oui / Strict), Sortie de champ, Distance maximum du déclencheur." />
+		<text name="fp_help_f2_1_text" text="Vitesse dans les virages, Recherche de parcours limité au champ (Off / Moyen / Strict), Éviter les cultures (Off / Moyen / Strict), Sortie de champ, Distance maximum du déclencheur." />
 		<text name="fp_help_f2_2_title" text="Chargement" />
 		<text name="fp_help_f2_2_text" text="Décharger le contenu (niveau de départ), Chargement arrêté : partir après, Cycle de collecte et livraison, Côté auto de déchargement, Bâches remorques automatique, Replier les outils, AutoLoad : Position et Temps de déchargement, Détection des andains." />
 		<text name="fp_help_f2_3_title" text="Moissonneuse" />
@@ -1770,14 +1781,14 @@
 		<text name="fp_help_f3_1_title" text="Circulation" />
 		<text name="fp_help_f3_1_text" text="Routes secondaires et Routes tertiaires (avec leur roue dentée par type de véhicule), Limitation de vitesse (Aucune / Selon le sol : Vitesse sur sol dur, sur gravier, sur sol meuble / Routes secondaire et tertiaire : Vitesse maxi sur route secondaire et tertiaire), Détection de collision, Côté de circulation, Détour maximum." />
 		<text name="fp_help_f3_2_title" text="Travail" />
-		<text name="fp_help_f3_2_text" text="Attente dans le champ, Source du parcours (travail au champ), Autonome sans Courseplay, Salaire du chauffeur, Relancer les ouvriers (au chargement), Portée du gestionnaire silo-couloir / déchargement (les véhicules passent un par un)." />
+		<text name="fp_help_f3_2_text" text="Source du parcours (travail au champ), Autonome sans Courseplay, Salaire du chauffeur, Relancer les ouvriers (au chargement), Portée du gestionnaire silo-couloir / déchargement (les véhicules passent un par un)." />
 		<text name="fp_help_f3_3_title" text="Calcul et éditeur" />
 		<text name="fp_help_f3_3_text" text="Temps de recherche (max), Hauteur de collision au sol, Utiliser des dossiers, Connexion automatique (départ) et (fin), Décalage d'enregistrement dans le sens de marche / dans le sens opposé, Décalage des points de champ, Distance max. des points de champ, Distance maximum du déclencheur, Gestionnaire de routes sur le serveur." />
 		<text name="fp_help_f4_title" text="Réglages utilisateur et environnement" />
 		<text name="fp_help_f4_1_title" text="Affichage" />
 		<text name="fp_help_f4_1_text" text="Taille de l'ATH FarmPilot, Notifications, Afficher l'aide (touches dans F1), Montrer chemin suivant, Hauteur de ligne, Afficher les info-bulles, Afficher les destinations (sur la carte), Clic sur destinations, Paramètres additionnels dans l'ATH, Personnalisation du logo, ATH étendu, Sons, Épaisseur des lignes, Taille des noms de destination, Couleurs personnalisées, Enregistrer sans conducteur." />
 		<text name="fp_help_f4_2_title" text="Environnement (feux)" />
-		<text name="fp_help_f4_2_text" text="Clignotant automatique (Oui / Non), Distance clignotant, Coupure moteur (Jamais, 10 s, 30 s, 1, 2 ou 5 min), Gyrophares (hors des champs), Feux de travail pendant le chargement/déchargement, Feux de travail lors d'opérations dans un silo bunker, Feux de détresse (en marche arrière), Temps de trajet restant (calcul pour les autres mods ; à augmenter ou désactiver en cas de ralentissements)." />
+		<text name="fp_help_f4_2_text" text="Coupure moteur (Jamais, 10 s, 30 s, 1, 2 ou 5 min), Gyrophares (hors des champs), Feux de travail pendant le chargement/déchargement, Feux de travail lors d'opérations dans un silo bunker, Feux de détresse (en marche arrière), Temps de trajet restant (calcul pour les autres mods ; à augmenter ou désactiver en cas de ralentissements)." />
 		<text name="fp_help_f5_title" text="Fonctions intégrées (ancien Addon)" />
 		<text name="fp_help_f5_1_title" text="Pont-bascule" />
 		<text name="fp_help_f5_1_text" text="Le véhicule centre tout l'attelage sur le pont, s'arrête 5 s et affiche produit, chargement et poids total, puis repart. Arrêt à la main 3 s sur le pont : le poids s'affiche aussi. Avec AutoSwitch, chaque pesée va dans son registre.&#10;(Screen Update coming)" />

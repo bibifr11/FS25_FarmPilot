@@ -186,6 +186,10 @@ function ADFieldWorkMode.makeInput(boundary, settings, outside)
         outerOverlap = settings.outerOverlap, -- (19/11) débord du 1er tour (réglage de la fenêtre du plan ; nil : 0,2)
         obstacleAt = FPPlanBorder ~= nil and FPPlanBorder.obstacleAt or nil, -- (19/11) 1er tour écarté des arbres (FieldPlanTreeShift.lua)
         obstacleHigh = settings.fpHeight, -- (27/11) hauteur de l'attelage (nil : FPPlanTreeShift.HIGH)
+        -- [FP-DEBUT plan-bras] pulvérisateur : demi-largeur permise des bras calculée par le plan (FieldPlanArms.lua)
+        arms = settings.kind == "traitement" or nil,
+        armsProbe = settings.kind == "traitement" and FPPlanArms ~= nil and FPPlanArms.probe or nil,
+        -- [FP-FIN plan-bras]
         vehicles = settings.vehicles
     }
 end
@@ -430,7 +434,14 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         ctx.key, ctx.vid, ctx.ready, ctx.slot, ctx.teamSize = assigned.key, assigned.vid, true, assigned.slot, assigned.teamSize
         return true
     end
-    -- 4) champ pris par une équipe FarmPilot dont ce tracteur ne fait pas partie
+    -- 4) champ pris par une équipe FarmPilot dont ce tracteur ne fait pas partie (un calcul que plus personne ne
+    -- fait avancer est jeté : 03/12, tracteur arrêté au bouton pendant le calcul, le champ restait pris)
+    for key, j in pairs(ADFieldWorkMode.jobs) do
+        if j.settings.fieldId == ctx.fieldId and j.road == nil and (g_time or 0) - (j.steppedTime or 0) > ADFieldWorkMode.ROAD_ORPHAN_MS then
+            ADFieldWorkMode.jobs[key] = nil
+            trace("plan « %s » : calcul abandonné (plus avancé depuis %d s) : jeté", tostring(key), math.floor(((g_time or 0) - (j.steppedTime or 0)) / 1000))
+        end
+    end
     for key, j in pairs(ADFieldWorkMode.jobs) do
         if j.settings.fieldId == ctx.fieldId then
             trace("%s : champ %s : plan « %s » en calcul pour une autre équipe : attente", nameOf(vehicle), ctx.fieldId, key)
@@ -500,6 +511,7 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
     else
         settings = ADFieldWorkMode.makeSettings(ctx.fieldNum, slots, entry)
         input = ADFieldWorkMode.makeInput(boundary, settings, FPPlanPreview.makeOutside(field, nil, settings.borderFree == "strict"))
+        input.islands = FPFieldGround ~= nil and FPFieldGround.islandsOf ~= nil and FPFieldGround.islandsOf(field) or {} -- [FP plan-ilots]
     end
     if reuse and FPPlanStale ~= nil and not FPPlanStale.sameInput(key, plan, stored, input) then
         reuse = false -- (18/11) plan pas commencé, entrée du calcul changée (arrivée, sens des tours) : refait, voir FieldPlanStale.lua
@@ -532,7 +544,7 @@ function ADFieldWorkMode.placeInPlan(vehicle, ctx, field, boundary, opts, assign
         trace("champ %s : calcul du plan impossible (%s)", ctx.fieldId, tostring(job))
         return nil
     end
-    ADFieldWorkMode.jobs[key] = { job = job, settings = settings, frames = 0, road = ctx.road and (g_time or 0) or nil }
+    ADFieldWorkMode.jobs[key] = { job = job, settings = settings, frames = 0, road = ctx.road and (g_time or 0) or nil, steppedTime = g_time or 0 }
     ctx.ready = false
     trace("champ %s : nouveau plan « %s », %d fourrière(s) %s, entrée %s, véhicules dans l'ordre d'arrivée : %s", ctx.fieldId, key,
         settings.headlandCount, settings.headlandFirst and "avant" or "après",

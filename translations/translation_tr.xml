@@ -121,6 +121,7 @@
 		<text name="gui_ad_off"										text="Kapalı" />
 		<text name="gui_ad_yes"										text="Evet" />
 		<text name="gui_ad_strict"										text="Kesinlikle (Strict)" />
+		<text name="gui_fp_medium" text="Orta" />
 		<text name="gui_ad_no"											text="Hayır" />
 		<text name="gui_ad_FS22"										text="FS 22" />
 		<text name="gui_ad_FS19"										text="FS 19" />
@@ -401,6 +402,8 @@
         <text name="gui_fp_log_ensileuse_tip" text="All forage harvester lines, whatever the subject" />
         <text name="gui_fp_log_arracheuse" text="FarmPilot logs: root crop harvester machine" />
         <text name="gui_fp_log_arracheuse_tip" text="All root crop harvester lines (beet, potato), whatever the subject" />
+        <text name="gui_fp_log_capteurs" text="FarmPilot sensors" />
+        <text name="gui_fp_log_capteurs_tip" text="Shows our obstacle sensors (front, rear) and vine sensors, with their log. Separate from the AutoDrive sensors" />
         <text name="gui_ad_notificationHistoryTitle"					text="Bildirimler" />
         <text name="gui_ad_colorSettingsTitle"							text="Renk Atamaları" />
         <!-- Please keep the numbers in the translation texts - they are used to sort / group the entries in the list -->
@@ -797,6 +800,7 @@
 		<text name="AD_fpField_start" text="FarmPilot planı, tarla %s: hat %s/%s" />
 		<text name="AD_fpField_done" text="FarmPilot planı: tarla %s bitti" />
 		<text name="AD_fpField_noPlan" text="tarla %s için FarmPilot planı mümkün değil: duruyor, bekliyor" />
+		<text name="AD_fpField_vineArticulated" text="articulated tractor: not vine-compatible yet (field %s): stopped, waiting" />
 		<text name="AD_fpField_busy" text="tarla %s zaten başka FarmPilot traktörleri tarafından işleniyor: bekliyor" />
 		<text name="AD_fpManure_title" text="Ekin üzerine serpme" />
 		<text name="AD_fpManure_text" text="%s numaralı tarlada ekin var. Serpici ekinde hasar ve iz bırakacak. Yine de serpilsin mi?" />
@@ -1094,6 +1098,10 @@
 		<text name="gui_ad_sprayer_product" text="Yüklenecek Ürün" />
 		<text name="gui_ad_sprayer_quantity" text="Alınacak Miktar" />
 		<text name="gui_ad_sprayer_quantityFull" text="Dolu" />
+		<text name="gui_ad_sprayer_onEmpty" text="Tank boş" />
+		<text name="gui_ad_sprayer_onEmptyRefill" text="Doldurmaya git" />
+		<text name="gui_ad_sprayer_onEmptyWait" text="Tarladan çık ve bekle" />
+		<text name="gui_ad_sprayer_onEmptyPark" text="Park yerine dön" />
 		<text name="gui_ad_sprayer_quantityField" text="Tarlaya tam yetecek kadar" />
 		<text name="gui_ad_sprayer_estimate" text="~%d L: %.1f ha üzerinde %.0f L/ha" />
 		<text name="gui_ad_sprayer_noEstimate" text="tahmin yapılamıyor, tamamen doldurulacak" />
@@ -1104,6 +1112,9 @@
 		<text name="AD_autonomous_sprayerTodo" text="« %s » için « %s » ayarlarının onaylanması gerekiyor (turuncu dişli), başlatma reddedildi" />
 		<text name="AD_autonomous_sprayerFill" text="tank yeterince dolu değil: tarladan önce « %s » konumunda dolduruluyor" />
 		<text name="AD_autonomous_sprayerEmpty" text="tank boş: « %s » konumunda doldurulup tarlaya geri dönülüyor" />
+		<text name="AD_autonomous_sprayerWait" text="tank boş: tarladan çıkılıyor ve bekleniyor (tankı doldurup yeniden başlatın)" />
+		<text name="AD_autonomous_sprayerPark" text="tank boş: tarladan çıkılıp park yerine dönülüyor (tankı doldurup yeniden başlatın)" />
+		<text name="AD_autonomous_sprayerNoPark" text="tank boş: park yeri ayarlanmadı, tarla kenarında duruluyor" />
 		<text name="AD_autonomous_dumpGo" text="tarla bitti: %s («%s» noktasında)" />
 		<text name="AD_autonomous_dumpFailed" text="Araç deposunda/tankında kalan ürün «%s» noktasına iade edilemedi (reddedildi veya yer yok): depoda tutuluyor" />
 		<text name="AD_autonomous_dumpParkGo" text="park etme: önce %s («%s» noktasında)" />

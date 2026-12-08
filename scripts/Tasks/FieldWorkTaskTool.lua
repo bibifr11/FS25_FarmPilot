@@ -163,10 +163,13 @@ end
 -- (2/12 21h10, 1.5.7.7, prétailleuse MP 122 dépliée au départ puis baissée) outil baissé mais pas mis en route :
 -- la mise en route n'était tentée qu'une fois, à la baisse. Pendant le travail (outil baissé), outil à mettre en
 -- route qui est arrêté : remis en route ; renvoie le nom des outils remis en route, et de ceux qui refusent.
-function TT.keepOn(tools)
+-- skipSprayer : pulvé laissé arrêté (départ / reprise en vigne : mis en route au premier mouvement, à la baisse)
+function TT.keepOn(tools, skipSprayer)
     local started, refused = nil, nil
     for _, o in ipairs(tools) do
-        if needsTurnOn(o) and safe(o.getIsTurnedOn, o) ~= true then
+        if skipSprayer and o.spec_sprayer ~= nil then
+            -- rien : pulvé pas mis en route à l'arrêt
+        elseif needsTurnOn(o) and safe(o.getIsTurnedOn, o) ~= true then
             local name = safe(o.getName, o) or "outil"
             if safe(o.getCanBeTurnedOn, o) == true then
                 safe(o.setIsTurnedOn, o, true)

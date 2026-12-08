@@ -151,6 +151,11 @@ local function isWorkingAtNewField(harvester)
     if not isWorking(harvester) then
         return false
     end
+    -- [FP-DEBUT bennes-apres-entree] passes d'entrée pas finies : son équipe n'est pas encore rappelée
+    if ADFpHarvestSignals ~= nil and ADFpHarvestSignals.entryPending ~= nil and ADFpHarvestSignals.entryPending(harvester) then
+        return false
+    end
+    -- [FP-FIN bennes-apres-entree]
     if AutonomousMode == nil or AutonomousMode.alreadyInField == nil or ADAutonomousManager == nil
         or ADAutonomousManager.markerFieldNumbers == nil or ADAutonomousManager.fieldAt == nil then
         return true

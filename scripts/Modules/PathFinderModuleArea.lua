@@ -38,6 +38,7 @@ function PathFinderModule:reset(...)
     self.fpArea = nil
     self.fpNoLoop = nil
     self.fpSkipPlants = nil -- (01/12) vigne : pieds de vigne ignorés (collisionTestCallback)
+    self.fpStartStep = nil -- (03/12) vigne : premier essai en cases fines (FieldWorkTaskGame GM:planPath)
     return baseReset(self, ...)
 end
 

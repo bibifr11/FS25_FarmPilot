@@ -429,6 +429,7 @@ function FPPlanWindow.request(ctx, c)
     FPPlanWindow.applyChoices(settings, c)
     local outside = FPPlanPreview.makeOutside ~= nil and FPPlanPreview.makeOutside(ctx.field, nil, settings.borderFree == "strict") or nil
     local input = ADFieldWorkMode.makeInput(ctx.boundary, settings, outside)
+    input.islands = FPFieldGround ~= nil and FPFieldGround.islandsOf ~= nil and FPFieldGround.islandsOf(ctx.field) or {} -- [FP plan-ilots]
     input.finish = FPPlanWindow.finishPoint(c)
     input.start = FPPlanWindow.startPoint(c)
     input.direction = settings.direction -- (18/11) sens des tours

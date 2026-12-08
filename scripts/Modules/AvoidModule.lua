@@ -247,7 +247,7 @@ function ADAvoidModule:isBusyElsewhere(hit)
     if ad.drivePathModule:getIsReversing() or not ad.drivePathModule:isOnRoadNetwork() then
         return true
     end
-    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule.isBusy ~= nil and ad.trafficYieldModule:isBusy() then
+    if ad.trafficYieldModule ~= nil and ad.trafficYieldModule.isBusyForManoeuvres ~= nil and ad.trafficYieldModule:isBusyForManoeuvres() then
         local fixed = (hit ~= nil and not hit.isVehicle and not hit.isTraffic) or (hit == nil and self.passerShift == true)
             or self:isParkedPartnerHit(hit)
         -- a shift already under way for a fixed object goes on when the plan just ended (only its cooldown left)

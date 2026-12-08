@@ -593,7 +593,7 @@ end
 -- point de la route ~ARRIVE_BACK m avant le point d'entrée wpId (en remontant les points qui y mènent, du côté
 -- hors du champ), ou nil ; vehicle (facultatif) : aux embranchements, la branche de la route prise par le véhicule
 -- (D.routeHint) ; sans elle : hors du champ d'abord, puis le plus loin du contour (supposition)
-function D.arrivalOf(wpId, boundary, vehicle)
+function D.arrivalOf(wpId, boundary, vehicle, back) -- [FP arracheuse-axe-marqueur] back : m remontés (défaut ARRIVE_BACK)
     if ADGraphManager == nil or ADGraphManager.getWayPointById == nil or wpId == nil then
         return nil
     end
@@ -605,7 +605,7 @@ function D.arrivalOf(wpId, boundary, vehicle)
     local hint = vehicle ~= nil and D.routeHint(vehicle, wp) or nil
     local cur, prevId, total, guard = wp, nil, 0, 0
     local branches, guessed = 0, false
-    while total < D.ARRIVE_BACK and guard < 30 do
+    while total < (tonumber(back) or D.ARRIVE_BACK) and guard < 30 do
         guard = guard + 1
         local best, bestKey = nil, nil
         local count = 0

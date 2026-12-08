@@ -28,7 +28,11 @@ K.TRACTOR_REAR = 1.0       -- m derrière l'essieu arrière
 K.TRACTOR_WIDTH = 2.8      -- m
 K.TOOL_DEFAULT_LEN = 2.0   -- m, outil sans repères connus
 K.MAX_ANGLE = { traine = math.rad(60), semiporte = math.rad(45) }
+-- (04/12) en vigne, pulvé semi-porté au pas : demi-tour à fond mesuré à 55° d'attelage sans contact
+K.VINE_MAX_ANGLE = math.rad(60)
 K.ALIGN_TOL = math.rad(6)  -- écart d'attelage toléré au départ d'un recul
+K.REV_CURVE_MAX = math.rad(40) -- [FP Vigne-Y 1.6.5.8] recul braqué d'un outil traîné (Y en vigne) : attelage au plus
+K.REV_CURVE_MARGIN = math.rad(5) -- [FP Vigne-Y 1.6.5.8] et 5° sous l'angle maxi de l'outil
 K.ALIGN_K = 3.0            -- longueur d'alignement = ALIGN_K x (h + L) + ALIGN_EXTRA
 K.ALIGN_EXTRA = 1.0
 K.EDGE_STEP = 2.0          -- m, pas des points de contrôle le long des bords de l'outil
@@ -87,7 +91,7 @@ function K.model(ctx)
         a = -zc,
         -- centre de l'outil compté depuis l'essieu de l'outil traîné, le long de son axe
         zTool = zc + h + L,
-        maxAngle = K.MAX_ANGLE[kind],
+        maxAngle = (ctx.vineRows ~= nil and kind ~= "porte") and max(K.MAX_ANGLE[kind], K.VINE_MAX_ANGLE) or K.MAX_ANGLE[kind],
         -- décalage latéral de l'outil (+ = à gauche du véhicule), comme offsetX du profil
         ox = tonumber(ctx.offsetX) or 0,
         -- (02/12 soir) outil de côté hors de la ligne (prétailleuse : brosses sur le rang, à sideX du centre, + = gauche) :
@@ -129,7 +133,43 @@ function K.simulate(m, pts)
             gamma = 0
         else
             local hx, hz = p.x - m.h * cos(p.h), p.z - m.h * sin(p.h)
-            if i > 1 and p.reverse then
+            -- [FP-DEBUT Vigne-Y 1.6.5.8] (5/12 : Y de bout de rang avec recul braqué, refait sur le trajet de
+            -- l'outil) recul en courbe voulu (morceau marqué revCurve) : la conduite guide l'outil sur son trajet
+            -- (F.steerReverseTrailed) ; l'angle d'attelage va vers sa valeur d'équilibre sur la courbe du tracteur
+            -- (sin g - h k cos g = k L) en une longueur d'attelage environ. Refusé si cette valeur n'existe pas ou si
+            -- l'attelage dépasse REV_CURVE_MAX (et l'angle maxi de l'outil moins REV_CURVE_MARGIN).
+            if i > 1 and p.reverse and p.revCurve then
+                local q = pts[i - 1]
+                local ds = sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2)
+                local g0 = wrap(q.h - atan2(q.z - m.h * sin(q.h) - Tz, q.x - m.h * cos(q.h) - Tx))
+                local gs = nil
+                if ds > 1e-6 then
+                    local kap = wrap(p.h - q.h) / (-ds)
+                    local hk = m.h * kap
+                    local den = sqrt(1 + hk * hk)
+                    local sv = kap * m.L / den
+                    if abs(sv) <= 1 then
+                        gs = math.asin(sv) + math.atan(hk)
+                    end
+                end
+                if gs == nil then
+                    if reason == nil and ds > 1e-6 then
+                        reason = "recul braque : courbe trop serree pour l'outil"
+                    end
+                    gs = g0
+                end
+                local g = gs + (g0 - gs) * math.exp(-ds / max(m.L, 0.5))
+                local lim = K.REV_CURVE_MAX
+                if m.maxAngle ~= nil then
+                    lim = math.min(lim, m.maxAngle - K.REV_CURVE_MARGIN)
+                end
+                if abs(g) > lim and reason == nil then
+                    reason = "recul braque : attelage trop ouvert"
+                end
+                local tth = p.h - g
+                Tx, Tz = hx - m.L * cos(tth), hz - m.L * sin(tth)
+            -- [FP-FIN Vigne-Y 1.6.5.8]
+            elseif i > 1 and p.reverse then
                 local q = pts[i - 1]
                 if abs(wrap(p.h - q.h)) > 1e-4 and reason == nil then
                     reason = "recul en courbe avec outil traine"

@@ -25,6 +25,7 @@ local S = FPManeuverShapes
 S.STEP = 1.0             -- m, pas des points rendus
 S.ARC_MAX_ANGLE = math.rad(8)
 S.EPS = 1e-6
+S.VINE_EQ_RADII = { 1.15, 1.3 } -- (04/12) vigne, outil traîné : rayons des équerres en plus, en multiples du rayon de braquage
 S.WIDE_BULB = { 1.4, 1.8 } -- rayons des ampoules larges (outil traîné), en multiples du rayon de braquage
 
 local sqrt, abs, max = math.sqrt, math.abs, math.max
@@ -52,7 +53,7 @@ function S.mirror(segs)
     local out = {}
     for i, s in ipairs(segs) do
         if s.t == "C" then
-            out[i] = { t = "C", side = -s.side, ang = s.ang, rev = s.rev, r = s.r }
+            out[i] = { t = "C", side = -s.side, ang = s.ang, rev = s.rev, r = s.r, revCurve = s.revCurve } -- [FP Vigne-Y 1.6.5.8]
         else
             out[i] = { t = "S", len = s.len, rev = s.rev }
         end
@@ -110,7 +111,7 @@ function S.integrate(x, z, h, segs, r, step)
                 part = { t = "C", side = s.side, ang = s.ang * k / n, rev = s.rev, r = s.r }
             end
             local px, pz, ph = applySeg(x, z, h, part, r)
-            pts[#pts + 1] = { x = px, z = pz, h = ph, reverse = s.rev, seg = i }
+            pts[#pts + 1] = { x = px, z = pz, h = ph, reverse = s.rev, seg = i, revCurve = s.revCurve } -- [FP Vigne-Y 1.6.5.8] recul braqué voulu
         end
         x, z, h = applySeg(x, z, h, s, r)
     end
@@ -180,6 +181,13 @@ function S.uturnCores(D, opts)
             -- déjà libre), long recul droit qui repasse devant la passe de départ, quart de cercle vers le rang
             cores[#cores + 1] = { name = "equerre-opposee", segs = S.append({}, {
                 S.arc(-1, PI / 2), S.line(al), S.line(-(al + twoR + D)), S.arc(-1, PI / 2) }) }
+            -- (04/12) vigne, outil traîné : équerres à des rayons plus larges (angle d'attelage plus petit, outil aligné
+            -- plus vite : avance d'alignement courte)
+            for _, k in ipairs(opts.vineRadii or {}) do
+                local R = k * r
+                cores[#cores + 1] = { name = "equerre", segs = S.append({}, {
+                    S.arc(1, PI / 2, false, R), S.line(al), S.line(-(al + 2 * R - D)), S.arc(1, PI / 2, false, R) }) }
+            end
             if not opts.trailed then
                 -- demi-tour en Y : avant à gauche, recul braqué à droite, avant à gauche (outil porté seulement)
                 local phi = atan2(r - D / 2, sqrt(max(0, 4 * r * r - ((twoR - D) / 2) ^ 2)))

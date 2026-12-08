@@ -56,6 +56,7 @@ F.K_HITCH = 1.5             -- recul traîné : angle d'attelage tenu sur L / K 
 F.LOOK_TRAILED = 2.0        -- (17/11) avant traîné : point visé par l'essieu de l'outil, en x (h + L) (au moins LOOK_MIN)
 F.K_HITCH_FWD = 0.6         -- (17/11) avant traîné : angle d'attelage rejoint sur 1 / K m
 F.HITCH_FWD_MAX = math.rad(45) -- (17/11) avant traîné : angle d'attelage voulu au plus
+F.HITCH_FWD_MAX_VINE = math.rad(60) -- [FP Vigne-attelage-60] vigne : demi-tours prévus jusqu'à 60° d'attelage (plan, 4/12)
 F.FB_INTEGRAL_TRAILED = 0.02 -- (17/11) avant traîné : part lente, par mètre roulé
 F.WORK_SPEED = 15           -- km/h : travail sans limite de l'outil (17/11 : 12 avant ; sinon limite de l'outil ou régulateur)
 F.TURN_SPEED = 12           -- km/h : manœuvre en avant, bornée par le rayon (CURVE_SPEED) (17/11 : 8 avant)
@@ -585,7 +586,8 @@ function F.steerForwardTrailed(ref, sHint, ox, oz, ux, uz, hx, hz, geo, look, bi
     local vx, vz, ld = F.norm(px - ax, pz - az)
     local alpha = F.angle(ux, uz, vx, vz)
     local kd = 2 * sin(alpha) / max(ld, 1)
-    local gammaD = F.clamp(-F.hitchForCurvature(kd, L, h), -F.HITCH_FWD_MAX, F.HITCH_FWD_MAX)
+    local hmax = geo.hitchFwdMax or F.HITCH_FWD_MAX
+    local gammaD = F.clamp(-F.hitchForCurvature(kd, L, h), -hmax, hmax)
     local theta, phi = F.heading(hx, hz), F.heading(ux, uz)
     local gamma = F.wrap(theta - phi)
     local W = geo.wheelBase or 2.8
@@ -641,6 +643,51 @@ function F.curveSpeed(ref, s, reach, speed)
     end
     return speed
 end
+
+-- [FP-DEBUT vitesse-virage-anticipe]
+-- Virage devant, vu assez tôt pour freiner : la courbure est lue sur une petite fenêtre (CORNER_WIN m) à chaque pas
+-- de CORNER_STEP m jusqu'à CORNER_LOOK m devant ; vitesse permise au virage = rayon local x CURVE_SPEED (au moins
+-- CORNER_MIN) ; vitesse permise ici = celle qui laisse freiner à CORNER_DECEL m/s² jusqu'au virage.
+-- (curveSpeed lit l'angle sur toute la distance de visée : un coin net de 30° à 25 km/h y passe pour un rayon de
+-- 26 m, donc sans ralentir.) Seulement au-dessus de TURN_SPEED : manœuvres et demi-tours non touchés.
+F.CORNER_LOOK = 40          -- m lus devant au plus
+F.CORNER_STEP = 2           -- m entre deux lectures
+F.CORNER_WIN = 6            -- m : fenêtre de lecture de la courbure
+F.CORNER_TURN_MIN = 0.06    -- rad : moins = ligne droite
+F.CORNER_MIN = 6            -- km/h au plus bas dans un virage net
+F.CORNER_DECEL = 1.0        -- m/s² : freinage doux jusqu'au virage
+F.CORNER_ON = true          -- false = comme avant
+
+-- renvoie vitesse, distance du virage qui borne (nil si aucun), angle (rad), rayon local (m)
+function F.cornerSpeed(ref, s, speed)
+    if not F.CORNER_ON or ref == nil or ref.n == nil or ref.n < 2 or speed <= F.TURN_SPEED then
+        return speed
+    end
+    local half = F.CORNER_WIN / 2
+    local sMax = ref.s[ref.n]
+    local best, bestD, bestTurn, bestR = speed, nil, 0, nil
+    local d = 0
+    while d <= F.CORNER_LOOK do
+        local c = s + d
+        if c - half >= sMax then
+            break
+        end
+        local ax, az = Ref.tangent(ref, max(0, c - half), 0.5)
+        local bx, bz = Ref.tangent(ref, c + half, 0.5)
+        local turn = abs(F.angle(ax, az, bx, bz))
+        if turn > F.CORNER_TURN_MIN then
+            local radius = F.CORNER_WIN / turn
+            local vc = max(F.CORNER_MIN, radius * F.CURVE_SPEED) / 3.6
+            local v = sqrt(vc * vc + 2 * F.CORNER_DECEL * d) * 3.6
+            if v < best then
+                best, bestD, bestTurn, bestR = v, d, turn, radius
+            end
+        end
+        d = d + F.CORNER_STEP
+    end
+    return best, bestD, bestTurn, bestR
+end
+-- [FP-FIN vitesse-virage-anticipe]
 
 -- vitesse en approchant d'un arrêt à dist m
 function F.stopSpeed(dist, speed)

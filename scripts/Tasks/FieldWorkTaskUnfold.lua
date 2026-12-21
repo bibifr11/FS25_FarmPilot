@@ -82,6 +82,7 @@ function T:updateUnfold(dt)
     if same then
         self.geo = self.io:geometry(p)
         local g = self.geo
+        g.cutLeads = old.cutLeads -- [FP arracheuse-coupe-dirige] arracheuse : la coupe dirige, gardé après le dépli
         log("%s : outil déplié en %.1f s : géométrie relue%s : décalage %.1f -> %.1f m, outil à %.1f -> %.1f m derrière, largeur %.1f m", self:name(),
             elapsed / 1000, profileFolded(p) and " (encore vue repliée)" or "", old.gx or 0, g.gx or 0, old.behind or 0, g.behind or 0, g.width or 0)
         if self.vineCenterTractor ~= nil then self:vineCenterTractor("après dépli") end

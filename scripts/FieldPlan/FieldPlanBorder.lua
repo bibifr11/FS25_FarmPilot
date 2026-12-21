@@ -4,11 +4,13 @@
 -- 17/11/2026
 --
 -- Règles appliquées (décidées) :
--- - jamais sur le champ voisin, jamais sur une culture debout ; bordure d'herbe ou de chemin permise ;
+-- - jamais sur une culture debout ; bordure d'herbe ou de chemin permise ; (18/12) champ voisin permis quand il n'a
+--   pas de culture debout (herbe, prairie, chaume, sol nu), comme l'herbe du bord ;
 -- - bordure = bande de BAND m autour du contour du champ (même largeur que ctx.outsideBand du catalogue), et dans
---   cette bande : pas un autre champ (gestionnaire de champs du jeu, à défaut ADAutonomousManager.fieldAt), pas de
---   culture debout (ADFieldPark.hasGrowingCrop), pas d'eau, pas d'obstacle fixe (arbre, haie, clôture, bâtiment :
---   boîte de 0,6 à 3,2 m au-dessus du sol, formes réelles, comme TrafficYieldModuleObstacles) ;
+--   cette bande : pas un autre champ avec culture debout (gestionnaire de champs du jeu, à défaut
+--   ADAutonomousManager.fieldAt), pas de culture debout (ADFieldPark.hasGrowingCrop), pas d'eau, pas d'obstacle
+--   fixe (arbre, haie, clôture, bâtiment : boîte de 0,6 à 3,2 m au-dessus du sol, formes réelles, comme
+--   TrafficYieldModuleObstacles) ;
 -- - léger pour les petits PC : réponse gardée par case de CELL m (les lectures du jeu une seule fois par case,
 --   seulement quand on la demande), distance au contour exacte seulement près de la limite de la bande ;
 -- - rien de lisible (pas de contour, pas de jeu) : aucune bordure, seul le champ est permis ;
@@ -293,7 +295,10 @@ function B.make(field, boundary, opts)
     local cache = {}
     local refusals = {}
     local name = opts.name or "champ"
-    local function refuse(kind, x, z, what)
+    local function refuse(kind, x, z, what, c)
+        if c ~= nil then
+            c.why = kind -- [FP releves-reels] sorte du refus gardée sur la case (relevé de la bordure, version de test)
+        end
         if not refusals[kind] then
             refusals[kind] = true
             trace("bordure permise (%s) : première case refusée, %s en (%.0f, %.0f)%s", name, kind, x, z, what and (" : " .. what) or "")
@@ -326,29 +331,40 @@ function B.make(field, boundary, opts)
         end
         for _, p in ipairs(pts) do
             local f = B.fieldAt(p[1], p[2])
+            local crop = B.hasCrop(p[1], p[2])
             if f ~= nil and f ~= field and not (FPFieldGround ~= nil and FPFieldGround.sameGround ~= nil and FPFieldGround.sameGround(field, f)) then -- (18/11) champs du même sol : pas voisins
-                refuse("champ voisin", p[1], p[2])
-                return c
+                -- [FP-DEBUT bordure-champ-voisin]
+                -- (18/12) champ voisin sans culture debout (herbe, prairie, chaume, sol nu) : roulable comme l'herbe du
+                -- bord ; culture debout : refusé
+                if crop then
+                    refuse("champ voisin", p[1], p[2], "culture debout", c)
+                    return c
+                end
+                -- [FP-FIN bordure-champ-voisin]
             end
-            if B.hasCrop(p[1], p[2]) then
-                refuse("culture debout", p[1], p[2])
+            if crop then
+                refuse("culture debout", p[1], p[2], nil, c)
                 return c
             end
         end
         if B.isWater(cx, cz) then
-            refuse("eau", cx, cz)
+            refuse("eau", cx, cz, nil, c)
             return c
         end
         local what = B.obstacleAt(cx, cz, cell / 2)
         if what ~= nil then
-            refuse("obstacle", cx, cz, what)
+            refuse("obstacle", cx, cz, what, c)
             return c
         end
         c.ok = true
         return c
     end
-    trace("bordure permise (%s) : bande de %.1f m autour de %d points de contour, sans champ voisin, culture, eau ni obstacle (cases de %.0f m)",
+    trace("bordure permise (%s) : bande de %.1f m autour de %d points de contour, sans culture debout (champ voisin compris), eau ni obstacle (cases de %.0f m)",
         name, band, #boundary, cell)
+    -- [FP releves-reels] version de test : relevé de toute la bande une fois par champ (scripts/TestLogs/Releves.lua)
+    if B.onMake ~= nil then
+        B.onMake(field, boundary, name, band, cell, cellInfo)
+    end
     return function(x, z)
         local c = cellInfo(floor(x / cell), floor(z / cell))
         if not c.ok then
@@ -394,6 +410,12 @@ function B.strictFor(v)
     return ok and value == "strict"
 end
 
+-- [FP arracheuse-coin-debord] bordure du réglage Strict : toujours la même fonction, reconnue par le générateur
+-- (FPPlan.isStrict : aucun débord permis aux manœuvres)
+function B.strictOutside()
+    return false
+end
+
 if FPPlanPreview ~= nil then
     function FPPlanPreview.makeOutside(field, boundary, strict)
         local num = nil
@@ -406,9 +428,7 @@ if FPPlanPreview ~= nil then
         end
         if strict == true then
             trace("bordure permise (champ %s) : aucune, réglage Strict (limité au champ), seul le champ est permis", tostring(num or "?"))
-            return function()
-                return false
-            end
+            return B.strictOutside
         end
         return B.make(field, boundary, { name = "champ " .. tostring(num or "?") })
     end

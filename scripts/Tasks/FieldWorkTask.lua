@@ -83,6 +83,7 @@ FieldWorkTask.MERGE_K = 4               -- ... et le point visé au moins à MER
 FieldWorkTask.MERGE_MIN = 6
 FieldWorkTask.RESUME_BACK = 3           -- reprise sur place : morceaux cherchés avant le point visé
 FieldWorkTask.RESUME_AHEAD = 15         -- et après lui (outil déjà passé plus loin sur le rang)
+FieldWorkTask.ROOT_GO_BEFORE = 10       -- [FP arracheuse-saut-points] m : arracheuse, coupe dans l'axe au plus ça avant le morceau visé
 FieldWorkTask.NEAR_PATH = 1.5           -- m : reprise sur place si le point suivi est à moins de ça de son tracé
 FieldWorkTask.LOWER_MIN = 1.0           -- m : baisse commandée au moins à ça du point de baisse
 FieldWorkTask.LOWER_EXTRA = 0.5         -- m ajoutés à l'avance (lowerTime x vitesse)
@@ -147,6 +148,10 @@ function FieldWorkTask:new(vehicle, plan, vehicleId, startIndex, opts)
     local pv = plan ~= nil and plan.perVehicle ~= nil and plan.perVehicle[vehicleId] or nil
     o.wps = pv ~= nil and pv.waypoints or {}
     o.an = F.analyse(o.wps)
+    if (o.an.cuspFixed or 0) > 0 then -- [FP arracheuse-bande-rebroussement]
+        log("%s : passes d'entrée : %d début(s) de bande remis en fin de recul (point noté en marche avant derrière la machine)",
+            tostring(vehicle ~= nil and vehicle.getName ~= nil and vehicle:getName() or vehicleId), o.an.cuspFixed)
+    end
     o.startIndex = math.max(1, math.min(tonumber(startIndex) or 1, math.max(1, #o.wps)))
     o.idx = math.max(2, o.startIndex)
     o.io = o.opts.io
@@ -171,6 +176,15 @@ function FieldWorkTask:setUp()
         self.io.boundary = self.plan.boundary
     end
     self.geo = self.io:geometry(self.opts.profile)
+    -- [FP-DEBUT arracheuse-coupe-dirige] (19/12, champ 56, Varitron 470 : coupe à 5 m de la ligne au 1er tour, tracteur
+    -- sur la ligne) arracheuse : la COUPE dirige sur tout le plan en avant (rangs, fourrières, manœuvres), jamais les
+    -- points tracteur ; en arrière : inchangé
+    if self.opts.vineRows == nil and ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil
+        and ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
+        self.geo.cutLeads = true
+        log("%s : arracheuse : la coupe dirige sur tout le plan en avant (manœuvres comprises), points tracteur seulement en recul", self:name())
+    end
+    -- [FP-FIN arracheuse-coupe-dirige]
     self:vineCenterTractor("départ")
     self.timer = 0
     self.stats.startTime = self.io:now()
@@ -500,6 +514,15 @@ function FieldWorkTask:startJoin(j, zones, why, back)
                 local aligned = abs(F.angle(dx, dz, hx, hz)) <= maxAngle
                     and abs(F.angle(dx, dz, ux, uz)) <= maxAngle
                 local minAlong = (entryGo and k == j) and -FieldWorkTask.ENTRY_GO_BEFORE or -0.5
+                -- [FP-DEBUT arracheuse-saut-points]
+                -- (20/12, champ 56, Varitron 470 : point 212, arbre derrière pendant le demi-tour, coupe déjà dans
+                -- l'axe 5,7 m avant le point 215 (0,4 m de côté, 7°) : 2 calculs de 60 s, 1 m gagné à chaque fois)
+                -- arracheuse : coupe dans l'axe jusqu'à ROOT_GO_BEFORE m avant le morceau visé : elle repart tout droit
+                -- d'ici, les points d'avant (bloqués) sont sautés
+                if k == j and self.geo.cutLeads and not entryGo then
+                    minAlong = -FieldWorkTask.ROOT_GO_BEFORE
+                end
+                -- [FP-FIN arracheuse-saut-points]
                 local side = (not entryGo or done + tAlong <= FieldWorkTask.ENTRY_GO_AFTER) and maxSide or FieldWorkTask.ON_LINE_LATERAL
                 if aligned and tSide <= side and tAlong >= minAlong and tAlong <= sl + 0.5
                     and (tSide <= FieldWorkTask.ON_LINE_LATERAL or abs(F.angle(dx, dz, hx, hz)) <= FieldWorkTask.ON_LINE_ANGLE or entryGo) then
@@ -772,6 +795,25 @@ function FieldWorkTask:endLeg()
             self:invalidRecalc()
             return
         end
+        if leg.angleDown and self.toolCmd ~= "down" then -- [FP arracheuse-nettoyage-angle] recul fini : outil rebaissé
+            self:toolDown("nettoyage de l'angle", self.joinIdx)
+        end
+        if leg.after == "cornerup" then -- [FP arracheuse-fin-rang-ramasseuse] coin : levée avant le recul au repère
+            self:toolUp("coin fini pour la ramasseuse", self.joinIdx)
+        end
+        if leg.after == "rootfinish" and self.obs ~= nil and self.rootFinishDone ~= nil then -- [FP arracheuse-fin-rang-ramasseuse]
+            self:rootFinishDone(leg)
+            return
+        end
+        if leg.after == "rootturn" and self.obs ~= nil and self.invalidRecalc ~= nil then -- [FP arracheuse-fin-rang-ramasseuse]
+            local b1 = self.obs.invalid ~= nil and self.obs.invalid.b1 or nil
+            if b1 ~= nil and self.rootKTurn ~= nil and self:rootKTurn(b1 + 1) then
+                self.obs = nil
+            else
+                self:invalidRecalc()
+            end
+            return
+        end
         if leg.after == "retry" and self.obs ~= nil then
             self:obstacleRecalc()
             return
@@ -789,6 +831,9 @@ function FieldWorkTask:endLeg()
         end
     else
         self.idx = leg.k1 + 1
+        if self.cornerFin ~= nil and self.cornerFinishLegs ~= nil and self:cornerFinishLegs(leg.k1) then -- [FP arracheuse-fin-rang-ramasseuse]
+            return
+        end
         if self.maneuverInfo ~= nil and leg.k1 >= self.maneuverInfo.k1 then
             local m = self.maneuverInfo
             log("%s : manœuvre %s finie en %.1f s", self:name(), tostring(m.name), (self.io:now() - m.start) / 1000)
@@ -1494,6 +1539,9 @@ function FieldWorkTask:curveIsS(ref, s)
 end
 
 function FieldWorkTask:driveLeg(dt)
+    if self.leg ~= nil and self.leg.hand ~= nil and self.driveHand ~= nil then -- [FP arracheuse-equerre]
+        return self:driveHand(self.leg, dt)
+    end
     local leg, g, io = self.leg, self.geo, self.io
     local px, pz, hx, hz = io:tractorPose()
     local ox, oz, ux, uz = io:toolPose()
@@ -1569,7 +1617,9 @@ function FieldWorkTask:driveLeg(dt)
             for i = math.max(1, leg.k0 - 1), leg.k1 do
                 if self.wps[i].raise and self.raisedAt ~= i and F.legS(leg, i) <= s + F.CUSP_TOL then
                     self.raisedAt = i
-                    self:toolUp("fin du rang", i)
+                    if not (self.wps[i].rootFinish and self.cornerFinishStart ~= nil and self:cornerFinishStart(i)) then -- [FP arracheuse-fin-rang-ramasseuse]
+                        self:toolUp("fin du rang", i)
+                    end
                     break
                 end
             end
@@ -1589,6 +1639,10 @@ function FieldWorkTask:driveLeg(dt)
     end
 
     -- bout du tronçon
+    -- [FP manoeuvre-recul-jusqu-au-cap] arracheuse : recul de manœuvre au bout mais pas au cap : prolongé braqué
+    if leg.cusp and not leg.stopped and s >= sEnd - F.CUSP_TOL and self:reverseToHeading(leg, dt, px, pz, hx, hz) then
+        return
+    end
     if leg.cusp then
         if s >= sEnd - F.CUSP_TOL or leg.stopped then
             leg.stopped = true
@@ -1611,6 +1665,11 @@ function FieldWorkTask:driveLeg(dt)
             -- [FP-FIN Fin-troncon-immobile]
                 -- jamais de recul outil baissé
                 local nextRev = self:nextLegReverse(leg)
+                -- [FP arracheuse-fin-rang-ramasseuse] coin : outil gardé baissé pour l'avance de la ramasseuse (pas de
+                -- recul outil baissé : levée avant le recul au repère, endLeg « cornerup »)
+                if nextRev and self.cornerFin ~= nil and leg.k1 == self.cornerFin.i then
+                    nextRev = false
+                end
                 if nextRev and self.toolCmd == "down" then
                     self:toolUp("avant un recul", self.idx)
                 end
@@ -1744,7 +1803,7 @@ function FieldWorkTask:driveLeg(dt)
 -- [FP-FIN Recul-articule 1.4.3.1]
     elseif leg.mode == "tool" and g.trailed then
         frac = self:steerTrailedForward(leg, s, e, ds, kmh, ox, oz, ux, uz, hx, hz) -- (17/11) sans oscillation, voir FieldWorkTaskFollow.lua
-    elseif leg.mode == "tool" and leg.tref ~= nil then
+    elseif leg.mode == "tool" and leg.tref ~= nil and not self:rootCutLeads(leg, s) then -- [FP arracheuse-coupe-dirige]
         -- (1.2.1.3) outil porté baissé dans une manœuvre : le tracteur suit ses points (FieldWorkTaskFollow.buildLeg)
         local st = F.Ref.project(leg.tref, px, pz, leg.tsHint, F.WINDOW)
         leg.tsHint = st
@@ -1787,7 +1846,17 @@ function FieldWorkTask:driveLeg(dt)
         if behind < 0 and uA > math.pi / 2 then
             uA = math.pi - uA
         end
-        if uA <= math.rad(F.FB_HEADING_MAX) then
+-- [FP-DEBUT Outil-loin-devant]
+        -- (16/12, champ 56, Varitron 470 : arracheur 9 m devant le point de conduite, « serpent » au 1er tour : écart
+        -- -2,85 -> +4,85 m dans deux courbes de 9,2 m de rayon, point visé 6 m devant le point de conduite seulement,
+        -- décalage intérieur plafonné à 3 m) outil suivi loin devant : point visé à « visée » devant l'OUTIL, décalage
+        -- intérieur exact (le point de conduite roule sur le rayon √(R² - d²)), correction de l'écart gelée dans les
+        -- courbes serrées (elle relance l'oscillation à la sortie)
+        local farD = (behind <= -FieldWorkTask.FRONT_FAR) and -behind or nil
+        local farKap = farD ~= nil and F.curvature(leg.ref, s - farD, farD + look) or 0
+        local farBend = farD ~= nil and abs(farKap) > FieldWorkTask.FRONT_FAR_FB_CURV
+        if uA <= math.rad(F.FB_HEADING_MAX) and not farBend then
+-- [FP-FIN Outil-loin-devant]
             leg.fbInt = F.clamp(leg.fbInt - F.FB_INTEGRAL * e * ds, -F.FB_MAX, F.FB_MAX)
             fb = F.clamp(-F.FB_GAIN * e + leg.fbInt, -F.FB_MAX, F.FB_MAX)
         end
@@ -1797,7 +1866,61 @@ function FieldWorkTask:driveLeg(dt)
         -- courbes de 13 m) outil suivi DEVANT le tracteur : le point visé recule sur la courbe (pas sur la tangente, qui
         -- sort à l'extérieur) et passe à l'intérieur de κ·d²/2 (le tracteur roule à l'intérieur de l'outil avant).
         -- Outil derrière : inchangé (le décalage extérieur de la tangente est juste)
-        if behind < 0 and FieldWorkTask.FRONT_ON_CURVE then
+-- [FP-DEBUT Outil-loin-devant]
+        local farShift, farDirect, farBias = nil, nil, nil
+        if farD ~= nil and FieldWorkTask.FRONT_ON_CURVE then
+            local ax, az = F.Ref.point(leg.ref, sT)
+            local adx, adz = F.Ref.tangent(leg.ref, sT, 1.5)
+            local alx, alz = F.left(adx, adz)
+            local shift = 0
+            if abs(farKap) > 1e-4 then
+                local R = 1 / abs(farKap)
+                local Rr = (W or 2.8) / math.tan(max(maxSteer or math.rad(40), math.rad(10)))
+                if R * R - farD * farD > Rr * Rr then
+                    shift = R - math.sqrt(R * R - farD * farD)
+                else
+                    shift = R - Rr -- courbe plus serrée que ce que l'outil peut suivre : point de conduite au braquage maxi
+                end
+                shift = F.clamp(shift, 0, FieldWorkTask.FRONT_FAR_SHIFT_MAX) * (farKap > 0 and 1 or -1)
+            end
+            farShift = shift
+            tx = ax + alx * (shift - g.gx + fb)
+            tz = az + alz * (shift - g.gx + fb)
+            -- (16/12, courbes de 9,2 m du champ 56 : un point de conduite qui vise un point ne laisse pas l'arracheur dans la
+            -- courbe) outil loin devant sans décalage de côté : on pilote directement la direction de l'OUTIL. Un point
+            -- d devant l'essieu arrière part de biais de b = atan(d·tan(braquage) / empattement) par rapport à la machine :
+            -- braquage = celui qui donne à l'outil le cap de la ligne (pris un peu devant, retard des roues) + le retour sur
+            -- la ligne sur FRONT_FAR_RETURN m. Le biais (jusqu'à ~65°) laisse l'outil tenir une courbe plus serrée que son
+            -- rayon mini en continu.
+            if abs(g.gx or 0) < 0.05 then
+                local ldx, ldz = F.Ref.tangent(leg.ref, s + abs(kmh) / 3.6 * FieldWorkTask.FRONT_FAR_LEAD, 1.5)
+                local llx, llz = F.left(ldx, ldz)
+-- [FP-DEBUT arracheuse-suivi-coupe]
+                -- (19/12, champ 56, Varitron 470 : coupe 0,7 à 1,6 m à droite de la ligne dans les courbes et à leur
+                -- sortie, à 9-10 km/h ; la correction lente de l'écart calculée mais jamais appliquée ici) arracheuse
+                -- seule : écart lent rattrapé (intégrale au mètre roulé, aussi dans les courbes), ajouté au retour
+                local rootI = 0
+                if g.cutLeads then
+                    leg.rootInt = F.clamp((leg.rootInt or 0) - FieldWorkTask.ROOT_FOLLOW_INT * e * ds,
+                        -FieldWorkTask.ROOT_FOLLOW_INT_MAX, FieldWorkTask.ROOT_FOLLOW_INT_MAX)
+                    rootI = leg.rootInt
+                end
+                local phi = math.atan((-e + rootI) / FieldWorkTask.FRONT_FAR_RETURN)
+-- [FP-FIN arracheuse-suivi-coupe]
+                local cdx, cdz = ldx * math.cos(phi) + llx * math.sin(phi), ldz * math.cos(phi) + llz * math.sin(phi)
+                local ms = max(maxSteer or math.rad(40), math.rad(10))
+                local wb = max(W or 2.8, 0.5)
+                local bMax = math.atan(farD * math.tan(ms) / wb)
+                local b = F.clamp(F.angle(hx, hz, cdx, cdz), -bMax, bMax)
+                farDirect = F.clamp(math.atan(wb * math.tan(b) / farD) / ms, -1, 1)
+                farBias = b
+            end
+            if not leg.farLogged then
+                leg.farLogged = true
+                log("%s : outil suivi loin devant (%.1f m) : point visé devant l'outil, décalage intérieur exact dans les courbes", self:name(), farD)
+            end
+        elseif behind < 0 and FieldWorkTask.FRONT_ON_CURVE then
+-- [FP-FIN Outil-loin-devant]
             local sA = sT + behind
             local ax, az = F.Ref.point(leg.ref, sA)
             local adx, adz = F.Ref.tangent(leg.ref, sA, 1.5)
@@ -1807,7 +1930,7 @@ function FieldWorkTask:driveLeg(dt)
             tx = ax + alx * (shift - g.gx + fb)
             tz = az + alz * (shift - g.gx + fb)
         end
-        frac = F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer)
+        frac = farDirect or F.steerForward(px, pz, hx, hz, tx, tz, W, maxSteer) -- [FP Outil-loin-devant]
         -- (28/11, champ 13) trace de suivi de l'outil porté (versions privées) : une ligne par seconde, outil baissé
         local now = io.now ~= nil and io:now() or 0
         if self.toolCmd == "down" and now - (leg.followLogAt or -1e9) >= FieldWorkTask.FOLLOW_LOG_MS then
@@ -1815,6 +1938,15 @@ function FieldWorkTask:driveLeg(dt)
             log("%s : suivi porté point %d : écart %.2f m, %.1f km/h, braquage %.2f, cap tracteur %.0f°, cap outil %.0f° (ligne), correction %.2f m, visée %.1f m, outil à %.1f m devant le tracteur",
                 self:name(), self.idx or 0, e, kmh, frac or 0, math.deg(F.angle(tpx, tpz, hx, hz)), math.deg(F.angle(tpx, tpz, ux, uz)), fb, look,
                 (ox - px) * hx + (oz - pz) * hz)
+-- [FP-DEBUT Outil-loin-devant]
+            if farD ~= nil then
+                log("%s : outil loin devant point %d : rayon de la ligne %.1f m, %s", self:name(), self.idx or 0,
+                    abs(farKap) > 1e-4 and 1 / abs(farKap) or 999, farDirect ~= nil and
+                    string.format("direction de l'outil pilotée, biais outil/machine %.0f°%s", math.deg(farBias or 0),
+                        g.cutLeads and string.format(", correction lente arracheuse %.2f m", leg.rootInt or 0) or "") or -- [FP arracheuse-suivi-coupe]
+                    string.format("décalage intérieur %.2f m, correction %s", farShift or 0, farBend and "gelée (courbe)" or "active"))
+            end
+-- [FP-FIN Outil-loin-devant]
         end
     else
         local look = F.LOOK_TURN
@@ -1847,6 +1979,17 @@ end
 -- outil dans l'axe de la ligne
 FieldWorkTask.FRONT_ON_CURVE = true -- (28/11, 1.3.6.9) outil suivi devant : point visé sur la courbe, décalé à l'intérieur
 FieldWorkTask.FRONT_SHIFT_MAX = 3.0 -- m : décalage intérieur au plus
+-- [FP-DEBUT Outil-loin-devant]
+FieldWorkTask.FRONT_FAR = 7.0 -- m : outil suivi au moins aussi loin devant le point de conduite (arracheuse automotrice)
+FieldWorkTask.FRONT_FAR_SHIFT_MAX = 6.0 -- m : décalage intérieur au plus, outil loin devant
+FieldWorkTask.FRONT_FAR_FB_CURV = 1 / 30 -- 1/m : courbe plus serrée = correction de l'écart gelée, outil loin devant
+FieldWorkTask.FRONT_FAR_RETURN = 3.0 -- m : outil loin devant, retour sur la ligne (écart rattrapé sur cette distance)
+FieldWorkTask.FRONT_FAR_LEAD = 0.15 -- s : outil loin devant, cap de la ligne pris un peu devant (retard des roues)
+-- [FP-DEBUT arracheuse-suivi-coupe]
+FieldWorkTask.ROOT_FOLLOW_INT = 0.10 -- 1/m : arracheuse, part de l'écart de la coupe rattrapée lentement, par mètre roulé
+FieldWorkTask.ROOT_FOLLOW_INT_MAX = 2.0 -- m : arracheuse, correction lente au plus
+-- [FP-FIN arracheuse-suivi-coupe]
+-- [FP-FIN Outil-loin-devant]
 FieldWorkTask.LIVE_LOOK_WB = 2.0 -- (28/11, 1.3.6.8) ensemble AV+AR (outil suivi mesuré sur place) : visée au moins 2 empattements
 FieldWorkTask.BEHIND_LIVE_GAP = 1.0 -- (28/11) m : outil porté suivi plus loin que ça de la fiche = distance mesurée sur place
 FieldWorkTask.REVERSE_ON_AXLE = true -- (28/11) recul d'un outil traîné piloté sur l'essieu de l'outil, pas sur sa zone de travail
@@ -2093,6 +2236,45 @@ end
 
 -- manœuvre du plan (points de manœuvre du tronçon et toute la suite de la manœuvre) : marquée invalide, ou un
 -- point (outil ou tracteur) hors du champ et de sa bordure permise ; true si elle est remplacée
+-- [FP-DEBUT arracheuse-angle-rentrant-avant]
+-- tronçon qui finit au point d'arrêt d'un angle rentrant d'arracheuse (repère juste après) : tronçon arrêté au départ
+-- de la manœuvre (au moins 2 x la longueur avant l'angle) ; tronçon qui part de ce départ : manœuvre lancée ; sinon nil
+function FieldWorkTask:innerCornerBefore(leg)
+    local wps = self.wps
+    local b0 = leg.k1 + 1
+    local w = wps[b0]
+    if w == nil or not w.liveTurn or leg.reverse or self.innerCornerStart == nil or self.maneuverChecked[b0] then
+        return nil
+    end
+    local b1 = b0
+    while b1 < #wps and F.isManeuverPoint(wps[b1 + 1]) do
+        b1 = b1 + 1
+    end
+    local kS = self:innerCornerStart(b0, b1)
+    if kS == nil then
+        return nil
+    end
+    if kS > leg.k0 and kS < leg.k1 then
+        local short = F.buildLeg(wps, self.an, leg.k0, self.geo, kS)
+        if short ~= nil and short.k1 <= kS then
+            log("%s : angle rentrant (point %d) : tronçon arrêté au départ de la manœuvre (point %d)", self:name(), b0 - 1, kS)
+            return false, short
+        end
+        return nil
+    end
+    if kS <= leg.k0 then
+        self.maneuverChecked[b0] = true
+        if self:innerCornerSwing(b0, b1) then
+            return true
+        end
+        self.maneuverChecked[b0] = nil
+        self.innerCornerOff = self.innerCornerOff or {}
+        self.innerCornerOff[b0] = true
+    end
+    return nil
+end
+-- [FP-FIN arracheuse-angle-rentrant-avant]
+
 function FieldWorkTask:checkManeuver(leg)
     local wps = self.wps
     local first = nil
@@ -2102,6 +2284,17 @@ function FieldWorkTask:checkManeuver(leg)
             break
         end
     end
+-- [FP-DEBUT arracheuse-angle-rentrant-avant]
+    -- (20/12, Varitron champ 56, point 1593 : « angle rentrant : trop près de l'angle (coupe à -0.1 m) ») le tour finit
+    -- à l'angle et le repère de l'angle est le premier point du tronçon suivant : ce tronçon-ci ne le contient pas, le
+    -- départ de l'angle rentrant n'était jamais vu avant l'angle. Ici : repère juste après ce tronçon
+    if first == nil then
+        local rIn, rShort = self:innerCornerBefore(leg)
+        if rIn ~= nil then
+            return rIn, rShort
+        end
+    end
+-- [FP-FIN arracheuse-angle-rentrant-avant]
     if first == nil then
         return false
     end
@@ -2120,6 +2313,26 @@ function FieldWorkTask:checkManeuver(leg)
     -- (23/11, 1.2.5.0) demi-tour du plan à calculer sur place (FieldPlanOrder.lua, O.LIVE_TURNS) : on finit d'abord
     -- la partie du tronçon avant le repère, puis la manœuvre est calculée depuis la vraie pose du tracteur et de l'outil
     if wps[first].liveTurn then
+-- [FP-DEBUT arracheuse-angle-rentrant]
+        -- angle rentrant d'arracheuse : la manœuvre part avant l'angle (écart en biais puis grand virage, sans recul) ;
+        -- on finit le tronçon jusqu'au point de départ, puis on la lance ; sinon comme avant (jusqu'à l'angle)
+        local kS = self.innerCornerStart ~= nil and self:innerCornerStart(b0, b1) or nil
+        if kS ~= nil and kS > leg.k0 then
+            local short = F.buildLeg(wps, self.an, leg.k0, self.geo, kS)
+            if short ~= nil and short.k1 <= kS then
+                self.maneuverChecked[b0] = nil
+                return false, short
+            end
+            kS = nil
+        end
+        if kS ~= nil then
+            if self:innerCornerSwing(b0, b1) then
+                return true
+            end
+            self.innerCornerOff = self.innerCornerOff or {}
+            self.innerCornerOff[b0] = true
+        end
+-- [FP-FIN arracheuse-angle-rentrant]
         if b0 > leg.k0 then
             local short = F.buildLeg(wps, self.an, leg.k0, self.geo, b0 - 1)
             if short ~= nil and short.k1 < b0 then
@@ -2293,6 +2506,40 @@ FieldWorkTask.STEER_STILL_RAD = math.rad(0.5) -- roues immobiles : moins de 0,5�
 FieldWorkTask.REAL_R_FULL = 0.95              -- braquage demandé compté « au maximum »
 FieldWorkTask.REAL_R_DIST = 3                 -- m roulés au maximum pour une mesure
 FieldWorkTask.REAL_R_CAP = 2.5                -- rayon mesuré pris jusqu'à 2,5 fois celui de la fiche
+-- [FP-DEBUT arracheuse-coupe-dirige]
+-- (19/12, champ 56, Varitron 470, 1er tour : tronçon 632-686 qui finit par un coin-poche) arracheuse : la COUPE suit
+-- la ligne du plan. Un tronçon outil baissé qui contient plus loin une manœuvre à vrais points tracteur (tx, tz) était
+-- piloté en entier sur ces points tracteur (tref) : sur la partie ligne, tx = ligne de l'outil, le tracteur restait
+-- sur la ligne et la coupe, 9 m devant, sortait de 5 m au pli du point 636. Sur la partie ligne (avant le premier vrai
+-- point tracteur), la coupe dirige ; la manœuvre elle-même garde ses points tracteur. Depuis geo.cutLeads (coupe qui
+-- dirige sur tout le plan), l'arracheuse n'a plus de tref : gardé pour une arracheuse sans cutLeads (vigne exclue).
+function FieldWorkTask:rootCutLeads(leg, s)
+    if ADFieldWorkMode == nil or ADFieldWorkMode.isRootHarvester == nil or not ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
+        return false
+    end
+    if leg.trefFrom == nil then
+        leg.trefFrom = leg.k1 + 1
+        for i = leg.k0, leg.k1 do
+            local w = self.wps[i]
+            if w ~= nil and F.isManeuverPoint(w) and w.tx ~= nil and (w.tx - w.x) ^ 2 + (w.tz - w.z) ^ 2 > 0.25 then
+                leg.trefFrom = i
+                break
+            end
+        end
+        log("%s : arracheuse : la coupe dirige du point %d au point %d, points tracteur de la manœuvre ensuite", self:name(),
+            leg.k0, leg.trefFrom - 1)
+    end
+    local lead = leg.trefFrom > leg.k0 and s < F.legS(leg, leg.trefFrom - 1)
+    if lead ~= leg.cutLeadLast then
+        leg.cutLeadLast = lead
+        if not lead then
+            log("%s : arracheuse : manœuvre au point %d : le tracteur suit ses points", self:name(), leg.trefFrom)
+        end
+    end
+    return lead
+end
+-- [FP-FIN arracheuse-coupe-dirige]
+
 function FieldWorkTask:rootSteerWatch(leg, frac, speed, kmh, px, pz, hx, hz, dt)
     if not leg.virtual or leg.catalog ~= true or leg.mode == "tool" or frac == nil or self.opts == nil or self.opts.vineRows ~= nil
         or ADFieldWorkMode == nil or ADFieldWorkMode.isRootHarvester == nil or not ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
@@ -2371,6 +2618,58 @@ function FieldWorkTask:realTurnRadius(r)
     return r
 end
 -- [FP-FIN manoeuvre-braquage-reel]
+
+-- [FP-DEBUT manoeuvre-recul-jusqu-au-cap]
+-- Arracheuse, manœuvre calculée sur place : au bout d'un recul (point atteint), si le cap est à plus de
+-- REV_HEAD_OK degrés de celui du tracé, le recul continue braqué vers le bon cap (comme à la main : on recule
+-- jusqu'à être dans l'axe), REV_HEAD_EXT m au plus, tant que l'arrière reste dans le champ et loin des obstacles.
+FieldWorkTask.REV_HEAD_OK = 5      -- degrés : cap bon à la fin du recul
+FieldWorkTask.REV_HEAD_EXT = 6     -- m de recul en plus au plus
+FieldWorkTask.REV_HEAD_KMH = 2     -- km/h pendant ce recul en plus
+FieldWorkTask.REV_HEAD_PROBE = 3   -- m : point contrôlé derrière le véhicule (sens du recul)
+FieldWorkTask.REV_HEAD_ON = false -- [FP arracheuse-equerre] coupé : l'arracheuse fait son demi-tour en équerre
+function FieldWorkTask:reverseToHeading(leg, dt, px, pz, hx, hz)
+    if not FieldWorkTask.REV_HEAD_ON or not leg.reverse or not leg.virtual or leg.catalog ~= true or leg.mode == "tool" or leg.headDone
+        or self.opts == nil or self.opts.vineRows ~= nil
+        or ADFieldWorkMode == nil or ADFieldWorkMode.isRootHarvester == nil or not ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
+        return false
+    end
+    local io, g = self.io, self.geo
+    local sT = leg.ref.sEnd
+    local dx, dz = F.Ref.tangent(leg.ref, sT, 1.5) -- sens de marche du recul
+    local err = F.wrap(F.heading(hx, hz) - F.heading(dx, dz) - math.pi)
+    local h = leg.headExt
+    local done = math.abs(err) <= math.rad(FieldWorkTask.REV_HEAD_OK)
+    local why = nil
+    if not done then
+        local bx, bz = px + dx * FieldWorkTask.REV_HEAD_PROBE, pz + dz * FieldWorkTask.REV_HEAD_PROBE
+        if h ~= nil and math.sqrt((px - h.x) ^ 2 + (pz - h.z) ^ 2) >= FieldWorkTask.REV_HEAD_EXT then
+            why = string.format("%.0f m de recul en plus atteints", FieldWorkTask.REV_HEAD_EXT)
+        elseif io.pointAllowed ~= nil and not io:pointAllowed(bx, bz) then
+            why = "plus de place derrière (bord du champ)"
+        elseif self.approachObstacle ~= nil and self:approachObstacle(bx, bz) then
+            why = "obstacle derrière"
+        end
+    end
+    if done or why ~= nil then
+        leg.headDone = true
+        if h ~= nil then
+            log("%s : recul prolongé de %.1f m : cap à %.0f° du tracé (%s)", self:name(), math.sqrt((px - h.x) ^ 2 + (pz - h.z) ^ 2),
+                math.deg(math.abs(err)), done and "aligné" or why)
+        end
+        return false
+    end
+    if h == nil then
+        leg.headExt = { x = px, z = pz }
+        log("%s : fin de recul à %.0f° du cap du tracé : recul prolongé braqué jusqu'au cap (%.0f m au plus)", self:name(),
+            math.deg(math.abs(err)), FieldWorkTask.REV_HEAD_EXT)
+    end
+    -- point visé dans le sens de marche voulu, depuis la position : braquage qui ramène le cap sur celui du tracé
+    local frac = F.steerReverse(px, pz, hx, hz, px + dx * 4, pz + dz * 4, g.wheelBase, g.maxSteer)
+    io:drive(dt, frac, math.min(FieldWorkTask.REV_HEAD_KMH, F.REVERSE_SPEED), false)
+    return true
+end
+-- [FP-FIN manoeuvre-recul-jusqu-au-cap]
 
 -- [FP-DEBUT manoeuvre-recul-de-travers]
 FieldWorkTask.REV_END_MAX_DEG = 10 -- degrés d'écart de cap toléré à la fin d'un recul de manœuvre

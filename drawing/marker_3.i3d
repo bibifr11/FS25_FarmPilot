@@ -23,7 +23,7 @@
   </Shapes>
 
   <Scene>
-    <Shape name="marker" shapeId="1" clipDistance="100" nodeId="8" castsShadows="false" receiveShadows="false" materialIds="5"/>
+    <Shape name="marker" shapeId="1" clipDistance="300" nodeId="8" castsShadows="false" receiveShadows="false" materialIds="5"/>
   </Scene>
 
 </i3D>

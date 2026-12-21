@@ -53,7 +53,12 @@ function PathFinderModule:isFruitStretchClear(a, b, halfWidth)
             -- same rule as the grid cells: the train may run along the crop edge, not into it
             if ratio > PathFinderModule.CELL_MAX_RATIO then
                 local fruitType = found ~= nil and g_fruitTypeManager:getFruitTypeByIndex(found) or nil
-                return false, "culture " .. tostring(fruitType ~= nil and fruitType.name or "")
+-- [FP-DEBUT benne-virage-racines]
+                local tolerated, why = self:rootTurnTolerates(fruitType, ratio, length / slices)
+                if not tolerated then
+                    return false, "culture " .. tostring(fruitType ~= nil and fruitType.name or "") .. (why or "")
+                end
+-- [FP-FIN benne-virage-racines]
             end
         end
     end
@@ -198,6 +203,9 @@ function PathFinderModule:findBlockedStretch()
     end
     local done = 0
     local startIds = nil
+-- [FP-DEBUT benne-virage-racines]
+    local rootTurns = self:rootTurnSegments()
+-- [FP-FIN benne-virage-racines]
     for i = 1, #wps - 1 do
         local a, b = wps[i], wps[i + 1]
         local dx, dz = b.x - a.x, b.z - a.z
@@ -234,12 +242,19 @@ function PathFinderModule:findBlockedStretch()
         if to - from > 0.5 then
             local pa = {x = a.x + dx * from / length, z = a.z + dz * from / length}
             local pb = {x = a.x + dx * to / length, z = a.z + dz * to / length}
+-- [FP-DEBUT benne-virage-racines]
+            self.rootTurnCurrent = rootTurns ~= nil and rootTurns.segTurn[i] or nil
             local clear, reason = self:isStretchClear(pa, pb, nil, true)
+            self.rootTurnCurrent = nil
+-- [FP-FIN benne-virage-racines]
             if not clear then
                 return i, reason
             end
         end
     end
+-- [FP-DEBUT benne-virage-racines]
+    self:rootTurnReport(rootTurns)
+-- [FP-FIN benne-virage-racines]
     return nil
 end
 

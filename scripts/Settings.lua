@@ -1074,6 +1074,20 @@ AutoDrive.settings.autoCallUnloaders = {
     isCopyPaste = true
 }
 
+-- (18/12) moissonneuse : vidage Automatique (benne appelée au seuil « Appel anticipé ») ou Manuel (bouton du HUD ou
+-- goulotte sortie), Modes/HarvestUnloadCall.lua ; bouton à droite de l'appel des bennes (Hud/HudHarvester.lua)
+AutoDrive.settings.unloadCallMode = {
+    values = {false, true},
+    texts = {"gui_ad_unloadCallAuto", "gui_ad_unloadCallManual"},
+    default = 1,
+    current = 1,
+    text = "gui_ad_unloadCallMode",
+    tooltip = "gui_ad_unloadCallMode_tooltip",
+    translate = true,
+    isVehicleSpecific = true,
+    isCopyPaste = true
+}
+
 AutoDrive.settings.addSettingsToHUD = {
     values = {false, true},
     texts = {"gui_ad_no", "gui_ad_yes"},

@@ -82,6 +82,35 @@ function CatchCombinePipeTask:update(dt)
         return
     end
 
+    -- [FP-DEBUT benne-attend-arracheuse-alignee] arracheuse en demi-tour de bout de ligne, pas encore droite et avancée
+    -- dans son rang : la benne qui est à côté d'elle attend sur place ; [FP benne-attente-bout-demi-tour] la benne
+    -- loin d'elle va se garer sur le récolté près du début du rang suivant, puis attend ; ensuite trajet recalculé
+    if (self.state == CatchCombinePipeTask.STATE_DELAY_PATHPLANNING or self.state == CatchCombinePipeTask.STATE_DRIVING)
+        and ADFpHarvestSignals ~= nil and ADFpHarvestSignals.rootTurn ~= nil and ADFpHarvestSignals.rootTurn(self.combine) then
+        if not self.fpRootTurnHold then
+            self.fpRootTurnHold = true
+            self.fpTurnWait = CatchCombinePipeTask.fpStartTurnWait(self)
+            if self.fpTurnWait == nil then
+                print(string.format("[AD-Fin] %s: %s en demi-tour, pas encore droite dans son rang : j'attends sur place", tostring(self.vehicle:getName()),
+                    tostring(self.combine.getName ~= nil and self.combine:getName() or "?")))
+            end
+        end
+        if CatchCombinePipeTask.fpUpdateTurnWait(self, dt) then
+            return
+        end
+        self.vehicle.ad.specialDrivingModule:stopVehicle()
+        self.vehicle.ad.specialDrivingModule:update(dt)
+        return
+    elseif self.fpRootTurnHold then
+        self.fpRootTurnHold = nil
+        self.fpTurnWait = nil
+        print(string.format("[AD-Fin] %s: %s droite dans son rang : trajet recalculé vers elle", tostring(self.vehicle:getName()),
+            tostring(self.combine.getName ~= nil and self.combine:getName() or "?")))
+        self.state = CatchCombinePipeTask.STATE_DELAY_PATHPLANNING
+        return
+    end
+    -- [FP-FIN benne-attend-arracheuse-alignee]
+
     local checkForStuck = (self.vehicle.lastSpeedReal <= 0.0002) and (
         self.state == CatchCombinePipeTask.STATE_DRIVING
     )
@@ -377,3 +406,214 @@ function CatchCombinePipeTask.debugMsg(vehicle, debugText, ...)
         AutoDrive.debugPrint(vehicle, AutoDrive.DC_COMBINEINFO, debugText, ...)
     end
 end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- [FP-DEBUT benne-attente-bout-demi-tour] (21/12, champ 56) arracheuse en demi-tour au bout de la ligne : la benne
+-- loin d'elle (plus de TURN_WAIT_FAR) ne reste pas à l'autre bout ; elle va se garer sur le récolté, à côté du
+-- début du rang suivant, du côté de la goulotte, hors du rang suivant et hors de la place du demi-tour, dans le
+-- champ de la machine. Pas de place ou pas de trajet : attente sur place (comme avant). Benne à côté : inchangé.
+-- ------------------------------------------------------------------------------------------------------------
+CatchCombinePipeTask.TURN_WAIT_FAR = 30       -- m : au-delà, la benne va se garer près du rang suivant
+CatchCombinePipeTask.TURN_WAIT_AHEAD = 25     -- m : place visée, le long du rang suivant après son début (hors du demi-tour)
+CatchCombinePipeTask.TURN_WAIT_SIDE = 8       -- m : place visée, sur le côté de la goulotte
+CatchCombinePipeTask.TURN_WAIT_ROW = 60       -- m du rang suivant gardés libres
+CatchCombinePipeTask.TURN_WAIT_ROW_GAP = 3.5  -- m : écart minimum entre la benne et le rang suivant
+CatchCombinePipeTask.TURN_WAIT_TURN_GAP = 20  -- m : écart minimum entre la place et l'arracheuse qui tourne
+CatchCombinePipeTask.TURN_WAIT_STOP_GAP = 12  -- m : en route, plus près de l'arracheuse en manoeuvre = arrêt (ne jamais la gêner)
+CatchCombinePipeTask.TURN_WAIT_SEARCH = 32    -- m autour de la place visée
+CatchCombinePipeTask.TURN_WAIT_TRIES = 40     -- places contrôlées au plus
+
+local function turnWaitName(v)
+    return tostring(v ~= nil and v.getName ~= nil and v:getName() or "?")
+end
+
+-- début et direction du rang suivant de l'arracheuse (points de son plan à partir du point en cours)
+function CatchCombinePipeTask.fpNextRow(combine)
+    local task = ADFpHarvestSignals ~= nil and ADFpHarvestSignals.taskOf ~= nil and ADFpHarvestSignals.taskOf(combine) or nil
+    if task == nil or task.wps == nil then
+        return nil
+    end
+    local i0 = math.max(1, math.min(task.idx or 1, #task.wps))
+    -- point en cours = repère du demi-tour (bout du rang fini) : le rang suivant commence au 1er point « row »
+    for i = i0, math.min(i0 + 5, #task.wps) do
+        if task.wps[i].kind == "row" then
+            i0 = i
+            break
+        end
+    end
+    local p1 = task.wps[i0]
+    local row, length, p2 = {p1}, 0, nil
+    for i = i0 + 1, #task.wps do
+        local a, b = task.wps[i - 1], task.wps[i]
+        length = length + MathUtil.vector2Length(b.x - a.x, b.z - a.z)
+        table.insert(row, b)
+        if p2 == nil and length >= 30 then
+            p2 = b
+        end
+        if length >= CatchCombinePipeTask.TURN_WAIT_ROW then
+            break
+        end
+    end
+    if p1 == nil or p2 == nil then
+        return nil
+    end
+    local l = MathUtil.vector2Length(p2.x - p1.x, p2.z - p1.z)
+    if l < 1 then
+        return nil
+    end
+    return p1, (p2.x - p1.x) / l, (p2.z - p1.z) / l, row
+end
+
+-- place d'attente, ou nil et la raison
+function CatchCombinePipeTask.fpFindTurnWaitSpot(vehicle, combine)
+    local p1, dx, dz, row = CatchCombinePipeTask.fpNextRow(combine)
+    if p1 == nil then
+        return nil, "rang suivant inconnu"
+    end
+    -- côté de la goulotte (fixe sur la machine) dans le sens du rang suivant d'abord ; s'il n'y a pas de place
+    -- (goulotte au-dessus de la culture un rang sur deux), l'autre côté, sur le récolté
+    local pipeSide = AutoDrive.getPipeSide(combine) == AutoDrive.CHASEPOS_RIGHT and -1 or 1
+    local allWhy = {}
+    for _, side in ipairs({pipeSide, -pipeSide}) do
+        local spot, why = CatchCombinePipeTask.fpFindTurnWaitSpotSide(vehicle, combine, p1, dx, dz, row, side)
+        if spot ~= nil then
+            spot.side = side == pipeSide and "cote goulotte" or "cote oppose a la goulotte"
+            return spot
+        end
+        allWhy[#allWhy + 1] = (side == pipeSide and "cote goulotte : " or "autre cote : ") .. tostring(why)
+    end
+    return nil, table.concat(allWhy, " ; ")
+end
+
+function CatchCombinePipeTask.fpFindTurnWaitSpotSide(vehicle, combine, p1, dx, dz, row, side)
+    -- GIANTS local +x (left) of the heading is (dz, -dx)
+    local qx = p1.x + dx * CatchCombinePipeTask.TURN_WAIT_AHEAD + dz * side * CatchCombinePipeTask.TURN_WAIT_SIDE
+    local qz = p1.z + dz * CatchCombinePipeTask.TURN_WAIT_AHEAD - dx * side * CatchCombinePipeTask.TURN_WAIT_SIDE
+    local hx, _, hz = getWorldTranslation(combine.components[1].node)
+    local area = ADFieldPark.getHarvesterArea(hx, hz)
+    local halfW = ADTrafficYieldModule.getWidth(vehicle) / 2
+    local front, rear = ADTrafficYieldModule.getTrainExtents(vehicle)
+    local halfL = (front + rear) / 2
+    local roads = ADFieldPark.getWayPointsAround(qx, qz, CatchCombinePipeTask.TURN_WAIT_SEARCH + 40)
+    local tries, why = 0, {}
+    local function refuse(r)
+        why[r] = (why[r] or 0) + 1
+    end
+    for radius = 0, CatchCombinePipeTask.TURN_WAIT_SEARCH, 4 do
+        local n = radius == 0 and 1 or math.max(8, math.floor(2 * math.pi * radius / 4))
+        for k = 0, n - 1 do
+            local a = 2 * math.pi * k / n
+            local cx, cz = qx + math.sin(a) * radius, qz + math.cos(a) * radius
+            local ok = true
+            -- du côté demandé du rang suivant (left = (dz, -dx))
+            if ((cx - p1.x) * dz - (cz - p1.z) * dx) * side < 1 then
+                refuse("autre cote du rang")
+                ok = false
+            end
+            if ok and area ~= nil and PathFinderModule ~= nil and PathFinderModule.isInFieldArea ~= nil and not PathFinderModule.isInFieldArea(area, cx, cz) then
+                refuse("hors du champ de la machine")
+                ok = false
+            end
+            if ok and ADFieldPark.distanceToFootprint(hx, hz, cx, cz, dx, dz, halfW, halfL) < CatchCombinePipeTask.TURN_WAIT_TURN_GAP then
+                refuse("place du demi-tour")
+                ok = false
+            end
+            if ok then
+                for _, p in ipairs(row) do
+                    if ADFieldPark.distanceToFootprint(p.x, p.z, cx, cz, dx, dz, halfW, halfL) < CatchCombinePipeTask.TURN_WAIT_ROW_GAP then
+                        refuse("rang suivant")
+                        ok = false
+                        break
+                    end
+                end
+            end
+            if ok then
+                tries = tries + 1
+                local py = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, cx, 0, cz)
+                ADFieldPark.reject = nil
+                if ADFieldPark.isGroundFree(cx, cz, dx, dz, halfW, halfL, roads, py) ~= nil then
+                    return {x = cx, y = py, z = cz, dirX = dx, dirZ = dz, dist = MathUtil.vector2Length(cx - qx, cz - qz)}
+                end
+                refuse(tostring(ADFieldPark.reject or "sol"))
+                if tries >= CatchCombinePipeTask.TURN_WAIT_TRIES then
+                    break
+                end
+            end
+        end
+        if tries >= CatchCombinePipeTask.TURN_WAIT_TRIES then
+            break
+        end
+    end
+    local parts = {}
+    for r, c in pairs(why) do
+        parts[#parts + 1] = string.format("%s %d", r, c)
+    end
+    return nil, "aucune place (" .. table.concat(parts, ", ") .. ")"
+end
+
+-- au début du demi-tour : benne loin -> trajet vers la place d'attente ; nil = attente sur place
+function CatchCombinePipeTask.fpStartTurnWait(task)
+    local vehicle, combine = task.vehicle, task.combine
+    local ok, d = pcall(AutoDrive.getDistanceBetween, vehicle, combine)
+    if not ok or d == nil or d <= CatchCombinePipeTask.TURN_WAIT_FAR then
+        return nil
+    end
+    local okSpot, spot, why = pcall(CatchCombinePipeTask.fpFindTurnWaitSpot, vehicle, combine)
+    if not okSpot then
+        why, spot = tostring(spot), nil
+    end
+    if spot == nil then
+        print(string.format("[AD-Fin] %s: %s en demi-tour, benne a %.0f m : pas de place d'attente au bout (%s), j'attends sur place",
+            turnWaitName(vehicle), turnWaitName(combine), d, tostring(why)))
+        return nil
+    end
+    print(string.format("[AD-Fin] %s: %s en demi-tour, benne a %.0f m : je vais me garer pres du rang suivant en %.0f,%.0f (%s, a %.0f m de la place visee)",
+        turnWaitName(vehicle), turnWaitName(combine), d, spot.x, spot.z, tostring(spot.side), spot.dist))
+    local pf = vehicle.ad.pathFinderModule
+    pf:reset()
+    pf:startPathPlanningTo({x = spot.x, y = spot.y, z = spot.z}, {x = spot.dirX, z = spot.dirZ})
+    return {spot = spot, phase = "plan"}
+end
+
+-- true quand la benne roule (ou calcule) vers sa place d'attente ; false = attente sur place
+function CatchCombinePipeTask.fpUpdateTurnWait(task, dt)
+    local w = task.fpTurnWait
+    if w == nil or w.phase == "hold" then
+        return false
+    end
+    local vehicle = task.vehicle
+    if w.phase == "plan" then
+        local pf = vehicle.ad.pathFinderModule
+        if not pf:hasFinished() then
+            pf:update(dt)
+            vehicle.ad.specialDrivingModule:stopVehicle()
+            vehicle.ad.specialDrivingModule:update(dt)
+            return true
+        end
+        local path = pf:getPath()
+        if path == nil or #path < 1 then
+            w.phase = "hold"
+            print(string.format("[AD-Fin] %s: pas de trajet vers la place d'attente %.0f,%.0f, j'attends sur place", turnWaitName(vehicle), w.spot.x, w.spot.z))
+            return false
+        end
+        vehicle.ad.drivePathModule:setWayPoints(path)
+        w.phase = "drive"
+        return true
+    end
+    -- jamais dans la manoeuvre : trop près de l'arracheuse qui tourne, arrêt et attente sur place
+    local okD, d = pcall(AutoDrive.getDistanceBetween, vehicle, task.combine)
+    if okD and d ~= nil and d < CatchCombinePipeTask.TURN_WAIT_STOP_GAP then
+        w.phase = "hold"
+        print(string.format("[AD-Fin] %s: a %.0f m de %s en manoeuvre, je m'arrete et j'attends sur place", turnWaitName(vehicle), d, turnWaitName(task.combine)))
+        return false
+    end
+    if vehicle.ad.drivePathModule:isTargetReached() then
+        w.phase = "hold"
+        print(string.format("[AD-Fin] %s: garee pres du rang suivant en %.0f,%.0f, j'attends que %s soit droite dans son rang",
+            turnWaitName(vehicle), w.spot.x, w.spot.z, turnWaitName(task.combine)))
+        return false
+    end
+    vehicle.ad.drivePathModule:update(dt)
+    return true
+end
+-- [FP-FIN benne-attente-bout-demi-tour]

@@ -60,6 +60,11 @@ function PathFinderModule:recordSearchCell(cell, worldPos)
             reason = "culture"
         elseif cell.hasCollision then
             reason = "obstacle/pente"
+            -- [FP Benne-obstacle-nomme 1.7.3.6] ce qui a refusé la case, compté par nom
+            local why = self.diagWhy or {}
+            self.diagWhy = why
+            local name = cell.fpWhy or "inconnu (case deja refusee)"
+            why[name] = (why[name] or 0) + 1
         end
         diag[reason] = (diag[reason] or 0) + 1
         PathFinderModule.addSearchCell(worldPos.x, worldPos.z, reason)
@@ -69,8 +74,44 @@ function PathFinderModule:recordSearchCell(cell, worldPos)
     end
 end
 
+-- [FP Benne-obstacle-nomme 1.7.3.6] nom de l'objet touché par la case (2e lecture, seulement pour une case
+-- déjà refusée par un obstacle, au plus OBSTACLE_NAME_MAX par recherche) ; sans effet sur le trajet
+PathFinderModule.OBSTACLE_NAME_MAX = 300
+function PathFinderModule:fpNameObstacle(shape, ignoreUpTo)
+    self.fpNameCount = (self.fpNameCount or 0) + 1
+    if self.fpNameCount > PathFinderModule.OBSTACLE_NAME_MAX then
+        return "objet (non nomme, limite)"
+    end
+    self.fpHitName = nil
+    local ok = pcall(overlapBox, shape.x, shape.y + ignoreUpTo, shape.z, 0, shape.angleRad, 0, shape.widthX, shape.height - ignoreUpTo, shape.widthZ,
+        "fpNameObstacleCallback", self, self.mask, true, true, true, true)
+    if not ok or self.fpHitName == nil then
+        return "objet (nom inconnu)"
+    end
+    return self.fpHitName
+end
+
+function PathFinderModule:fpNameObstacleCallback(transformId)
+    if transformId == nil or transformId == 0 or transformId == g_currentMission.terrainRootNode then
+        return true
+    end
+    local object = g_currentMission:getNodeObject(transformId)
+    local name
+    if object ~= nil and object.rootVehicle ~= nil and object.rootVehicle.getName ~= nil then
+        name = object.rootVehicle == self.vehicle and "son propre attelage" or ("vehicule " .. tostring(object.rootVehicle:getName()))
+    else
+        local ok, n = pcall(getName, transformId)
+        local okP, parent = pcall(getParent, transformId)
+        local pn = okP and parent ~= nil and parent ~= 0 and select(2, pcall(getName, parent)) or nil
+        name = (pn ~= nil and (tostring(pn) .. "/") or "") .. (ok and tostring(n) or "?")
+    end
+    self.fpHitName = name
+    return false
+end
+
 -- accroche de PathFinderModule:update (trajet trouvé sur la grille)
 function PathFinderModule:logGridPathFound()
+    self.diagWhy, self.fpNameCount = {}, 0 -- [FP Benne-obstacle-nomme 1.7.3.6]
     self:printStrictSummary("grille")
     self:printTrip("grille")
     if self.gridScaleStep ~= nil and self.gridScaleStep > 1 then
@@ -179,6 +220,21 @@ function PathFinderModule:getDiagText()
     local text = string.format("libres %d, refusees : champ %d, culture %d, obstacle/pente %d, vehicule %d, carte %d cases, pas %d/%d, cible %.0f,%.0f culture autour %.0f %%, case la plus proche a %.0f cases, bloque %s",
         self.diagFree or 0, diag["champ"] or 0, diag["culture"] or 0, diag["obstacle/pente"] or 0, diag["vehicule"] or 0, PathFinderModule.fieldMapCount,
         self.steps or 0, self.max_pathfinder_steps or 0, self.target ~= nil and self.target.x or 0, self.target ~= nil and self.target.z or 0, targetCrop * 100, best, tostring(self.completelyBlocked))
+    -- [FP Benne-obstacle-nomme 1.7.3.6] les 5 obstacles qui refusent le plus de cases
+    local list = {}
+    for name, n in pairs(self.diagWhy or {}) do
+        table.insert(list, {name = name, n = n})
+    end
+    if #list > 0 then
+        table.sort(list, function(a, b) return a.n > b.n end)
+        local parts = {}
+        for k = 1, math.min(5, #list) do
+            parts[#parts + 1] = string.format("%s %d", list[k].name, list[k].n)
+        end
+        text = text .. ", obstacles : " .. table.concat(parts, ", ")
+    end
+    self.diagWhy = {}
+    self.fpNameCount = 0
     self.diag = {}
     self.diagFree = 0
     return text

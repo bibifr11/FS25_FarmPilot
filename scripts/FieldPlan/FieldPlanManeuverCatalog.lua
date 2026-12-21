@@ -81,6 +81,9 @@ M.END_POS_TOL = 0.35     -- m, écart toléré de l'outil sur le début de passe
 M.END_POS_REL = 0.08
 M.END_ANG_TOL = math.rad(4)
 M.CORNER_MIN = math.rad(10)  -- déviation entre passes : en dessous ou au-dessus de 180 - CORNER_MIN, pas un coin
+-- [FP arracheuse-coin-sans-boucle] arracheuse, coin recalculé sur place : pas de boucle 270 sous cette déviation
+-- (un coude du bord de quelques dizaines de degrés se fait en suivant le bord, pas en faisant un tour complet)
+M.ROOT_LOOP_MIN = math.rad(60)
 M.ECHO = false
 M.EVAL_TICK = 2500         -- (28/11) opérations comptées par manœuvre essayée (pause du calcul étalé)
 
@@ -257,7 +260,7 @@ local function evaluate(P, t)
     if FPPlan == nil or FPPlan.rp == nil then
         return evaluate0(P, t)
     end
-    local ok, res = FPPlan.memoCall(string.format("ev|%s|%.2f|%.2f|%d", tostring(t.kind), t.start.x, t.start.z, #t.segs), false, evaluate0, P, t)
+    local ok, res = FPPlan.memoCall(string.format("ev|%s|%.2f|%.2f|%d%s", tostring(t.kind), t.start.x, t.start.z, #t.segs, P.ctx.cropLast and "|c" or ""), false, evaluate0, P, t)
     if not ok then
         error(res, 0)
     end
@@ -672,6 +675,173 @@ local function reach(P, p, dir, sign)
     return max(0, best - 0.05)
 end
 
+-- [FP-DEBUT arracheuse-coin-formes] arracheuse (coupe devant, peut reculer), coin de fourrière sans candidat
+-- valide : formes à plusieurs rebroussements, outil levé dès le coin (c1) et baissé au début de la passe suivante
+-- (c2), fermées exactement sur l'axe de la passe suivante (S.cornerClose). Chaque forme est essayée au rayon du plan
+-- puis au rayon sans la marge ; la première valide est gardée. Essais bornés par coin (MAX_EVAL).
+-- Formes (virage à gauche ; miroir à droite ; f = part de l'angle du coin, m = droite du milieu en m) :
+-- - K : avance braquée vers l'intérieur (f), recul droit (m), recul braqué de l'autre côté jusqu'au cap suivant ;
+-- - carre : un seul arc avant au rayon sans marge, la droite d'avant pouvant être un recul (recul d'abord) ;
+-- - KO : avance braquée au-delà du cap suivant (+e degrés), recul droit (m), recul braqué du même côté (-e) ;
+-- - T3 : trois temps, avance (f1), recul braqué de l'autre côté (f2), avance (reste) ; T3R : recul, avance, recul ;
+-- - KR : recul braqué vers l'extérieur d'abord (f), avance droite (m), avance braquée vers l'intérieur ;
+-- - DR : deux reculs braqués vers l'extérieur séparés par une avance droite (m), le coin-recul sans sa longue
+--   avance au-delà du coin.
+M.ROOT_SHAPES = {
+    MAX_EVAL = 30,     -- essais au plus par coin
+    FALLBACK_EVAL = 2, -- arrivée imposée refusée (aucune forme ne peut passer) : essais pour le repli le moins mauvais
+    S_MIN = -20, S_MAX = 12, B_MAX = 20, -- m : droites d'avant et d'après permises (au-delà, écarté sans contrôle)
+    LIST = {
+        { "K", 0.6, 0 }, { "K", 0.75, 0 }, { "carre" }, { "K", 0.75, 1.5 }, { "K", 0.75, 3 }, { "KO", 20, 0 },
+        { "K", 0.75, 5 }, { "T3", 0.5, 0.25 }, { "T3R", 0.25, 0.5 }, { "KR", 0.25, 0 }, { "KR", 0.25, 1.5 },
+        { "KR", 0.4, 0 }, { "KR", 0.4, 3 }, { "KR", 0.5, 3 }, { "DR", 0.5, 5 },
+    },
+    KIND = { K = "coin-K", carre = "coin-carre-serre", KO = "coin-K-au-dela", T3 = "coin-trois-temps",
+        T3R = "coin-trois-temps-recul", KR = "coin-recul-d-abord", DR = "coin-deux-reculs" },
+}
+
+-- morceaux du milieu d'une forme (virage à gauche de psi), rayon rr (nil : rayon du plan)
+local function rootShapeMid(sh, psi, rr)
+    local f, g = sh[2], sh[3]
+    if sh[1] == "K" then
+        return { S.arc(1, f * psi, false, rr), S.line(-g), S.arc(-1, (1 - f) * psi, true, rr) }
+    elseif sh[1] == "carre" then
+        return rr ~= nil and { S.arc(1, psi, false, rr) } or nil -- au rayon du plan : déjà le coin carré
+    elseif sh[1] == "KO" then
+        local e = math.rad(f)
+        return { S.arc(1, psi + e, false, rr), S.line(-g), S.arc(1, e, true, rr) }
+    elseif sh[1] == "T3" then
+        return { S.arc(1, f * psi, false, rr), S.arc(-1, g * psi, true, rr), S.arc(1, (1 - f - g) * psi, false, rr) }
+    elseif sh[1] == "T3R" then
+        return { S.arc(-1, f * psi, true, rr), S.arc(1, g * psi, false, rr), S.arc(-1, (1 - f - g) * psi, true, rr) }
+    elseif sh[1] == "KR" then
+        return { S.arc(-1, f * psi, true, rr), S.line(g), S.arc(1, (1 - f) * psi, false, rr) }
+    elseif sh[1] == "DR" then
+        return { S.arc(-1, f * psi, true, rr), S.line(g), S.arc(-1, (1 - f) * psi, true, rr) }
+    end
+    return nil
+end
+
+-- [FP-DEBUT arracheuse-coin-reprise] point de baisse le plus loin sur la passe suivante : l'arrière de l'outil
+-- reste ROOT_LOWER_OVERLAP m dans ce qui est déjà récolté (bande que la passe finie vient de faire jusqu'à c1, tours
+-- précédents, hors du tour) ; au-delà, de la culture serait sautée. La manœuvre peut finir là au lieu de c2 (outil au
+-- bord du tour) : la machine n'a plus à reculer jusque contre la bordure. Jamais plus loin que la place du côté suivant.
+M.ROOT_LOWER_OVERLAP = 1.0
+M.ROOT_LOWER_STEP = 0.25
+M.ROOT_LOWER_MAX = 15.0
+M.ROOT_LATE_EXTRA = 6.0 -- [FP arracheuse-coin-debord] m : reprise décalée au plus d'autant quand la machine n'y tient pas
+M.ROOT_LATE_STEP = 1.5
+M.ROOT_SEARCH_ROOM = 1.5 -- m récoltés hors du tour + bordure permise : en dessous (1er tour en mode strict), pas de recherche pas à pas
+local function rootLower(P, c1, c2)
+    local ctx, m = P.ctx, P.m
+    local hw, hl = m.width / 2, m.toolLen / 2
+    local l0, l1 = left(P.d0), left(P.d1)
+    local bounds = ctx.cornerBounds or ctx.field
+    local function done(x, z)
+        if not C.inside(bounds, x, z) then
+            return true
+        end
+        local rx, rz = x - c1.x, z - c1.z
+        return abs(rx * l0.x + rz * l0.z) <= hw and rx * P.d0.x + rz * P.d0.z <= hl
+    end
+    local sMax = M.ROOT_LOWER_MAX
+    local room = ctx.cornerRoom
+    if room ~= nil and room.ahead ~= nil then
+        sMax = min(sMax, max(0, room.ahead - m.width) - ((c2.x - ctx.to.x) * P.d1.x + (c2.z - ctx.to.z) * P.d1.z))
+    end
+    local back = hl - M.ROOT_LOWER_OVERLAP
+    local best, s = nil, 0
+    while s <= sMax do
+        local tx, tz = c2.x + s * P.d1.x - back * P.d1.x, c2.z + s * P.d1.z - back * P.d1.z
+        for v = -1, 1, 0.5 do
+            local k = v * (hw - 0.1)
+            if not done(tx + k * l1.x, tz + k * l1.z) then
+                return best
+            end
+        end
+        best = s
+        s = s + M.ROOT_LOWER_STEP
+    end
+    return best
+end
+-- [FP-FIN arracheuse-coin-reprise]
+
+local function rootShapes0(P, list, P1, P2, c1, c2, X, zoneTo)
+    local ctx, m, RS = P.ctx, P.m, M.ROOT_SHAPES
+    local psi = abs(K.wrap(P.h1 - P.h0))
+    local rT = FPPlanHeadlands ~= nil and FPPlanHeadlands.tightRadius ~= nil and FPPlanHeadlands.tightRadius(P.r) or nil
+    if rT ~= nil and rT > P.r - 0.05 then
+        rT = nil
+    end
+    -- pose d'arrivée imposée (tracteur au début de la passe suivante) refusée par le même contrôle que les tracés
+    -- (pose comptée comme dernière) : aucune forme ne peut passer, seulement quelques essais pour le repli
+    local poses = K.simulate(m, { { x = P2.x, z = P2.z, h = P.h1, reverse = false }, { x = P2.x, z = P2.z, h = P.h1, reverse = false } })
+    local bad, why = C.sweep(ctx, m, poses, {
+        from = { x = c1.x, z = c1.z, dx = P.d0.x, dz = P.d0.z }, to = { x = (zoneTo or c2).x, z = (zoneTo or c2).z, dx = P.d1.x, dz = P.d1.z },
+        halfW = m.width / 2, toolLen = m.toolLen, tractorReach = max(0, m.a) + m.tf + C.CORRIDOR_TOL,
+    }, nil)
+    local maxEval = bad > 0 and RS.FALLBACK_EVAL or RS.MAX_EVAL
+    local n, best = 0, nil
+    for _, sh in ipairs(RS.LIST) do
+        for _, rr in ipairs({ false, rT or false }) do
+            if n >= maxEval then
+                break
+            end
+            local mid = rootShapeMid(sh, psi, rr or nil)
+            local segs, s, b = nil, 0, 0
+            if mid ~= nil then
+                segs, s, b = S.cornerClose(P1, P.d0, P2, P.d1, mid, P.r)
+            end
+            if segs ~= nil and s >= RS.S_MIN and s <= RS.S_MAX and abs(b) <= RS.B_MAX then
+                n = n + 1
+                local cand = evaluate(P, { kind = RS.KIND[sh[1]], start = P1, segs = segs, startTool = c1, endTool = c2, corner = X, zoneTo = zoneTo })
+                if cand.valid then
+                    list[#list + 1] = cand
+                    M.log("coin-formes : %s %s%s valide (%.1f, %.1f) apres %d essai(s)", sh[1], tostring(sh[2] or ""),
+                        rr and " (rayon sans marge)" or "", ctx.from.x, ctx.from.z, n)
+                    return true
+                elseif best == nil or cand.violations < best.violations then
+                    best = cand
+                end
+            end
+        end
+    end
+    M.log("coin-formes : rien apres %d essai(s) (%.1f, %.1f)%s", n, ctx.from.x, ctx.from.z, bad > 0 and (", arrivee imposee " .. tostring(why)) or "")
+    return false, best
+end
+-- [FP-FIN arracheuse-coin-formes]
+
+-- [FP-DEBUT arracheuse-coin-reprise] formes essayées d'abord jusqu'au point de baisse le plus loin (rootLower), puis
+-- jusqu'à c2 ; bande de la passe suivante comptée depuis c2 dans les deux cas
+local function rootShapes(P, list, P1, P2, c1, c2, X)
+    local m = P.m
+    local far = rootLower(P, c1, c2)
+    local best = nil
+    if far ~= nil and far > M.ROOT_LOWER_STEP then
+        local c2f = add(c2, P.d1, far)
+        local ok, b = rootShapes0(P, list, P1, toTractor(m, c2f, P.d1), c1, c2f, X, c2)
+        if ok then
+            return true
+        end
+        best = b
+    end
+    local ok, b = rootShapes0(P, list, P1, P2, c1, c2, X, nil)
+    if ok then
+        return true
+    end
+    if b ~= nil and (best == nil or b.violations < best.violations) then
+        best = b
+    end
+    if best ~= nil then
+        list[#list + 1] = best
+    end
+    return false
+end
+-- [FP-FIN arracheuse-coin-reprise]
+
+-- [FP-DEBUT arracheuse-coin-recherche] coin d'arracheuse cherché pas à pas (défini plus bas, après l'étoile)
+local coinSearch
+-- [FP-FIN arracheuse-coin-recherche]
 local function corners(P, list)
     local ctx, m = P.ctx, P.m
     local X = S.lineCross(ctx.from, P.d0, ctx.to, P.d1)
@@ -684,17 +854,46 @@ local function corners(P, list)
     -- famille « à angle droit » : l'outil va au coin vif puis repart au ras du bord précédent
     local c1 = add(ctx.from, P.d0, reach(P, ctx.from, P.d0, 1))
     local c2 = add(ctx.to, P.d1, -reach(P, ctx.to, P.d1, -1))
+    -- [FP-DEBUT plan-coin-rentrant] (18/12, champ 56) coin rentrant : devant le coin et derrière la passe suivante,
+    -- c'est l'intérieur du champ, pas un bord ; l'outil s'arrête au coin (les deux bandes s'y recouvrent déjà) et la
+    -- passe suivante reprend au coin (prolongés jusqu'au bord d'en face, ils traversaient le champ sur 50 m)
+    if ctx.cornerConcave then
+        c1 = { x = ctx.from.x, z = ctx.from.z }
+        c2 = { x = ctx.to.x, z = ctx.to.z }
+    end
+    -- [FP-FIN plan-coin-rentrant]
     local P1, P2 = toTractor(m, c1, P.d0), toTractor(m, c2, P.d1)
     local square = {}
     local segs = S.cornerSquare(P1, P.d0, P2, P.d1, Xt, P.r, P.entry, m.align, 0)
     square[#square + 1] = { kind = "coin-carre", start = P1, segs = segs, startTool = c1, endTool = c2, corner = X }
     local lsegs, lstart, lstop = S.cornerLoop(P1, P.d0, P2, P.d1, P.r, P.entry)
+    -- [FP arracheuse-coin-sans-boucle] arracheuse, coin recalculé sur place à faible déviation : pas de boucle
+    local devC = abs(K.wrap(P.h1 - P.h0))
+    if lsegs ~= nil and ctx.rootTurn == true and ctx.liveTurn == true and devC < M.ROOT_LOOP_MIN then
+        lsegs, lstop = nil, string.format("arracheuse, coin de %.0f deg seulement", math.deg(devC))
+    end
     if lsegs ~= nil then
         square[#square + 1] = { kind = "boucle-270", start = lstart, segs = lsegs, startTool = toTool(m, lstart, P.d0),
             endTool = toTool(m, lstop, P.d1), corner = X }
     else
         M.log("coin : boucle 270 ecartee (%s)", tostring(lstop))
     end
+    -- [FP-DEBUT arracheuse-coin-recul] arracheuse (coupe devant, peut reculer) : coin fini en avançant coupe baissée,
+    -- recul braqué vers l'extérieur, entrée droite dans la passe suivante ; au rayon du plan puis au rayon de
+    -- braquage sans la marge quand la place manque (1er tour contre la bordure)
+    if ctx.rootCorner and m.a < 0 and not m.trailed and P.canReverse and S.cornerBack ~= nil then
+        local rTight = FPPlanHeadlands ~= nil and FPPlanHeadlands.tightRadius ~= nil and FPPlanHeadlands.tightRadius(P.r) or nil
+        if rTight ~= nil and rTight > P.r - 0.05 then
+            rTight = nil
+        end
+        for _, rr in ipairs({ false, rTight or false }) do
+            local bsegs = S.cornerBack(P1, P.d0, P2, P.d1, P.r, P.entry, rr or nil)
+            if bsegs ~= nil then
+                square[#square + 1] = { kind = "coin-recul", start = P1, segs = bsegs, startTool = c1, endTool = c2, corner = X, workFwd = true }
+            end
+        end
+    end
+    -- [FP-FIN arracheuse-coin-recul]
     -- famille « arrondie » : l'outil reste au travail sur un arc au rayon
     local round = {}
     local A1, A2 = toTractor(m, ctx.from, P.d0), toTractor(m, ctx.to, P.d1)
@@ -702,6 +901,7 @@ local function corners(P, list)
     -- surface : avant l'arc et après lui, les passes sont couvertes ; on ne mesure qu'autour de l'arc
     round[#round + 1] = { kind = "coin-arrondi", start = start, segs = asegs, startTool = toTool(m, start, P.d0),
         endTool = toTool(m, stop2, P.d1), corner = X, working = true,
+        zoneTo = (ctx.rootCorner and m.a < 0) and c2 or nil, -- [FP arracheuse-coin-recul] passe suivante comptée depuis le coin
         coverRaise = add(toTool(m, T1, P.d0), P.d0, -m.toolLen / 2 - 1),
         coverLower = add(toTool(m, T2, P.d1), P.d1, m.toolLen / 2 + 1) }
 
@@ -740,6 +940,11 @@ local function corners(P, list)
         list[#list + 1] = cand
         anyValid = anyValid or cand.valid
     end
+    -- [FP-DEBUT arracheuse-coin-formes]
+    if not anyValid and ctx.rootCorner and m.a < 0 and not m.trailed and P.canReverse and main == square and S.cornerClose ~= nil then
+        anyValid = rootShapes(P, list, P1, P2, c1, c2, X)
+    end
+    -- [FP-FIN arracheuse-coin-formes]
     if not anyValid and m.trailed and main == square then
         -- outil traîné, coin carré sans place pour l'avance d'alignement complète : alignements plus courts (le
         -- contrôle de l'angle d'attelage dit s'ils suffisent)
@@ -758,7 +963,12 @@ local function corners(P, list)
         -- qui passe, outil au travail (FieldPlanAutoCorner.lua)
         anyValid = FPAutoCorner.fallback(P, list, X, c1, Xt, evaluate, toTractor, toTool)
     end
-    if not anyValid then
+    -- [FP-DEBUT plan-coin-rentrant-fond] (18/12, champ 56) arracheuse, coin rentrant : l'arrondi laisse un triangle
+    -- debout au fond du coin ; essayé seulement après le coin droit roues sur la culture du tour suivant (plus bas)
+    local deferOther = not anyValid and ctx.cornerConcave and ctx.rootCorner and m.a < 0 and not m.trailed and P.canReverse
+        and main == square or false
+    -- [FP-FIN plan-coin-rentrant-fond]
+    if not anyValid and not deferOther then
         -- le style demandé ne passe pas : on propose l'autre famille, signalée
         for _, t in ipairs(other) do
             t.note = "style " .. style .. " impossible"
@@ -767,6 +977,150 @@ local function corners(P, list)
             list[#list + 1] = cand
         end
     end
+    -- [FP-DEBUT arracheuse-coin-recherche] arracheuse (coupe devant, peut reculer) : aucun candidat valide (pas même
+    -- l'autre famille), coin cherché pas à pas en dernier recours ; gardé seulement s'il passe le contrôle
+    if ctx.rootCorner and m.a < 0 and not m.trailed and P.canReverse and coinSearch ~= nil then
+        local okAny = false
+        for _, c in ipairs(list) do
+            -- [FP arracheuse-coin-poche] un arrondi au travail de l'autre style ne compte pas : l'outil devant sort
+            -- de la passe suivante en fin d'arc et laisse une bande debout ; la recherche passe avant lui
+            if c.valid and not (c.styleOk == false and c.working) then
+                okAny = true
+                break
+            end
+        end
+        if not okAny then
+            -- [FP arracheuse-coin-reprise] d'abord jusqu'au point de baisse le plus loin (rootLower), puis jusqu'à c2 ;
+            -- pas de recherche quand rien n'est récolté hors du tour et que la bordure est interdite (1er tour en mode
+            -- strict : aucun chemin sans rouler sur la culture ou sortir du champ, la machine fait 10 m de long)
+            local fi = C.index(ctx.field)
+            local dd = C.distIdx(fi, X.x, X.z, 50)
+            local sd = (P.d0.x * P.d1.z - P.d0.z * P.d1.x) >= 0 and 1 or -1
+            local band = 0
+            for _, l in ipairs({ left(P.d0), left(P.d1) }) do
+                -- 1 m hors du champ, côté extérieur de chaque côté du coin
+                local qx, qz = X.x - sd * l.x * (dd + 1), X.z - sd * l.z * (dd + 1)
+                if not C.inside(ctx.field, qx, qz) and C.outsideOk(ctx, qx, qz, fi) then
+                    band = ctx.outsideBand or C.OUTSIDE_BAND
+                end
+            end
+            local room = dd - m.width / 2 + band
+            local far = rootLower(P, c1, c2)
+            local c, n, why
+            if room < M.ROOT_SEARCH_ROOM then
+                why = string.format("place %.1f m", room)
+            else
+                if far ~= nil and far > M.ROOT_LOWER_STEP then
+                    c, n, why = coinSearch(P, X, c1, add(c2, P.d1, far), c2)
+                end
+                if c == nil or not c.valid then
+                    c, n, why = coinSearch(P, X, c1, c2)
+                end
+            end
+            if c ~= nil and c.valid then
+                list[#list + 1] = c
+            end
+            if c ~= nil and c.valid then
+                M.log("coin (arracheuse) (%.1f, %.1f) : recherche trouvee, %d rebroussement(s), %d etats", ctx.from.x, ctx.from.z,
+                    c.cusps or 0, n or 0)
+            else
+                M.log("coin (arracheuse) (%.1f, %.1f) : recherche sans chemin (%s%s, %d etats)", ctx.from.x, ctx.from.z,
+                    tostring(why), c ~= nil and (" ; plus proche : " .. tostring(c.reason)) or "", n or 0)
+            end
+        end
+    end
+    -- [FP-FIN arracheuse-coin-recherche]
+    -- [FP-DEBUT arracheuse-coin-debord] arracheuse, toujours aucun chemin (1er tour contre une bordure refusée : champ
+    -- voisin collé ; tracteur 9 m derrière la coupe) : reprise de la passe suivante un peu plus loin que le début de la
+    -- culture, d'abord en K puis pas à pas ; le bout sauté reste debout (au plus M.ROOT_LATE_EXTRA m sur une largeur) ;
+    -- jamais hors de la bordure
+    if ctx.rootCorner and m.a < 0 and not m.trailed and P.canReverse then
+        local found = nil
+        for _, c in ipairs(list) do
+            if c.valid then
+                found = c
+                break
+            end
+        end
+        local searched = found == nil
+        local far = rootLower(P, c1, c2) or 0
+        local whys = {}
+        local ex = 0
+        -- 1) sans culture, reprise plus loin ; 2) dernier recours : mêmes essais, roues permises sur la culture des
+        -- tours suivants (ctx.cropLast, jamais hors du champ ni sur le champ voisin), reprise au début de la culture d'abord
+        -- [FP plan-coin-rentrant-fond] coin rentrant : roues sur la culture d'abord (coin fini jusqu'au fond), reprise
+        -- plus loin ensuite (bout de passe laissé debout)
+        for _, phase in ipairs(deferOther and { 2, 1 } or { 1, 2 }) do
+            if found ~= nil then
+                break
+            end
+            ctx.cropLast = phase == 2 or nil
+            ctx.lateSearch = true
+            ex = phase == 1 and M.ROOT_LATE_STEP or 0
+            local spent = 0
+            if phase == 2 then
+                for _, t in ipairs(main) do
+                    local cand = evaluate(P, t)
+                    list[#list + 1] = cand
+                    if cand.valid and found == nil then
+                        found = cand
+                    end
+                end
+            end
+            while found == nil and ex <= M.ROOT_LATE_EXTRA + 1e-6 and spent < M.COIN.LATE_PHASE_NODES do
+                local c2f = add(c2, P.d1, far + ex)
+                if main == square and S.cornerClose ~= nil then
+                    local n0 = #list
+                    if rootShapes0(P, list, P1, toTractor(m, c2f, P.d1), c1, c2f, X, c2) then
+                        for q = n0 + 1, #list do
+                            if list[q].valid then
+                                found = list[q]
+                                break
+                            end
+                        end
+                    end
+                end
+                if found == nil and coinSearch ~= nil then
+                    local c, nn, why = coinSearch(P, X, c1, c2f, c2)
+                    spent = spent + (nn or 0)
+                    if c ~= nil and c.valid then
+                        list[#list + 1] = c
+                        found = c
+                    else
+                        whys[#whys + 1] = string.format("%s+%.1f m : %s (%d etats)", phase == 2 and "culture " or "", far + ex,
+                            tostring(why), nn or 0)
+                    end
+                end
+                ex = ex + M.ROOT_LATE_STEP
+            end
+        end
+        local crop = ctx.cropLast == true
+        ctx.cropLast = nil
+        ctx.lateSearch = nil
+        -- [FP-DEBUT plan-coin-rentrant-fond] coin rentrant sans coin droit même roues sur la culture : l'arrondi, signalé
+        if found == nil and deferOther then
+            for _, t in ipairs(other) do
+                t.note = "style " .. style .. " impossible"
+                t.styleOk = false
+                list[#list + 1] = evaluate(P, t)
+            end
+        end
+        -- [FP-FIN plan-coin-rentrant-fond]
+        if searched then
+            if found ~= nil and crop then
+                found.note = "roues sur la culture du tour suivant (dernier recours)"
+                M.log("coin (arracheuse) (%.1f, %.1f) : %s, roues sur la culture du tour suivant (dernier recours)",
+                    ctx.from.x, ctx.from.z, tostring(found.kind))
+            elseif found ~= nil then
+                M.log("coin (arracheuse) (%.1f, %.1f) : %s, reprise %.1f m apres le debut de la culture", ctx.from.x,
+                    ctx.from.z, tostring(found.kind), ex - M.ROOT_LATE_STEP)
+            else
+                M.log("coin (arracheuse) (%.1f, %.1f) : reprise plus loin sans chemin : %s", ctx.from.x, ctx.from.z,
+                    table.concat(whys, " ; "))
+            end
+        end
+    end
+    -- [FP-FIN arracheuse-coin-debord]
     return true
 end
 
@@ -1088,6 +1442,470 @@ local function starTurn(P)
     end
     return c, n
 end
+
+-- [FP-DEBUT arracheuse-coin-recherche]
+-- (17/12) Arracheuse (arracheur devant, peut reculer), coin de fourrière où aucun candidat ne passe (coin carré,
+-- boucle, coin-recul, arrondi) : coin cherché pas à pas, recherche A* hybride sur le modèle de l'étoile de la vigne
+-- (calcul étalé, budget par coin et par plan). État = essieu arrière (x, z, cap) ; mouvements courts de COIN.MOVE m
+-- au rayon du plan et au rayon sans marge, à gauche, à droite et tout droit, en avant et en arrière ; coût = longueur,
+-- recul plus cher (REV_K), rebroussement pénalisé (CUSP_M m, MAX_CUSPS au plus). Arracheur levé pendant toute la
+-- manœuvre : levée à c1 (coupe du coin comptée jusque-là), baisse à c2 (début de la passe suivante, rien de sauté).
+-- Contrôle rapide des poses, mêmes points et mêmes règles que C.sweep : roues sur le récolté (ctx.free), sur la bande
+-- de la passe finie ou de la passe suivante, ou sur la bordure permise ; arracheur levé dans le champ ou la bordure
+-- (il passe au-dessus de la culture). De chaque état, liaison directe essayée : droite, arc (rayon du plan, sans
+-- marge, ou plus large) jusque dans l'axe de la passe suivante, mouvement dans l'axe s'il le faut, puis ligne droite
+-- d'au moins P.entry m jusqu'à c2 (en avant, ou en reculant : REV_END) ; le tracé trouvé passe ensuite le vrai
+-- contrôle (evaluate0), comme les autres. Arrivée elle-même hors du sol permis (roues de la machine à c2 hors de la
+-- bordure, mode strict au 1er tour) : aucune recherche.
+-- ------------------------------------------------------------------------------------------------------------
+M.COIN = {
+    -- mouvement de MOVE m contrôlé tous les STEP m (C.sweep contrôle une pose par mètre) ; case d'état CELL m et
+    -- CELL_A ; coût : recul x REV_K, CUSP_M m par rebroussement (MAX_CUSPS au plus), STEER_M m par changement de
+    -- braquage sans arrêt ; heuristique (distance à l'arrivée + cap) x W
+    MOVE = 1.0, STEP = 1.0, CELL = 0.5, CELL_A = math.rad(7.5), REV_K = 1.5, CUSP_M = 6.0, STEER_M = 1.0, W = 2.0,
+    MAX_CUSPS = 4,
+    -- budget : MAX_NODES états par coin, PLAN_NODES pour tout le plan (banc : 1 500 suffisent à 99 % des coins
+    -- trouvés ; au-delà, presque toujours aucun chemin) ; GOAL_TRIES vrais contrôles (evaluate0) au plus par coin
+    -- [FP plan-coin-budget] (18/12, champ 56, coin du 1er tour contre les arbres : chemin à 4 rebroussements trouvé à
+    -- 5 581 états, aucun à 1 500) 6 000 par coin, 30 000 pour le plan (calcul étalé, quelques coins seulement y vont)
+    MAX_NODES = 6000, PLAN_NODES = 30000, GOAL_TRIES = 30, TICK_NODES = 100, FRAME_MIN = 8,
+    -- [FP arracheuse-coin-debord] reprise plus loin / dernier recours : budget à part (LATE_PLAN_NODES pour le plan,
+    -- LATE_PHASE_NODES par coin et par essai), pour qu'une pointe sans chemin ne prenne pas le budget des autres coins
+    LATE_PLAN_NODES = 6000, LATE_PHASE_NODES = 1500,
+    -- sol gardé par case de FREE_CELL m (EDGE_CELL m près du contour et de la limite de la bordure) ; liaison
+    -- directe : rayon R_MAX m au plus, droite S_MAX m au plus avant l'arc, EXTRA_MAX m au plus de mouvement dans
+    -- l'axe avant la droite d'entrée, arc de LOOP_MAX rad au plus
+    FREE_CELL = 0.25, EDGE_CELL = 0.05, R_MAX = 40.0, S_MAX = 25.0, EXTRA_MAX = 12.0, LOOP_MAX = PI + 0.3,
+    -- arrivée permise aussi en reculant dans l'axe (droite d'au moins P.entry m jusqu'à c2, comme le coin carré d'un
+    -- outil porté) : au 1er tour, contre la limite de la bordure, l'arrière de la machine n'a pas la place d'une
+    -- droite d'entrée en avant ; false = arrivée en avant seulement
+    REV_END = true,
+}
+
+-- sv : état gardé de la recherche (calcul étalé), reprise là où l'image précédente s'est arrêtée
+local function coinSearch0(P, X, c1, c2, sv, zc)
+    local ctx, m, T = P.ctx, P.m, M.COIN
+    local d0, d1 = P.d0, P.d1
+    local n0, n1 = left(d0), left(d1)
+    local h1 = P.h1
+    -- départ : arracheur à c1 (fin de la coupe du coin) ; arrivée : arracheur à c2, dans l'axe de la passe suivante
+    local S0 = toTractor(m, c1, d0)
+    local G = toTractor(m, c2, d1)
+    local rT = FPPlanHeadlands ~= nil and FPPlanHeadlands.tightRadius ~= nil and FPPlanHeadlands.tightRadius(P.r) or P.r
+    local radii = { P.r }
+    if rT < P.r - 0.05 then
+        radii[2] = rT
+    else
+        rT = P.r
+    end
+    local entry = P.entry
+    -- zone de la manœuvre, comme evaluate0 et C.sweep
+    local hwZ = m.width / 2 + C.CORRIDOR_TOL
+    local hwW = max(hwZ, m.tw / 2 + C.CORRIDOR_TOL)
+    local reachF = m.toolLen / 2 + C.CORRIDOR_TOL
+    local reachT = max(0, m.a) + m.tf + C.CORRIDOR_TOL
+    local fieldIdx = C.index(ctx.field)
+    local free = ctx.free
+    -- sol fixe par case de FREE_CELL m (gardé pour tout le plan : les coins des tours successifs se recouvrent) :
+    -- 0 interdit (hors de la bordure permise, îlot, obstacle), 1 champ, 2 bordure permise, -1 case à moins d'une
+    -- demi-diagonale du contour ou de la limite de la bordure (calculée au point exact, comme C.sweep)
+    local sc = ctx.starCache
+    local gc = sc ~= nil and (sc.coinGround or {}) or (sv.ground or {})
+    local ge = sc ~= nil and (sc.coinEdge or {}) or (sv.edge or {})
+    if sc ~= nil then
+        sc.coinGround, sc.coinEdge = gc, ge
+    else
+        sv.ground, sv.edge = gc, ge
+    end
+    local band = ctx.outsideBand or C.OUTSIDE_BAND
+    local fc = T.FREE_CELL
+    local edge = 0.75 * fc
+    local function groundAt(x, z)
+        if C.inside(ctx.field, x, z) then
+            return 1
+        end
+        return C.outsideOk(ctx, x, z, fieldIdx) and 2 or 0
+    end
+    local function groundCell(kx, kz, key)
+        local g = gc[key]
+        if g == nil then
+            local cx, cz = kx * fc, kz * fc
+            local isl = ctx.islands
+            if isl ~= nil then
+                for i = 1, #isl do
+                    if C.inside(isl[i], cx, cz) then
+                        g = 0
+                        break
+                    end
+                end
+            end
+            if g == nil and ctx.obstacleAt ~= nil and C.obstacle(ctx, fieldIdx, cx, cz) ~= nil then
+                g = 0
+            end
+            if g == nil then
+                local d = C.distIdx(fieldIdx, cx, cz, band + 1)
+                if d <= edge or (ctx.outside ~= nil and abs(d - band) <= edge) then
+                    g = -1
+                else
+                    g = groundAt(cx, cz)
+                end
+            end
+            gc[key] = g
+        end
+        return g
+    end
+    -- code d'un point pour ce coin : + 1 arracheur (levé) permis, + 2 roues permises, + 4 roues permises dans l'axe de
+    -- la passe suivante, + 8 roues permises dans l'axe de la passe finie ; mêmes règles que C.sweep : bordure permise,
+    -- sinon position imposée par les passes (C.imposedByPass) ; culture debout : arracheur levé au-dessus, roues
+    -- seulement sur la bande de la passe finie ou de la passe suivante
+    local function codeAt(x, z, g)
+        if g == 2 or (g == 1 and (free == nil or free(x, z))) then
+            return 3
+        end
+        local rx, rz = x - (zc or c2).x, z - (zc or c2).z -- [FP arracheuse-coin-reprise] bande comptée depuis c2
+        local latT, alT = abs(rx * n1.x + rz * n1.z), rx * d1.x + rz * d1.z
+        local fx, fz = x - c1.x, z - c1.z
+        local latF, alF = abs(fx * n0.x + fz * n0.z), fx * d0.x + fz * d0.z
+        if g == 1 then
+            if (latF <= hwW and alF <= reachF) or (latT <= hwW + C.ROOT_ENTRY_SPILL and alT >= -reachF) then
+                return 3
+            end
+            return 1
+        end
+        local inTo = latT <= hwZ and alT >= -reachF and alT <= reachT
+        return ((inTo or (latF <= hwZ and alF <= reachF)) and 1 or 0) + (inTo and 4 or 0) + ((latF <= hwZ and alF <= reachT) and 8 or 0)
+    end
+    -- codes gardés par case pour ce coin ; case au bord du sol permis : point exact
+    sv.cache = sv.cache or {}
+    local cache = sv.cache
+    local function code(x, z)
+        local kx, kz = math.floor(x / fc + 0.5), math.floor(z / fc + 0.5)
+        local key = kx * 1048576 + kz
+        local c = cache[key]
+        if c == nil then
+            local g = groundCell(kx, kz, key)
+            if g < 0 then
+                -- case au bord : sol au point (à EDGE_CELL m près, gardé pour le plan)
+                local k2 = math.floor(x / T.EDGE_CELL + 0.5) * 16777216 + math.floor(z / T.EDGE_CELL + 0.5)
+                local g2 = ge[k2]
+                if g2 == nil then
+                    g2 = groundAt(x, z)
+                    ge[k2] = g2
+                end
+                return codeAt(x, z, g2)
+            end
+            c = codeAt(kx * fc, kz * fc, g)
+            cache[key] = c
+        end
+        return c
+    end
+    local function wheelAt(x, z, a1, a0)
+        local c = code(x, z)
+        return c % 4 >= 2 or (a1 and c % 8 >= 4) or (a0 and c >= 8)
+    end
+    local function toolAt(x, z)
+        return code(x, z) % 2 == 1
+    end
+    -- points de contrôle de K.samples (tracteur : 4 coins et milieu de l'avant ; arracheur : avant et arrière réduits)
+    local half = max(0.1, (m.bodyWidth or m.width) / 2 - C.EDGE_TOL)
+    local hl = max(0.1, m.toolLen / 2 - C.EDGE_TOL)
+    local kT = max(1, math.ceil(2 * half / K.EDGE_STEP))
+    local hwB = m.tw / 2
+    local cos, sin = math.cos, math.sin
+    local function poseOk(x, z, h)
+        local c, s = cos(h), sin(h)
+        local a1 = c * d1.x + s * d1.z > C.AXIS_COS
+        local a0 = c * d0.x + s * d0.z > C.AXIS_COS
+        local fx, fz = x + m.tf * c, z + m.tf * s
+        local bx, bz = x - m.trr * c, z - m.trr * s
+        local lx, lz = -s * hwB, c * hwB
+        if not wheelAt(fx + lx, fz + lz, a1, a0) or not wheelAt(fx - lx, fz - lz, a1, a0)
+            or not wheelAt(bx - lx, bz - lz, a1, a0) or not wheelAt(bx + lx, bz + lz, a1, a0)
+            or not wheelAt(fx, fz, a1, a0) then
+            return false
+        end
+        local tx, tz = x - m.a * c + m.ox * s, z - m.a * s - m.ox * c
+        for sg = -1, 1, 2 do
+            local ex, ez = tx + sg * hl * c, tz + sg * hl * s
+            for j = 0, kT do
+                local v = -half + 2 * half * j / kT
+                if not toolAt(ex - s * v, ez + c * v) then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+    -- un pas ds (signé) à la courbure k
+    local function move(x, z, h, ds, k)
+        local dh = k * ds
+        local mid = h + dh / 2
+        local len = abs(k) > 1e-9 and (2 * sin(dh / 2) / k) or ds
+        return x + len * cos(mid), z + len * sin(mid), h + dh
+    end
+    -- liaison directe d'un état à l'arrivée : [droite] + arc jusque dans l'axe de la passe suivante + [recul dans
+    -- l'axe] + droite d'entrée jusqu'à c2. Rend les liaisons possibles { segs, cost, cusps }, la moins chère d'abord.
+    local function links(n)
+        local out = {}
+        local rx, rz = n.x - G.x, n.z - G.z
+        local lat = rx * n1.x + rz * n1.z
+        local cosD, sinD = cos(n.h - h1), sin(n.h - h1)
+        for sg = -1, 1, 2 do
+            for side = -1, 1, 2 do
+                local ang = (sg * side * (h1 - n.h)) % (2 * PI)
+                if ang > 1e-3 and ang <= T.LOOP_MAX then
+                    local opts = {}
+                    -- droite s puis arc au rayon R : lat + s.sg.sinD + side.R.(cosD - 1) = 0
+                    if abs(sinD) > 0.05 then
+                        for _, R in ipairs(radii) do
+                            local s = -(lat + side * R * (cosD - 1)) / (sg * sinD)
+                            if s >= 0 and s <= T.S_MAX then
+                                opts[#opts + 1] = { s = s, R = R }
+                            end
+                        end
+                    end
+                    -- arc seul, plus large que le rayon du plan
+                    if 1 - cosD > 1e-6 then
+                        local R = lat / (side * (1 - cosD))
+                        if R > P.r and R <= T.R_MAX then
+                            opts[#opts + 1] = { s = 0, R = R }
+                        end
+                    end
+                    for _, o in ipairs(opts) do
+                        local qx, qz = n.x + o.s * sg * cos(n.h), n.z + o.s * sg * sin(n.h)
+                        local cx, cz = qx - side * o.R * sin(n.h), qz + side * o.R * cos(n.h)
+                        local b = (G.x - cx) * d1.x + (G.z - cz) * d1.z
+                        -- fin dans l'axe : droite d'au moins entry m jusqu'à c2, en avant (fd = 1) ou en arrière
+                        -- (fd = -1 : arrivée en reculant dans l'axe, comme le coin carré), précédée au besoin d'un
+                        -- mouvement en sens contraire dans l'axe
+                        for fd = 1, T.REV_END and -1 or 1, -2 do
+                            local dist = b * fd
+                            local extra = max(0, entry - dist)
+                            if extra <= T.EXTRA_MAX then
+                                local cusps = n.cusps + ((n.dir ~= 0 and n.dir ~= sg) and 1 or 0)
+                                local segs = {}
+                                if o.s > 1e-3 then
+                                    segs[#segs + 1] = S.line(sg * o.s)
+                                end
+                                segs[#segs + 1] = S.arc(side, ang, sg < 0, o.R)
+                                local arcLen = o.s + o.R * ang
+                                local fwd, rev = sg > 0 and arcLen or 0, sg < 0 and arcLen or 0
+                                if extra > 1e-3 then
+                                    segs[#segs + 1] = S.line(-fd * extra)
+                                    cusps = cusps + ((sg ~= -fd) and 1 or 0) + 1
+                                    if fd > 0 then rev = rev + extra else fwd = fwd + extra end
+                                else
+                                    cusps = cusps + ((sg ~= fd) and 1 or 0)
+                                end
+                                segs[#segs + 1] = S.line(fd * (dist + extra))
+                                if fd > 0 then fwd = fwd + dist + extra else rev = rev + dist + extra end
+                                if cusps <= T.MAX_CUSPS then
+                                    out[#out + 1] = { segs = segs, cusps = cusps,
+                                        cost = n.cost + fwd + rev * T.REV_K + (cusps - n.cusps) * T.CUSP_M }
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(out, function(a, b) return a.cost < b.cost end)
+        return out
+    end
+    -- contrôle rapide d'une liaison
+    local function linkOk(n, segs)
+        local pts = S.integrate(n.x, n.z, n.h, segs, P.r, T.STEP)
+        for i = 2, #pts do
+            local p = pts[i]
+            if not poseOk(p.x, p.z, p.h) then
+                return false
+            end
+        end
+        return true
+    end
+    local Gp = { x = G.x, z = G.z }
+    local function heur(x, z, h)
+        local dx, dz = Gp.x - x, Gp.z - z
+        return sqrt(dx * dx + dz * dz) + 0.5 * rT * abs(K.wrap(h - h1))
+    end
+    local function key(x, z, h, dir)
+        local kx = math.floor((x - S0.x) / T.CELL + 0.5) + 4096
+        local kz = math.floor((z - S0.z) / T.CELL + 0.5) + 4096
+        local kh = math.floor(K.wrap(h) / T.CELL_A + 0.5) + 64
+        return ((kx * 8192 + kz) * 128 + kh) * 2 + (dir < 0 and 1 or 0)
+    end
+    local canYield = ctx.tick ~= nil and (ctx.direct or (FPPlan ~= nil and FPPlan.yieldInPcall ~= nil and FPPlan.yieldInPcall()))
+    local nSteps = math.max(1, math.floor(T.MOVE / T.STEP + 0.5))
+    local curv = { 0 }
+    for _, R in ipairs(radii) do
+        curv[#curv + 1] = 1 / R
+        curv[#curv + 1] = -1 / R
+    end
+    if sv.open == nil then
+        -- arrivée impossible (roues ou arracheur hors du sol permis à c2 ou sur la droite d'entrée) : pas de recherche
+        if not poseOk(G.x, G.z, h1) or (not poseOk(G.x - entry * d1.x, G.z - entry * d1.z, h1)
+            and not (T.REV_END and poseOk(G.x + entry * d1.x, G.z + entry * d1.z, h1))) then
+            return nil, 0, "arrivee impossible"
+        end
+        sv.open, sv.closed, sv.seen, sv.nodes, sv.tries = {}, {}, {}, 0, 0
+        local start = { x = S0.x, z = S0.z, h = P.h0, cost = 0, dir = 0, cusps = 0 }
+        start.f = T.W * heur(start.x, start.z, start.h)
+        starHeap(sv.open, start)
+    end
+    local open, closed, seen = sv.open, sv.closed, sv.seen
+    local nodes, tries, best, found = sv.nodes, sv.tries, sv.best, nil
+    local here = 0
+    while #open > 0 and nodes < T.MAX_NODES and tries < T.GOAL_TRIES do
+        if here >= T.FRAME_MIN and starFrameOver() then
+            sv.nodes, sv.tries, sv.best = nodes, tries, best
+            error(FPPlan.PAUSE, 0)
+        end
+        here = here + 1
+        local n = starPop(open)
+        local kk = key(n.x, n.z, n.h, n.dir)
+        if not closed[kk] then
+            closed[kk] = true
+            nodes = nodes + 1
+            if canYield and nodes % T.TICK_NODES == 0 then
+                ctx.tick(M.EVAL_TICK)
+            end
+            -- liaison directe : la moins chère qui passe le contrôle rapide, puis le vrai contrôle
+            for _, l in ipairs(links(n)) do
+                if linkOk(n, l.segs) then
+                    tries = tries + 1
+                    local chain = {}
+                    local q = n
+                    while q.mv ~= nil do
+                        table.insert(chain, 1, q.mv)
+                        q = q.parent
+                    end
+                    local segs = {}
+                    for _, mv in ipairs(chain) do
+                        local last = segs[#segs]
+                        if mv.k == 0 then
+                            if last ~= nil and last.t == "S" and last.rev == mv.rev then
+                                last.len = last.len + T.MOVE
+                            else
+                                segs[#segs + 1] = S.line(mv.rev and -T.MOVE or T.MOVE)
+                            end
+                        else
+                            local sd = mv.k > 0 and 1 or -1
+                            local r = 1 / abs(mv.k)
+                            if last ~= nil and last.t == "C" and last.rev == mv.rev and last.side == sd and abs(last.r - r) < 1e-6 then
+                                last.ang = last.ang + T.MOVE / r
+                            else
+                                segs[#segs + 1] = S.arc(sd, T.MOVE / r, mv.rev, r)
+                            end
+                        end
+                    end
+                    for _, sgm in ipairs(l.segs) do
+                        segs[#segs + 1] = sgm
+                    end
+                    local c = evaluate0(P, { kind = "coin-recherche", start = S0, segs = S.append({}, segs), startTool = c1,
+                        endTool = c2, corner = X, zoneTo = zc })
+                    if best == nil or (c.valid and not best.valid) or (c.valid == best.valid and c.violations < best.violations) then
+                        best = c
+                    end
+                    if c.valid then
+                        found = c
+                    end
+                    break
+                end
+            end
+            if found ~= nil then
+                break
+            end
+            for dir = -1, 1, 2 do
+                local rev = dir < 0
+                local cusps = n.cusps + ((n.dir ~= 0 and n.dir ~= dir) and 1 or 0)
+                if cusps <= T.MAX_CUSPS then
+                    for _, k in ipairs(curv) do
+                        -- changement de braquage sans arrêt pénalisé (tracé plus lisse à suivre)
+                        local cost = n.cost + T.MOVE * (rev and T.REV_K or 1) + ((n.dir ~= 0 and n.dir ~= dir) and T.CUSP_M or 0)
+                            + ((n.dir == dir and n.mv ~= nil and n.mv.k ~= k) and T.STEER_M or 0)
+                        -- case d'arrivée déjà fermée, ou déjà atteinte moins cher : rien à contrôler
+                        local ex, ez, eh = move(n.x, n.z, n.h, dir * T.MOVE, k)
+                        local ck = key(ex, ez, eh, dir)
+                        local g0 = seen[ck]
+                        if not closed[ck] and (g0 == nil or cost < g0 - 1e-9) then
+                            local x, z, h, ok = n.x, n.z, n.h, true
+                            for _ = 1, nSteps do
+                                x, z, h = move(x, z, h, dir * T.STEP, k)
+                                if not poseOk(x, z, h) then
+                                    ok = false
+                                    break
+                                end
+                            end
+                            if ok then
+                                seen[ck] = cost
+                                local child = { x = x, z = z, h = h, cost = cost, dir = dir, cusps = cusps, parent = n,
+                                    mv = { k = k, rev = rev } }
+                                child.f = cost + T.W * heur(x, z, h)
+                                starHeap(open, child)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if best ~= nil then
+        best.note = string.format("%d etats", nodes)
+    end
+    local why = found == nil and (nodes >= T.MAX_NODES and "budget du coin" or (tries >= T.GOAL_TRIES and "essais"
+        or "aucun chemin")) or nil
+    return best, nodes, why
+end
+
+-- une recherche par coin et par plan (ctx.starCache, table du calcul) ; COIN.PLAN_NODES états au plus pour tout le plan
+local function coinSearch1(P, X, c1, c2, zc)
+    local ctx = P.ctx
+    local sc = ctx.starCache
+    -- coin : départ et arrivée au même point, les caps distinguent les deux sens de parcours
+    local k = string.format("coin|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.1f|%.1f", ctx.from.x, ctx.from.z, ctx.to.x, ctx.to.z, P.h0, P.h1, c2.x, c2.z) .. (ctx.cropLast and "|c" or "") .. (ctx.lateSearch and "|l" or "")
+    if sc ~= nil then
+        local hit = sc[k]
+        if hit ~= nil then
+            return hit.c, hit.n, hit.why
+        end
+        if (sc[ctx.lateSearch and "lateNodes" or "coinNodes"] or 0) >= (ctx.lateSearch and M.COIN.LATE_PLAN_NODES or M.COIN.PLAN_NODES) then
+            return nil, 0, "budget du plan"
+        end
+    end
+    -- calcul étalé : recherche reprise d'une image à l'autre (FPPlan.PAUSE), état gardé dans le calcul en cours
+    local rp = FPPlan ~= nil and FPPlan.rp or nil
+    local sv = {}
+    if rp ~= nil then
+        rp.starState = rp.starState or {}
+        sv = rp.starState[k] or {}
+        rp.starState[k] = sv
+    end
+    local c, n, why = coinSearch0(P, X, c1, c2, sv, zc)
+    if rp ~= nil then
+        rp.starState[k] = nil
+    end
+    if sc ~= nil then
+        local key = ctx.lateSearch and "lateNodes" or "coinNodes"
+        sc[key] = (sc[key] or 0) + (n or 0)
+        sc[k] = { c = c, n = n, why = why }
+    end
+    return c, n, why
+end
+
+coinSearch = function(P, X, c1, c2, zc)
+    local ctx = P.ctx
+    if FPPlan == nil or FPPlan.rp == nil then
+        return coinSearch1(P, X, c1, c2, zc)
+    end
+    local ok, c, n, why = FPPlan.memoCall(string.format("coinrec|%.2f|%.2f|%.2f|%.2f|%.3f|%.3f|%.2f|%.2f", ctx.from.x, ctx.from.z, ctx.to.x,
+        ctx.to.z, P.h0, P.h1, c2.x, c2.z) .. (ctx.cropLast and "|c" or "") .. (ctx.lateSearch and "|l" or ""),
+        false, coinSearch1, P, X, c1, c2, zc)
+    if not ok then
+        error(c, 0)
+    end
+    return c, n, why
+end
+-- [FP-FIN arracheuse-coin-recherche]
 
 -- [FP-DEBUT Vigne-formes 1.6.5.6]
 -- (5/12 14h22, 1.6.5.5, vigne 249 ligne 2 : 9,5 m avant le muret, le U touche le muret, le coin arrondi passe sur un

@@ -253,6 +253,12 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Aktif olarak boşaltma sırasında boşaltıcıyı tarlayla kısıtlayın" />
 		<text name="gui_ad_autoCallUnloaders" text="Boşaltıcıları otomatik çağır" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Evet: Biçerdöver, boşaltıcı olmadan hasat yaparken boşta olan bir traktör ve römorku kendisi seçer. Hayır: Yalnızca oyuncunun seçtiği boşaltıcılar." />
+		<text name="gui_ad_unloadCallMode" text="Harvester unloading" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallAuto" text="Automatic" />
+		<text name="gui_ad_unloadCallManual" text="Manual" />
+		<text name="gui_ad_unloadCallAutoHud" text="Unloading: Automatic (right click: Manual)" />
+		<text name="gui_ad_unloadCallManualHud" text="Unloading: Manual (left click: call a trailer to unload; right click: Automatic)" />
 		<text name="gui_ad_addSettingsToHUD"							text="HUD'ye ayarlar ekleyin" />
 		<text name="gui_ad_addSettingsToHUD_tooltip"					text="Bu menüyü açmadan ayarları değiştirmek için gösterge paneli'ne düğmeler ekler" />
 		<text name="gui_ad_iconSetToUse"								text="Logo kişiselleştirme" />

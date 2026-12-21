@@ -146,10 +146,23 @@ function FH.hold(task, ms)
     end
 end
 
+-- [FP-DEBUT benne-attend-arracheuse-alignee] arracheuse en demi-tour de bout de ligne (FieldWorkTaskObstacle.lua,
+-- rootKTurn) : pas encore droite et avancée dans son rang ; aucune benne ne vient la vider
+function FH.rootTurnPending(task)
+    return task ~= nil and task.fpRootTurn == true and task.leg ~= nil and task.leg.hand ~= nil and not task.aborted
+end
+-- [FP-FIN benne-attend-arracheuse-alignee]
+
 -- en virage pour les bennes : manœuvre, recul ou liaison du plan
 function FH.isTurning(task)
     local h = task ~= nil and task.harvest or nil
-    if h == nil or h.waiting then
+    if h == nil then
+        return false
+    end
+    if FH.rootTurnPending(task) then
+        return true -- [FP benne-attend-arracheuse-alignee]
+    end
+    if h.waiting then
         return false
     end
     local st = task.state
@@ -254,7 +267,8 @@ function FH.updatePipe(task, h)
     elseif h.waiting and not h.noPlace then
         reason = "trémie pleine"
 -- [FP-DEBUT Vidage-arret 1.4.3.6]
-    elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) and not FH.stopUnloadOnly(task) then
+    elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) and not FH.stopUnloadOnly(task)
+        and not FH.rootTurnPending(task) then -- [FP benne-attend-arracheuse-alignee]
 -- [FP-FIN Vidage-arret 1.4.3.6]
         reason = string.format("benne à %.0f m", d)
     elseif io:isDischarging() then
@@ -349,8 +363,8 @@ function FH.update(task, h, dt)
             h.stats.waitMs = h.stats.waitMs + (dt or 0)
             if now - (h.waitLogged or 0) >= FH.FULL_LOG_GAP then
                 h.waitLogged = now
-                log("%s : trémie pleine (%d %%) au point %d : %s", task:name(), math.floor(h.fill * 100 + 0.5), task.idx,
-                    h.noPlace and "pas de place pour la benne, attend" or "attend une benne")
+                log("%s : %s (%d %%) au point %d : %s", task:name(), h.anticipated and "vidage avant le rang suivant, trémie" or "trémie pleine",
+                    math.floor(h.fill * 100 + 0.5), task.idx, h.noPlace and "pas de place pour la benne, attend" or "attend une benne")
             end
             io:hold(dt)
             return true
@@ -725,6 +739,12 @@ if FieldWorkTask ~= nil then
     local baseInfo = FieldWorkTask.getInfoText
     function FieldWorkTask:getInfoText()
         if self.harvest ~= nil and self.harvest.waiting then
+            -- arrêt anticipé (trémie pas pleine, la suite ne tient pas) : le vrai motif, pas « trémie pleine »
+            if self.harvest.anticipated then
+                return string.format("Vidage avant le rang suivant (trémie %d %%, rang ≈ %d %%) : %s",
+                    math.floor((self.harvest.fill or 0) * 100 + 0.5), math.floor((self.harvest.need or 0) * 100 + 0.5),
+                    self.harvest.noPlace and "pas de place pour la benne" or "attend une benne")
+            end
             if self.harvest.noPlace then
                 return "Trémie pleine : pas de place pour la benne"
             end

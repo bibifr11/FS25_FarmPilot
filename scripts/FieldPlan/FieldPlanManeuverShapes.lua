@@ -286,6 +286,65 @@ function S.cornerSquare(P1, d0, P2, d1, X, r, entry, align, endMargin)
     return segs
 end
 
+-- [FP-DEBUT arracheuse-coin-recul] coin d'une machine à coupe devant (arracheuse) : la coupe finit le coin en
+-- avançant jusqu'à P1 (au-delà si la fin du recul l'exige), puis recul braqué du côté opposé au virage (l'arrière part
+-- vers l'extérieur, déjà récolté ou bordure), arrivée dans l'axe de la passe suivante, puis avance droite jusqu'à P2.
+-- Si l'avance droite manque (< entry), le recul continue dans l'axe d'autant. rr : rayon propre du recul (facultatif).
+-- Renvoie segs ou nil + raison.
+function S.cornerBack(P1, d0, P2, d1, r, entry, rr)
+    local psi = atan2(d0.x * d1.z - d0.z * d1.x, dot(d0.x, d0.z, d1.x, d1.z))
+    local side = psi >= 0 and 1 or -1
+    local th = abs(psi)
+    local h0 = atan2(d0.z, d0.x)
+    local arc = S.arc(-side, th, true, rr)
+    local ex, ez = S.endPose(P1.x, P1.z, h0, { arc }, r)
+    local nx, nz = -d1.z, d1.x
+    local den = dot(d0.x, d0.z, nx, nz)
+    if abs(den) < 0.2 then
+        return nil, "coin trop ouvert"
+    end
+    local s1 = -dot(ex - P2.x, ez - P2.z, nx, nz) / den
+    ex, ez = ex + s1 * d0.x, ez + s1 * d0.z
+    local b = dot(P2.x - ex, P2.z - ez, d1.x, d1.z)
+    local extra = 0
+    if b < entry then
+        extra = entry - b
+    end
+    return S.append({}, { S.line(s1), arc, S.line(-extra), S.line(b + extra) })
+end
+-- [FP-FIN arracheuse-coin-recul]
+
+-- [FP-DEBUT arracheuse-coin-formes] coin d'une machine à coupe devant (arracheuse), formes à plusieurs
+-- rebroussements : mid = morceaux du milieu, construits pour un virage à GAUCHE (retournés en miroir sinon), qui
+-- tournent exactement de l'angle du coin. Les deux droites qui les encadrent sont calculées pour fermer sur P2 :
+-- s le long de la passe finie (négative : recul d'abord dans la bande récoltée), b dans l'axe de la passe suivante
+-- (négative : arrivée en recul sur P2 ; droite courte permise comme au coin carré d'un outil porté, le cap est
+-- exact en fin de morceau). Renvoie segs, s, b ou nil + raison.
+function S.cornerClose(P1, d0, P2, d1, mid, r)
+    local den = d0.x * d1.z - d0.z * d1.x
+    if abs(den) < 0.2 then
+        return nil, "coin trop ouvert"
+    end
+    local psi = atan2(den, dot(d0.x, d0.z, d1.x, d1.z))
+    if psi < 0 then
+        mid = S.mirror(mid)
+    end
+    local h0 = atan2(d0.z, d0.x)
+    local ex, ez, eh = S.endPose(0, 0, h0, mid, r)
+    local dh = eh - h0 - psi
+    if abs(atan2(sin(dh), cos(dh))) > 1e-3 then
+        return nil, "cap final"
+    end
+    local wx, wz = P2.x - P1.x - ex, P2.z - P1.z - ez
+    local s = (wx * d1.z - wz * d1.x) / den
+    local b = (d0.x * wz - d0.z * wx) / den
+    local segs = S.append({}, { S.line(s) })
+    S.append(segs, mid)
+    S.append(segs, { S.line(b) })
+    return segs, s, b
+end
+-- [FP-FIN arracheuse-coin-formes]
+
 -- boucle 270° : avance s1, tour complet du côté opposé au virage (2 pi - angle), arrivée sur la ligne de la passe
 -- suivante puis avance jusqu'à P2, ou plus loin si l'entrée droite manque (l'outil baisse alors plus tard).
 -- Si la boucle devait commencer avant P1 (outil traîné long), elle commence plus tôt : l'outil lève avant le coin.

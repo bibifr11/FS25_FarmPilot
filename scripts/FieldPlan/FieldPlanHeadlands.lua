@@ -35,6 +35,12 @@
 --
 -- - (25/11) tour complet (H.fullRing) : hors récolte, un tour après le premier est fait en entier, pointe étroite et
 --   coin aigu compris ; il mord sur le tour précédent pour pouvoir tourner, jamais de ligne ajoutée.
+-- - (18/12) récolte en coins « droit » (arracheuse ; moissonneuse au 2e essai du plan) : coins saillants faits par
+--   manœuvre, donc tour gardé entier (pas d'ouverture au rayon qui coupait pointes et goulets), seuls les coins
+--   saillants rapprochés sont fusionnés comme l'aurait fait l'ouverture (H.mergeSharp) ; morceau complété par
+--   H.fullRing en coins vifs (même tracé que le tour) au lieu d'un arrondi au rayon ; coin rentrant des tours suivants
+--   arrondi au moins au décalage du tour (arc centré sur le sommet du champ : tours concentriques, pas de bande oubliée).
+-- - (18/12) tour 2 collé au bord intérieur réel du 1er tour (débord compris) : plus de liseré de 0,1 m entre les deux.
 --
 -- Branché par : FieldPlanGenerator.lua (table globale FPPlanHeadlands).
 -- ============================================================================================================
@@ -189,7 +195,152 @@ function H.tightRadius(radius)
     return math.max(radius * H.TIGHT_MIN_SHARE, (radius - (e or 0)) / m)
 end
 
-function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
+-- [FP-DEBUT plan-pointe-coins-vifs] (18/12, champ 56 : pointe ouest des tours 5 et 6) coins vifs : tours dont les
+-- coins saillants sont faits par manœuvre (arracheuse, coins « droit ») ; le morceau complété suit alors le tracé à
+-- coins vifs du tour (coins saillants à manœuvre, coins rentrants arrondis comme dans H.buildField) au lieu d'un
+-- arrondi au rayon qui coupait la pointe (bande laissée entre deux tours) ; repli sur l'arrondi s'il ne tient pas
+H.SHARP_PAIR_MAX_DEG = 150 -- deux coins saillants rapprochés fusionnés seulement si le coin obtenu reste sous ce virage
+H.SHARP_MAX_DEG = 150      -- coin saillant plus fermé : pas de coin vif, repli sur l'arrondi
+H.SHARP_MIN_DEG = 20       -- coin saillant sous ce virage : simple sommet (comme H.buildField, style « droit »)
+
+-- droite (a, b) x droite (c, d) ; nil si parallèles
+local function crossLines(a, b, c, d)
+    local rx, rz = b.x - a.x, b.z - a.z
+    local sx, sz = d.x - c.x, d.z - c.z
+    local den = rx * sz - rz * sx
+    if math.abs(den) < 1e-9 then
+        return nil
+    end
+    local t = ((c.x - a.x) * sz - (c.z - a.z) * sx) / den
+    return { x = a.x + t * rx, z = a.z + t * rz }
+end
+
+-- tracé à coins vifs de A à B par les sommets Q (sens du tour ccw) ; renvoie les points (sans A) ou nil
+local function sharpPiece(A, Q, B, ccw, radius)
+    local geo = G()
+    local q = {}
+    for _, p in ipairs(Q) do
+        q[#q + 1] = { x = p.x, z = p.z }
+    end
+    local function turn(a, b, c)
+        return geo.wrap(geo.heading(b, c) - geo.heading(a, b))
+    end
+    local function isConvex(phi)
+        return (phi > 0) == ccw and math.abs(phi) > 1e-3
+    end
+    -- coins saillants rapprochés : fusionnés comme le ferait l'ouverture du tour au rayon (H.open : l'arête entre
+    -- eux disparaît quand elle est plus courte que rayon x (tan(a/2) + tan(b/2)))
+    local guard = 0
+    local merged = true
+    while merged and guard < 50 do
+        merged = false
+        guard = guard + 1
+        local pts = { A }
+        for _, p in ipairs(q) do
+            pts[#pts + 1] = p
+        end
+        pts[#pts + 1] = B
+        for k = 2, #pts - 2 do
+            local u, v = pts[k], pts[k + 1]
+            local pu, pv = turn(pts[k - 1], u, v), turn(u, v, pts[k + 2])
+            if isConvex(pu) and isConvex(pv) and math.abs(pu) + math.abs(pv) < math.rad(H.SHARP_PAIR_MAX_DEG) then
+                local L = geo.dist(u, v)
+                if L < radius * (math.tan(math.abs(pu) / 2) + math.tan(math.abs(pv) / 2)) then
+                    local X = crossLines(pts[k - 1], u, v, pts[k + 2])
+                    if X ~= nil then
+                        table.remove(q, k - 1)
+                        q[k - 1] = X
+                        merged = true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    local pts = { A }
+    for _, p in ipairs(q) do
+        pts[#pts + 1] = p
+    end
+    pts[#pts + 1] = B
+    local out = {}
+    for k = 2, #pts - 1 do
+        local a, b, c = pts[k - 1], pts[k], pts[k + 1]
+        local phi = turn(a, b, c)
+        if isConvex(phi) then
+            if math.abs(phi) > math.rad(H.SHARP_MAX_DEG) then
+                return nil
+            end
+            out[#out + 1] = { x = b.x, z = b.z, corner = math.abs(phi) > math.rad(H.SHARP_MIN_DEG) or nil }
+        elseif math.abs(phi) > 1e-3 then
+            -- coin rentrant : arc au rayon (place partagée avec les sommets voisins)
+            local t = math.min(radius * math.tan(math.abs(phi) / 2), 0.5 * geo.dist(a, b), 0.5 * geo.dist(b, c))
+            local r = t / math.tan(math.abs(phi) / 2)
+            if r < 0.05 then
+                out[#out + 1] = { x = b.x, z = b.z }
+            else
+                local hin = geo.heading(a, b)
+                local px, pz = b.x - t * math.cos(hin), b.z - t * math.sin(hin)
+                local side = phi > 0 and 1 or -1
+                local cx, cz = px + side * r * -math.sin(hin), pz + side * r * math.cos(hin)
+                out[#out + 1] = { x = px, z = pz }
+                geo.arcPoints(cx, cz, r, math.atan2(pz - cz, px - cx), phi, out)
+            end
+        else
+            out[#out + 1] = { x = b.x, z = b.z }
+        end
+    end
+    out[#out + 1] = { x = B.x, z = B.z }
+    return out
+end
+
+-- coins saillants rapprochés d'un tour fermé fusionnés (même règle que l'ouverture au rayon), sans rien couper
+function H.mergeSharp(poly, radius)
+    local geo = G()
+    local q = {}
+    for _, p in ipairs(poly) do
+        q[#q + 1] = { x = p.x, z = p.z }
+    end
+    local ccw = geo.signedArea(q) >= 0
+    local function turn(a, b, c)
+        return geo.wrap(geo.heading(b, c) - geo.heading(a, b))
+    end
+    local function isConvex(phi)
+        return (phi > 0) == ccw and math.abs(phi) > 1e-3
+    end
+    local guard = 0
+    local merged = true
+    while merged and #q > 3 and guard < 500 do
+        merged = false
+        guard = guard + 1
+        local n = #q
+        local bestK, bestD = nil, math.huge
+        for k = 1, n do
+            local a, u, v, b = q[(k - 2) % n + 1], q[k], q[k % n + 1], q[(k + 1) % n + 1]
+            local pu, pv = turn(a, u, v), turn(u, v, b)
+            if isConvex(pu) and isConvex(pv) and math.abs(pu) + math.abs(pv) < math.rad(H.SHARP_PAIR_MAX_DEG) then
+                local d = geo.dist(u, v) / (math.tan(math.abs(pu) / 2) + math.tan(math.abs(pv) / 2))
+                if d < radius and d < bestD then
+                    bestK, bestD = k, d
+                end
+            end
+        end
+        if bestK ~= nil then
+            -- l'arête qui disparaît la première d'abord (comme l'ouverture)
+            local k = bestK
+            local a, u, v, b = q[(k - 2) % n + 1], q[k], q[k % n + 1], q[(k + 1) % n + 1]
+            local X = crossLines(a, u, v, b)
+            if X ~= nil then
+                q[k] = X
+                table.remove(q, k % n + 1)
+                merged = true
+            end
+        end
+    end
+    return q
+end
+-- [FP-FIN plan-pointe-coins-vifs]
+
+function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index, sharpCorners)
     local geo = G()
     local sh = geo.simplify(geo.clean(raw), H.FULL_SIMPLIFY)
     sh = H.flatten(sh, radius)
@@ -255,7 +406,14 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
     for i = 1, n do
         local a, b = sh[i], sh[i % n + 1]
         local d = geo.distToPoly(path, a.x, a.z)
-        if d > width then
+        local concave = false
+        if sharpCorners then
+            -- [FP plan-coin-rentrant-concentrique] coin rentrant : l'arc du tour (centré sur le sommet du champ) passe
+            -- loin du sommet à onglet, c'est voulu (pas une pointe abandonnée)
+            local phi = turnAt(i)
+            concave = (phi > 0) ~= ccw and math.abs(phi) > 1e-3
+        end
+        if d > width and not concave then
             inRun[i] = true -- le tour arrondi ne passe plus par là (pointe abandonnée)
         elseif d > H.FULL_NEAR and select(2, turnAt(i)) then
             -- coin saillant : manque entre le sommet de l'arrondi et le tour précédent, sur la bissectrice
@@ -265,7 +423,7 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
                 inRun[i] = true
             end
         end
-        if geo.distToPoly(path, (a.x + b.x) / 2, (a.z + b.z) / 2) > width then
+        if not concave and geo.distToPoly(path, (a.x + b.x) / 2, (a.z + b.z) / 2) > width then
             inRun[i] = true
             inRun[i % n + 1] = true
         end
@@ -300,17 +458,21 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
             local e0 = (i1 - 2) % n + 1
             local la = math.min(0.6 * len[e0], H.FULL_LEAD * radius)
             local pin = { x = sh[i1].x - la * math.cos(hd[e0]), z = sh[i1].z - la * math.sin(hd[e0]) }
+            local vFirst = nil -- [FP plan-pointe-coins-vifs] sommet en plus avant le morceau (départ reculé d'une arête)
             if geo.distToPoly(path, pin.x, pin.z) > H.FULL_NEAR then
                 local e = (e0 - 2) % n + 1
                 local l = math.min(0.3 * len[e], 1.5 * radius)
                 pin = { x = sh[e0].x - l * math.cos(hd[e]), z = sh[e0].z - l * math.sin(hd[e]) }
+                vFirst = sh[e0]
             end
             local lb = math.min(0.6 * len[i2], H.FULL_LEAD * radius)
             local pout = { x = sh[i2].x + lb * math.cos(hd[i2]), z = sh[i2].z + lb * math.sin(hd[i2]) }
+            local vLast = nil -- [FP plan-pointe-coins-vifs] sommet en plus après le morceau (retour avancé d'une arête)
             if geo.distToPoly(path, pout.x, pout.z) > H.FULL_NEAR then
                 local e = i2 % n + 1
                 local l = math.min(0.3 * len[e], 1.5 * radius)
                 pout = { x = sh[e].x + l * math.cos(hd[e]), z = sh[e].z + l * math.sin(hd[e]) }
+                vLast = sh[e]
             end
             local m = #path
             local sa, _, A = geo.project(path, pin.x, pin.z)
@@ -355,9 +517,48 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
                 end
                 r = r + 1
             end
-            poses[#poses + 1] = { p = B, h = geo.heading(path[sb], path[sb % m + 1]) }
+            -- [FP-DEBUT plan-pointe-retour] (18/12, champ 56, tour 5 : retour projeté au bout d'une arête, cap pris sur
+            -- cette arête au lieu de la suivante : virage de 130° de trop, tour jamais complété dans la pointe ouest)
+            local hB = geo.heading(path[sb], path[sb % m + 1])
+            local q2 = sb % m + 1
+            if geo.dist(B, path[q2]) < radius then
+                -- retour à moins d'un rayon du bout de l'arête : pris sur l'arête suivante si elle va dans le sens
+                -- du morceau complété (cap de sa dernière arête)
+                local hN = geo.heading(path[q2], path[q2 % m + 1])
+                if math.abs(geo.wrap(hN - hd[i2])) < math.abs(geo.wrap(hB - hd[i2])) then
+                    local l2 = math.min(0.5, 0.5 * geo.dist(path[q2], path[q2 % m + 1]))
+                    B = { x = path[q2].x + l2 * math.cos(hN), z = path[q2].z + l2 * math.sin(hN) }
+                    sb, hB = q2, hN
+                end
+            end
+            poses[#poses + 1] = { p = B, h = hB }
+            -- [FP-FIN plan-pointe-retour]
             local pts, ok = {}, #poses > 2
-            for q = 1, #poses - 1 do
+            -- [FP-DEBUT plan-pointe-coins-vifs] coins à manœuvre : le morceau suit le tracé à coins vifs
+            local sharpPts = nil
+            if sharpCorners then
+                local Q = {}
+                if vFirst ~= nil then
+                    Q[#Q + 1] = vFirst
+                end
+                for _, j in ipairs(run) do
+                    Q[#Q + 1] = sh[j]
+                end
+                if vLast ~= nil then
+                    Q[#Q + 1] = vLast
+                end
+                sharpPts = sharpPiece(A, Q, B, ccw, radius)
+                if sharpPts ~= nil then
+                    for _, p in ipairs(sharpPts) do
+                        if not geo.inside(boundary, p.x, p.z) or geo.distToPoly(boundary, p.x, p.z) < width / 2 - H.FULL_EDGE then
+                            sharpPts = nil
+                            break
+                        end
+                    end
+                end
+            end
+            -- [FP-FIN plan-pointe-coins-vifs]
+            for q = 1, sharpPts == nil and (#poses - 1) or 0 do
                 local a, b = poses[q], poses[q + 1]
                 local seg, l = geo.dubins(a.p, a.h, b.p, b.h, radius, 1.5)
                 if l > 1.6 * geo.dist(a.p, b.p) + math.pi * radius then
@@ -367,6 +568,9 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
                 for _, p in ipairs(seg) do
                     pts[#pts + 1] = p
                 end
+            end
+            if sharpPts ~= nil then -- [FP plan-pointe-coins-vifs]
+                pts, ok = sharpPts, true
             end
             if ok then
                 for _, p in ipairs(pts) do
@@ -406,8 +610,13 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index)
                 path = geo.clean(out, 0.05)
                 done = done + 1
                 if FPPlan ~= nil and FPPlan.log ~= nil then
-                    FPPlan.log("fourrière %d : tour complété vers (%.0f, %.0f) (pointe étroite ou coin aigu : il mord sur le tour précédent, %d repère(s))",
-                        index, sh[i1].x, sh[i1].z, #poses - 2)
+                    if sharpPts ~= nil then -- [FP plan-pointe-coins-vifs]
+                        FPPlan.log("fourrière %d : tour complété vers (%.0f, %.0f) (pointe étroite : tracé du tour à coins vifs, coins à manœuvre)",
+                            index, sh[i1].x, sh[i1].z)
+                    else
+                        FPPlan.log("fourrière %d : tour complété vers (%.0f, %.0f) (pointe étroite ou coin aigu : il mord sur le tour précédent, %d repère(s))",
+                            index, sh[i1].x, sh[i1].z, #poses - 2)
+                    end
                 end
             else
                 failed = failed + 1
@@ -456,7 +665,14 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             -- arrondissait tous les coins loin du bord ; ouvert au plus à 2 largeurs, chaque coin est jugé ensuite
             openR = math.min(radius, H.AUTO_GAP_WIDTHS * wv.width)
         end
-        local opened, parts = H.open(sharp, openR, tick)
+        local opened, parts = nil, 0
+        if harvest and cornerStyle == "droit" then
+            -- [FP plan-pointe-coins-vifs] arracheuse, coins à manœuvre : tour gardé entier (pointes et goulets
+            -- compris), seuls les coins saillants rapprochés sont fusionnés comme par l'ouverture
+            sharp = H.mergeSharp(sharp, openR)
+        else
+            opened, parts = H.open(sharp, openR, tick)
+        end
         if opened ~= nil then
             if parts > 1 then
                 warnings[#warnings + 1] = string.format("fourrière %d : passages trop étroits pour tourner laissés de côté", k)
@@ -476,7 +692,10 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             sharp = sharp,
             raw = loop,
         }
-        offset = offset + wv.width - (wv.overlap or 0)
+        -- [FP plan-tour2-colle] (18/12) tour suivant collé au bord intérieur réel de celui-ci : le débord du 1er tour le
+        -- décale de OUTER_OVERLAP vers l'extérieur ; compté depuis la largeur seule, il restait un liseré de 0,1 m
+        -- jamais fait entre les tours 1 et 2 (chevauchement 0,1 - débord 0,2)
+        offset = o + wv.width / 2 - (wv.overlap or 0)
     end
     local inner = #rings > 0 and rings[#rings].offset or 0
     cornerStyle = cornerStyle or "auto"
@@ -528,14 +747,24 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             if cs >= 0.9999 then
                 return radius
             end
-            return math.min(radius, math.max(math.min(radius, o), o + allow * cs / (1 - cs)))
+            local rc = math.min(radius, math.max(math.min(radius, o), o + allow * cs / (1 - cs)))
+            -- [FP plan-coin-rentrant-concentrique] (18/12) tours suivants : arc au moins au décalage du tour (arc centré
+            -- sur le sommet du champ, à égale distance du bord comme le reste du tour) ; au rayon de braquage seul, les
+            -- arcs de deux tours voisins s'écartaient de plus d'une largeur au fond du coin (bande jamais faite)
+            if ring.index > 1 and o > rc then
+                rc = o
+            end
+            return rc
         end, radius * H.MIN_RADIUS_FACTOR)
         -- (25/11) tour complet : pointe étroite ou coin aigu que l'arrondi laissait à personne (H.fullRing)
         ring.loopPath = path
         local before = rings[ring.index - 1]
-        if not harvest and before ~= nil and before.loopPath ~= nil and ring.raw ~= nil then
+        -- [FP plan-pointe-recolte] récolte aussi : le tour mord sur le tour précédent, déjà récolté (champ 56 : la
+        -- pointe ouest restait à personne, tours 5 et 6 coupés au goulet)
+        if before ~= nil and before.loopPath ~= nil and ring.raw ~= nil then
             local n, failed
-            path, n, failed = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, radius, boundary, ring.width, ring.index)
+            path, n, failed = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, radius, boundary, ring.width, ring.index,
+                harvest and cornerStyle == "droit") -- [FP plan-pointe-coins-vifs] arracheuse : coins vifs à manœuvre
             -- (28/11) pointe pas faite au rayon avec marge : 2e essai au rayon de l'attelage seul (tour plus serré
             -- là seulement), plutôt que de la laisser à personne
             local tight = H.tightRadius(radius)

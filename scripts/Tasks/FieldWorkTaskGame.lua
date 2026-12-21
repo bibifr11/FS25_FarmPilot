@@ -316,17 +316,17 @@ function GM:toolPose()
             -- [FP-DEBUT arracheuse-avant-sur-ligne] arracheuse : l'arracheur est à l'avant des repères ; le point suivi reste
             -- sur les repères avant (sinon le milieu de la machine tient la ligne et l'avant sort en virage)
             local rootFront = ADRootHarvester ~= nil and ADRootHarvester.isRoot ~= nil and safe(ADRootHarvester.isRoot, t) == true
-            if b ~= nil and not rootFront then
+            -- [FP arracheuse-coupe-milieu] (20/12) arracheuse aussi : le MILIEU de la coupe (milieu des repères) tient le trait
+            if b ~= nil then
                 local bx, _, bz = getWorldTranslation(b)
                 local back = (bx - fx) * ux + (bz - fz) * uz
                 fx, fz = fx + ux * back / 2, fz + uz * back / 2
-            elseif b ~= nil and rootFront and self.fpRootFrontLogged ~= true then
-                self.fpRootFrontLogged = true
-                local bx, _, bz = getWorldTranslation(b)
-                local back = (bx - fx) * ux + (bz - fz) * uz
-                local px2, pz2 = self:tractorPose()
-                print(string.format("[FP-Plan] %s : arracheuse : point suivi = repères avant (%.1f m devant le véhicule), milieu des repères laissé (%.1f m plus en arrière)",
-                    self:name(), (fx - px2) * ux + (fz - pz2) * uz, -back / 2))
+                if rootFront and self.fpRootFrontLogged ~= true then
+                    self.fpRootFrontLogged = true
+                    local px2, pz2 = self:tractorPose()
+                    print(string.format("[FP-Plan] %s : arracheuse : point suivi = milieu de la coupe (%.1f m devant le véhicule)",
+                        self:name(), (fx - px2) * ux + (fz - pz2) * uz))
+                end
             end
             -- [FP-FIN arracheuse-avant-sur-ligne]
             -- outils combinés : milieu de l'ensemble (décalé de followShiftX vers la gauche de l'outil suivi)
@@ -1671,10 +1671,20 @@ function GM:obstacle(reverse)
         if hit then
             local ox, oz, ux, uz = self:toolPose()
             local back = (self.geo ~= nil and self.geo.toolLen or 2) / 2 + GM.OBSTACLE_AHEAD
-            if self:vinePlantsOnly(ox - ux * back, oz - uz * back, "arrière") then
+            local qx, qz = ox - ux * back, oz - uz * back
+            -- [FP arracheuse-demi-tour-equerre] outil devant le véhicule (arracheuse, barre de coupe) : obstacle supposé
+            -- derrière l'arrière du véhicule (comme rearRay), pas derrière l'outil
+            local tx, tz, thx, thz = self:tractorPose()
+            if (ox - tx) * thx + (oz - tz) * thz > 0 then
+                local bx, bz = self:bodyEnd(-1)
+                if bx ~= nil then
+                    qx, qz = bx - thx * GM.OBSTACLE_AHEAD, bz - thz * GM.OBSTACLE_AHEAD
+                end
+            end
+            if self:vinePlantsOnly(qx, qz, "arrière") then
                 return nil
             end
-            return { x = ox - ux * back, z = oz - uz * back, r = GM.OBSTACLE_RADIUS, what = "derrière" }
+            return { x = qx, z = qz, r = GM.OBSTACLE_RADIUS, what = "derrière" }
         end
         return nil
     end
@@ -1848,29 +1858,51 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
     local pf = self.vehicle.ad.pathFinderModule
     local io = self
     local h = { done = false }
-    pf:reset()
-    pf.allowPartialPath = true
-    pf.noFallback = true
-    pf.fieldWorkPath = true -- (25/11) escalier de la grille jugé sur la courbure réelle : PathFinderModuleCorners.lua
-    -- (21/11, Lexion champ 56 : « aucun chemin vers le point de départ » toutes les 10 s) récolteuse déjà bloquée une
-    -- fois par le calcul strict : la culture est évitée d'abord, traversée seulement en dernier recours (secours 3) ;
-    -- champ + bordure restent stricts (fpArea), obstacles connus aussi
-    if mayCrossCrop then
-        pf.noFallback = false
-        pf.allowCrop = true
+    -- [FP arracheuse-chemin-rayon-repli] préparation du chercheur mise à part (nouvel essai au rayon du véhicule)
+    local function begin(useRoot)
+        pf:reset()
+        -- [FP-DEBUT arracheuse-chemin-rayon]
+        -- (20/12, champ 56, Varitron 470 : chemin « courbe directe » après le dégagement de l'entrée tracé au rayon des
+        -- roues (3,6 m), coupe 9 m devant : virages plus serrés que la machine) arracheuse : chemin au rayon du plan
+        -- (profil turnRadius), jamais moins que celui du véhicule
+        if ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(self.vehicle, false) then
+            local r = self.opts.profile ~= nil and tonumber(self.opts.profile.turnRadius) or nil
+            if useRoot and r ~= nil and r > (pf.realTurnRadius or 0) then
+                if not self.rootRadiusLogged then
+                    self.rootRadiusLogged = true
+                    print(string.format("[FP-Plan] %s : arracheuse : chemin au rayon du plan %.1f m (véhicule %.1f m)", tostring(self.vehicle.getName ~= nil and self.vehicle:getName() or "?"),
+                        r, pf.realTurnRadius or 0))
+                end
+                pf.realTurnRadius = r
+                pf.minTurnRadius = r
+                h.rootRaised = true
+            end
+        end
+        -- [FP-FIN arracheuse-chemin-rayon]
+        pf.allowPartialPath = true
+        pf.noFallback = true
+        pf.fieldWorkPath = true -- (25/11) escalier de la grille jugé sur la courbure réelle : PathFinderModuleCorners.lua
+        -- (21/11, Lexion champ 56 : « aucun chemin vers le point de départ » toutes les 10 s) récolteuse déjà bloquée une
+        -- fois par le calcul strict : la culture est évitée d'abord, traversée seulement en dernier recours (secours 3) ;
+        -- champ + bordure restent stricts (fpArea), obstacles connus aussi
+        if mayCrossCrop then
+            pf.noFallback = false
+            pf.allowCrop = true
+        end
+        local list = {}
+        for _, zn in ipairs(zones or {}) do
+            list[#list + 1] = { x = zn.x, z = zn.z, radius = zn.radius }
+        end
+        pf.blockedZones = #list > 0 and list or nil
+        local sx, y, sz = getWorldTranslation(self.node)
+        pf.fpArea = GM.pathArea(self, sx, sz, ax, az) -- (17/11) champ + bordure permise seulement, Strict, voir PathFinderModuleArea.lua
+        pf.fpSkipPlants = self.opts.vineRows ~= nil or nil -- (01/12) vigne : pieds de vigne ignorés, les rangs sont dans fpArea
+        -- (03/12) vigne : grille fine dès le premier essai (GM.VINE_PATH_STEP), jamais les cases de 9 m qui ne voient pas un muret
+        pf.fpStartStep = self.opts.vineRows ~= nil and PathFinderModule ~= nil and PathFinderModule.GRID_SCALES ~= nil
+            and #PathFinderModule.GRID_SCALES + GM.VINE_PATH_STEP or nil
+        pf:startPathPlanningTo({ x = ax, y = y, z = az }, { x = dx, z = dz })
     end
-    local list = {}
-    for _, zn in ipairs(zones or {}) do
-        list[#list + 1] = { x = zn.x, z = zn.z, radius = zn.radius }
-    end
-    pf.blockedZones = #list > 0 and list or nil
-    local sx, y, sz = getWorldTranslation(self.node)
-    pf.fpArea = GM.pathArea(self, sx, sz, ax, az) -- (17/11) champ + bordure permise seulement, Strict, voir PathFinderModuleArea.lua
-    pf.fpSkipPlants = self.opts.vineRows ~= nil or nil -- (01/12) vigne : pieds de vigne ignorés, les rangs sont dans fpArea
-    -- (03/12) vigne : grille fine dès le premier essai (GM.VINE_PATH_STEP), jamais les cases de 9 m qui ne voient pas un muret
-    pf.fpStartStep = self.opts.vineRows ~= nil and PathFinderModule ~= nil and PathFinderModule.GRID_SCALES ~= nil
-        and #PathFinderModule.GRID_SCALES + GM.VINE_PATH_STEP or nil
-    pf:startPathPlanningTo({ x = ax, y = y, z = az }, { x = dx, z = dz })
+    begin(true)
     io.pfActive = true
     function h.update(_, dt)
         if not pf:hasFinished() then
@@ -1884,6 +1916,19 @@ function GM:planPath(ax, az, dx, dz, zones, mayCrossCrop)
         io.pfActive = false
         local path = pf:getPath()
         if path == nil or #path < 2 then
+            -- [FP-DEBUT arracheuse-chemin-rayon-repli]
+            -- (20/12, 1.7.5.3, champ 56, Varitron 470 : point 1488, « virage trop serré pour le train » au départ du
+            -- chemin au rayon du plan 6,2 m, 6 min de calcul en boucle, obstacle parti) arracheuse : pas de chemin au
+            -- rayon du plan -> un nouvel essai au rayon du véhicule (comme avant), une fois par calcul
+            if h.rootRaised and not h.rootRetry then
+                h.rootRetry = true
+                print(string.format("[FP-Plan] %s : arracheuse : pas de chemin au rayon du plan, nouvel essai au rayon du véhicule",
+                    tostring(self.vehicle.getName ~= nil and self.vehicle:getName() or "?")))
+                begin(false)
+                io.pfActive = true
+                return "running"
+            end
+            -- [FP-FIN arracheuse-chemin-rayon-repli]
             return "none"
         end
         local pts = {}

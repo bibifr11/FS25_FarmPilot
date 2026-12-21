@@ -159,7 +159,39 @@ local function callState(fruit, names, state)
     return nil
 end
 
+-- état d'une plante debout pour le jeu (fichier de la culture) : à préparer (patates, betteraves avant
+-- l'effaneuse), à récolter, à ensiler, ou encore abîmable par les roues. Jamais compté écrasé.
+local function inRange(state, minS, maxS)
+    return type(minS) == "number" and type(maxS) == "number" and minS > 0 and state >= minS and state <= maxS
+end
+
+function ADFieldPark.getStandingRange(fruit, state)
+    -- les états « en croissance » du fichier de la culture sont les premiers (invisible ... prête)
+    if type(fruit.numGrowthStates) == "number" and state >= 1 and state <= fruit.numGrowthStates then
+        return "numGrowthStates " .. tostring(fruit.numGrowthStates)
+    end
+    if inRange(state, fruit.minPreparingGrowthState, fruit.maxPreparingGrowthState) then
+        return "minPreparingGrowthState-maxPreparingGrowthState"
+    end
+    if inRange(state, fruit.minHarvestingGrowthState, fruit.maxHarvestingGrowthState) then
+        return "minHarvestingGrowthState-maxHarvestingGrowthState"
+    end
+    if inRange(state, fruit.minForageGrowthState, fruit.maxForageGrowthState) then
+        return "minForageGrowthState-maxForageGrowthState"
+    end
+    if type(fruit.maxWheelDestructionState) == "number" and fruit.maxWheelDestructionState > 0 and state <= fruit.maxWheelDestructionState then
+        return "maxWheelDestructionState"
+    end
+    return nil
+end
+
 function ADFieldPark.classifyCrushed(fruit, state)
+    -- 0. plante debout pour le jeu (patates prêtes : ni « en croissance » ni « prête » pour les fonctions du jeu,
+    -- seulement « à préparer ») : jamais écrasée
+    local standing = ADFieldPark.getStandingRange(fruit, state)
+    if standing ~= nil then
+        return false, "debout, " .. standing
+    end
     -- 1. le jeu sait que cet état vient des roues
     local wheel, how = callState(fruit, {"getIsDestructedByWheel", "getIsDestroyedByWheel", "getIsTireTracks"}, state)
     if wheel ~= nil then
@@ -196,7 +228,10 @@ function ADFieldPark.isCrushedState(fruit, state)
         local ok, r, how = pcall(ADFieldPark.classifyCrushed, fruit, state)
         crushed = ok and r == true
         cache[state] = crushed
-        if crushed then
+        if ok and not crushed and type(how) == "string" and string.sub(how, 1, 6) == "debout" then
+            print(string.format("[AD-Place] %s état %s : %s, comptée comme culture pour la place et les trajets des bennes",
+                tostring(fruit.name), tostring(state), how))
+        elseif crushed then
             print(string.format("[AD-Place] %s état %s : écrasé par les roues (%s), compté sans culture pour la place et les trajets des bennes",
                 tostring(fruit.name), tostring(state), tostring(how)))
         end
@@ -541,27 +576,72 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- harvester the unloader works with: same field marker first, otherwise the closest registered harvester
 -- (driven by a helper or another mod), within ADFieldPark.HARVESTER_RANGE
+-- [FP-DEBUT benne-champ-hud]
+-- (20/12, champ 56) la benne en attente ne prend que la machine qui est DANS le champ inscrit dans son HUD (sa
+-- destination) : le Ventor garé et éteint ailleurs, même destination, passait devant le Varitron à 13 m.
+-- Champ du HUD : ADUnloaderOtherField.referenceField sans machine (numéro du nom du point « Champ 56 », sinon le
+-- point de champ) ; champ de la machine : ADUnloaderOtherField.fieldIdAt. Champ du HUD illisible : comme avant.
+local function hudFieldOf(vehicle, marker)
+    if marker == nil or marker.id == nil or ADUnloaderOtherField == nil or ADUnloaderOtherField.referenceField == nil then
+        return nil
+    end
+    local cache = vehicle.ad.fpHudField
+    if cache ~= nil and cache.id == marker.id then
+        return cache.field
+    end
+    local ok, field, how = pcall(ADUnloaderOtherField.referenceField, vehicle, nil)
+    if not ok then
+        field, how = nil, nil
+    end
+    vehicle.ad.fpHudField = {id = marker.id, field = field}
+    print(string.format("[AD-File] %s: champ du HUD (%s) : %s", tostring(vehicle:getName()), tostring(marker.name),
+        field ~= nil and string.format("champ %s (%s), seule une machine dans ce champ est prise", tostring(field), tostring(how)) or "illisible, machine la plus proche comme avant"))
+    return field
+end
+
+local function harvesterFieldOf(harvester, hx, hz)
+    if ADUnloaderOtherField.fieldIdAt == nil or not AutoDrive.checkIsOnField(hx, 0, hz) then
+        return nil
+    end
+    local ok, id = pcall(ADUnloaderOtherField.fieldIdAt, hx, hz)
+    return ok and id or nil
+end
+
 function ADFieldPark.findHarvester(vehicle, x, z)
     local best, bestDistance = nil, ADFieldPark.HARVESTER_RANGE
     local marker = vehicle.ad.stateModule ~= nil and vehicle.ad.stateModule:getFirstMarker() or nil
+    local hudField = hudFieldOf(vehicle, marker)
     for _, list in ipairs({ADHarvestManager.harvesters or {}, ADHarvestManager.idleHarvesters or {}}) do
         for _, harvester in pairs(list) do
             if harvester.components ~= nil then
                 local hx, _, hz = getWorldTranslation(harvester.components[1].node)
                 local distance = MathUtil.vector2Length(hx - x, hz - z)
-                local sameMarker = marker ~= nil and harvester.ad ~= nil and harvester.ad.stateModule ~= nil
-                    and harvester.ad.stateModule:getFirstMarker() == marker
-                if sameMarker then
-                    distance = 0
-                end
-                if distance < bestDistance or (best == nil and distance <= bestDistance) then
-                    best, bestDistance = harvester, distance
+                if hudField ~= nil then
+                    -- champ du HUD lisible : seulement une machine dans ce champ, la plus proche, sans limite de distance
+                    if harvesterFieldOf(harvester, hx, hz) == hudField and (best == nil or distance < bestDistance) then
+                        best, bestDistance = harvester, distance
+                    end
+                else
+                    local sameMarker = marker ~= nil and harvester.ad ~= nil and harvester.ad.stateModule ~= nil
+                        and harvester.ad.stateModule:getFirstMarker() == marker
+                    if sameMarker then
+                        distance = 0
+                    end
+                    if distance < bestDistance or (best == nil and distance <= bestDistance) then
+                        best, bestDistance = harvester, distance
+                    end
                 end
             end
         end
     end
+    if vehicle.ad.fpHudHarvesterLogged ~= best then
+        vehicle.ad.fpHudHarvesterLogged = best
+        print(string.format("[AD-File] %s: machine choisie pour l'attente : %s%s", tostring(vehicle:getName()),
+            best ~= nil and tostring(best:getName()) or "aucune", hudField ~= nil and string.format(" (champ du HUD %s)", tostring(hudField)) or ""))
+    end
     return best
 end
+-- [FP-FIN benne-champ-hud]
 
 -- an unloader reached its spot / left it. reserved: on its way there, the spot is already taken for the others
 function ADFieldPark.setParked(vehicle, spot, reserved)

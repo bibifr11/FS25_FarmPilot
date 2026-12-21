@@ -236,6 +236,9 @@ function FG.shape(poly)
         local tol = (FPPlan ~= nil and FPPlan.BOUNDARY_TOL) or FG.TOL
         out = G.clean(out)
         out = G.simplify(out, tol)
+        if G.dezigzag ~= nil then -- [FP contour-dents-de-scie] (17/12) même redressement que le générateur
+            out = G.dezigzag(out, (FPPlan ~= nil and FPPlan.ZIGZAG_EDGE) or 8.0, (FPPlan ~= nil and FPPlan.ZIGZAG_TOL) or 2.5)
+        end
         out = G.clean(out)
     end
     if #out >= 3 and signedArea(out) < 0 then
@@ -1062,8 +1065,8 @@ end
 -- (28/11) attente au départ d'un travail : jamais avant START_WAIT_MS de partie (jeu et mods démarrés), puis tant que
 -- le détecteur du jeu n'a pas fini le contour du champ (calcul étalé, jeu pas figé), au plus CONTOUR_WAIT_MS ;
 -- sans attente le contour était lu au sol (bord en escalier, tours de bord en zigzag, champ 7)
-FG.START_WAIT_MS = 30000
-FG.CONTOUR_WAIT_MS = 30000
+FG.START_WAIT_MS = 0 -- plus d'attente fixe : départ dès que le contour du détecteur du jeu est prêt (au plus CONTOUR_WAIT_MS)
+FG.CONTOUR_WAIT_MS = 15000
 -- true tant qu'il faut attendre pour ce champ ; waited = ms déjà attendues
 function FG.mustWait(field, waited)
     if field == nil or field.fpVine ~= nil or not FG.available() then

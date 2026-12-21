@@ -253,6 +253,12 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Restreindre le déchargement au champ pendant le déchargement en roulant" />
 		<text name="gui_ad_autoCallUnloaders" text="Appel auto des bennes" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Oui : la moissonneuse ou l'ensileuse choisit elle-même un tracteur et une benne libres quand elle récolte sans benne. Non : seulement les bennes choisies par le joueur." />
+		<text name="gui_ad_unloadCallMode" text="Vidage de la moissonneuse" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatique : la benne vient vider la moissonneuse quand la trémie atteint le seuil d&apos;appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallAuto" text="Automatique" />
+		<text name="gui_ad_unloadCallManual" text="Manuel" />
+		<text name="gui_ad_unloadCallAutoHud" text="Vidage : Automatique (clic droit : Manuel)" />
+		<text name="gui_ad_unloadCallManualHud" text="Vidage : Manuel (clic gauche : appeler une benne pour vider ; clic droit : Automatique)" />
 		<text name="gui_ad_addSettingsToHUD"							text="Paramètres additionnels dans l'ATH" />
 		<text name="gui_ad_addSettingsToHUD_tooltip"					text="Ajoute des boutons à l'ATH pour modifier les paramètres sans ouvrir ce menu" />
 		<text name="gui_ad_iconSetToUse"								text="Personnalisation du logo" />

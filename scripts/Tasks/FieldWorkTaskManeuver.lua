@@ -41,6 +41,9 @@ M.GOAL_DIST = 1.0         -- m du début de la ligne d'approche
 M.GOAL_ANGLE = 8          -- ° de son cap
 M.TRAIL_ANGLE = 3         -- ° : outil traîné, recul dans le couloir fini : cap du départ à ça près
 M.TRAIL_LATERAL = 0.3     -- m : et sur son tracé à ça près
+-- [FP-DEBUT arracheuse-recul-entree-ligne]
+M.ROOT_BACK = 12          -- m : arracheuse, recul tout droit permis derrière elle (là où elle vient de passer)
+-- [FP-FIN arracheuse-recul-entree-ligne]
 
 local log = FieldWorkTask.log or function(fmt, ...)
     local ok, text = pcall(string.format, fmt, ...)
@@ -50,7 +53,7 @@ end
 local sqrt, max = math.sqrt, math.max
 
 -- case refusée pour la manœuvre
-function M.cellBlocked(task)
+function M.cellBlocked(task, backZone) -- [FP arracheuse-recul-entree-ligne] backZone(x, z) : passage derrière l'arracheuse
     local io = task.io
     local opts = task.opts or {}
     local vr = opts.vineRows
@@ -69,6 +72,11 @@ function M.cellBlocked(task)
             return true
         end
         if io:pointAllowed(x, z) then
+            return false
+        end
+        -- [FP arracheuse-recul-entree-ligne] recul tout droit derrière l'arracheuse sur son passage : culture debout
+        -- permise, seulement dans le contour du champ (Strict respecté ; la bordure reste celle de io:pointAllowed)
+        if backZone ~= nil and backZone(x, z) and inside(x, z) then
             return false
         end
         -- vigne : chemin ou route hors du champ permis, même en Strict
@@ -101,25 +109,33 @@ function M.footprint(task)
     return front, max(rear, back), max(width, toolWidth) / 2
 end
 
--- début de la recherche ; true si lancée (self.planning en état « calcul »)
-function M.start(task, p)
-    if not M.ON or ADFrontShunt == nil or ADFrontShunt.newSearch == nil or p == nil or p.ax == nil or p.j == nil then
-        return false
-    end
+-- [FP-DEBUT arracheuse-recul-entree-ligne] recherche de la manœuvre avant/arrière (aussi pour la comparaison avec le
+-- chemin en marche avant de l'arracheuse, plus bas)
+function M.search(task, p)
     local pose = task.joinTarget
-    if pose == nil then
-        return false
-    end
-    task.maneuverTried = task.maneuverTried or {}
-    if task.maneuverTried[p.j] then
-        return false
-    end
-    task.maneuverTried[p.j] = true
     local x, z, hx, hz = task.io:tractorPose()
     local front, rear, half = M.footprint(task)
     local vr = task.opts ~= nil and task.opts.vineRows or nil
     local trailed = task.geo ~= nil and task.geo.trailed
     local radius = (task.geo ~= nil and task.geo.profile ~= nil and tonumber(task.geo.profile.turnRadius)) or 6
+-- [FP-DEBUT arracheuse-recul-entree-ligne]
+    -- (20/12, 1.7.4.7, champ 56, Varitron 470 : « Obstacle au demi-tour » au départ, demi-tour hors du champ alors
+    -- qu'une simple marche arrière la mettait sur la ligne ; recherche arrêtée après 3 positions, machine au bord)
+    -- arracheuse : bande derrière elle (sa largeur, ROOT_BACK m + son arrière) permise malgré la culture debout,
+    -- dans le contour du champ seulement ; obstacles et eau toujours refusés
+    local backZone = nil
+    if task.geo ~= nil and task.geo.cutLeads then
+        local bLen = M.ROOT_BACK + rear + 1
+        local bHalf = half + M.MARGIN + 0.5
+        backZone = function(cx, cz)
+            local dx, dz = cx - x, cz - z
+            local along = -(dx * hx + dz * hz)
+            local side = dx * -hz + dz * hx
+            return along >= -front and along <= bLen and math.abs(side) <= bHalf
+        end
+        log("%s : arracheuse : recul tout droit permis sur %.0f m derrière elle pour rejoindre la ligne", task:name(), M.ROOT_BACK)
+    end
+-- [FP-FIN arracheuse-recul-entree-ligne]
     local ctx = {
         start = { x = x, z = z, h = math.atan2(hz, hx) },
         goal = { x = p.ax, z = p.az, h = math.atan2(pose.dz, pose.dx) },
@@ -135,7 +151,7 @@ function M.start(task, p)
         goalAngle = M.GOAL_ANGLE,
         maxNodes = M.MAX_NODES,
         reverseStraight = trailed or nil,
-        cellBlocked = M.cellBlocked(task),
+        cellBlocked = M.cellBlocked(task, backZone), -- [FP arracheuse-recul-entree-ligne]
     }
     -- vigne : jamais de recul dans un couloir (avant ni arrière de l'attelage)
     if vr ~= nil and FPPlanVines ~= nil and FPPlanVines.inLane ~= nil then
@@ -160,7 +176,25 @@ function M.start(task, p)
             return true
         end
     end
-    local s = ADFrontShunt.newSearch(ctx)
+    return ADFrontShunt.newSearch(ctx), front, rear, half, trailed
+end
+-- [FP-FIN arracheuse-recul-entree-ligne]
+
+-- début de la recherche ; true si lancée (self.planning en état « calcul »)
+function M.start(task, p)
+    if not M.ON or ADFrontShunt == nil or ADFrontShunt.newSearch == nil or p == nil or p.ax == nil or p.j == nil then
+        return false
+    end
+    local pose = task.joinTarget
+    if pose == nil then
+        return false
+    end
+    task.maneuverTried = task.maneuverTried or {}
+    if task.maneuverTried[p.j] then
+        return false
+    end
+    task.maneuverTried[p.j] = true
+    local s, front, rear, half, trailed = M.search(task, p) -- [FP arracheuse-recul-entree-ligne] calcul mis à part
     if s.done then
         log("%s : manœuvre avant/arrière vers le point %d : pas de recherche (%s)", task:name(), p.j - 1, tostring(s.why))
         return false
@@ -253,5 +287,187 @@ function T:startLeg(leg)
     end
     return baseStartLeg(self, leg)
 end
+
+-- [FP-DEBUT arracheuse-recul-entree-ligne]
+-- (20/12, champ 56, Varitron 470 : demi-tour hors du champ au départ, une marche arrière suffisait)
+-- arracheuse : chemin en marche avant trouvé -> manœuvre avant/arrière calculée aussi ; la plus rapide est gardée.
+-- Temps estimé : marche avant du chemin à TRANSIT_SPEED, ralentie à ROOT_TURN_KMH dans les virages (cap qui tourne de
+-- plus de ROOT_TURN_DEG en ROOT_TURN_WIN m) ; manœuvre : avant à APPROACH_SPEED, arrière à REVERSE_SPEED,
+-- ROOT_SWITCH_S s par changement de sens (arrêt, inversion). Les deux finissent au début de la ligne d'approche.
+-- Chemin en marche avant qui sort du champ et de sa bordure (arrêt garanti en route) : marche arrière gardée si trouvée.
+M.ROOT_COMPARE = true
+M.ROOT_TURN_KMH = 6       -- km/h dans un virage du chemin (traces : demi-tour de 1,9 m de rayon pris à 6 km/h)
+M.ROOT_TURN_DEG = 20      -- ° de cap
+M.ROOT_TURN_WIN = 5       -- m
+M.ROOT_SWITCH_S = 3       -- s par changement de sens
+
+-- temps estimé (s) du chemin en marche avant
+function M.forwardTime(path)
+    local t, len = 0, 0
+    local vT = (F.TRANSIT_SPEED or 15) / 3.6
+    local vC = M.ROOT_TURN_KMH / 3.6
+    for i = 2, #path do
+        local ax, az, bx, bz = path[i - 1].x, path[i - 1].z, path[i].x, path[i].z
+        local d = sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+        len = len + d
+        local turn = 0
+        -- cap qui tourne autour de ce tronçon (fenêtre de ROOT_TURN_WIN m de chaque côté)
+        local j0, j1, w0, w1 = i - 1, i, 0, 0
+        while j0 > 1 and w0 < M.ROOT_TURN_WIN do
+            w0 = w0 + sqrt((path[j0].x - path[j0 - 1].x) ^ 2 + (path[j0].z - path[j0 - 1].z) ^ 2)
+            j0 = j0 - 1
+        end
+        while j1 < #path and w1 < M.ROOT_TURN_WIN do
+            w1 = w1 + sqrt((path[j1 + 1].x - path[j1].x) ^ 2 + (path[j1 + 1].z - path[j1].z) ^ 2)
+            j1 = j1 + 1
+        end
+        if j0 < i - 1 and j1 > i then
+            local h0 = math.atan2(path[i - 1].z - path[j0].z, path[i - 1].x - path[j0].x)
+            local h1 = math.atan2(path[j1].z - path[i].z, path[j1].x - path[i].x)
+            turn = math.abs(math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)))
+        end
+        t = t + d / ((turn > math.rad(M.ROOT_TURN_DEG)) and vC or vT)
+    end
+    return t, len
+end
+
+-- temps estimé (s) de la manœuvre avant/arrière
+function M.maneuverTime(path)
+    local length, switches, back = ADFrontShunt.summary(path)
+    local t = (length - back) / ((F.APPROACH_SPEED or 10) / 3.6) + back / ((F.REVERSE_SPEED or 6) / 3.6) + switches * M.ROOT_SWITCH_S
+    return t, length, switches, back
+end
+local baseUpdatePlanning = T.updatePlanning
+function T:updatePlanning(dt)
+    local p = self.planning
+    if M.ON and M.ROOT_COMPARE and p ~= nil and p.handle ~= nil and not p.maneuver and not p.rootCompare and p.j ~= nil
+        and p.ax ~= nil and self.geo ~= nil and self.geo.cutLeads and ADFrontShunt ~= nil and ADFrontShunt.newSearch ~= nil then
+        p.rootCompare = true
+        local task, fwd, st = self, p.handle, {}
+        p.handle = {}
+        function p.handle.update(_, dt2)
+            if st.status == nil then
+                local status, path = fwd:update(dt2)
+                if status == "running" then
+                    return "running"
+                end
+                st.status, st.path = status, path
+                if status ~= "ok" or path == nil or #path < 2 or task.joinTarget == nil then
+                    return status, path
+                end
+                st.search = M.search(task, p)
+                if st.search == nil or st.search.done then
+                    return status, path
+                end
+            end
+            if not ADFrontShunt.step(st.search, ADFrontShunt.NODES_PER_FRAME) then
+                return "running"
+            end
+            local tF, len = M.forwardTime(st.path)
+            local outside = nil
+            local o = task.opts or {}
+            local field = o.field or (o.plan ~= nil and o.plan.boundary) or nil
+            for _, q in ipairs(st.path) do
+                local inField = field == nil or FPPlanGeometry == nil or FPPlanGeometry.inside(field, q.x, q.z) == true
+                local ok, border = pcall(function() return o.outside ~= nil and o.outside(q.x, q.z) == true end)
+                if not inField and not (ok and border) then
+                    outside = q
+                    break
+                end
+            end
+            if outside ~= nil then
+                log("%s : arracheuse : le chemin en marche avant vers le point %d sort du champ et de sa bordure en (%.0f, %.0f)", task:name(), p.j - 1,
+                    outside.x, outside.z)
+                tF = math.huge
+            end
+            local s = st.search
+            if s.path ~= nil and #s.path > 0 then
+                local tM, length, switches, back = M.maneuverTime(s.path)
+                if tM < tF then
+                    log("%s : arracheuse : marche arrière plus rapide vers le point %d : %.0f s (%.0f m dont %.0f m en arrière, %d changement(s) de sens) contre %.0f s en marche avant (%.0f m) : gardée",
+                        task:name(), p.j - 1, tM, length, back, switches, tF, len)
+                    return "manoeuvre", s.path
+                end
+                log("%s : arracheuse : marche avant gardée vers le point %d : %.0f s (%.0f m) contre %.0f s avec marche arrière", task:name(), p.j - 1, tF, len, tM)
+            else
+                log("%s : arracheuse : marche avant gardée vers le point %d : %.0f s (%.0f m) ; pas de manœuvre avec marche arrière (%s)", task:name(), p.j - 1,
+                    tF, len, tostring(s.why))
+            end
+            return st.status, st.path
+        end
+    end
+    return baseUpdatePlanning(self, dt)
+end
+-- [FP-FIN arracheuse-recul-entree-ligne]
+
+-- [FP-DEBUT arracheuse-avant-arriere-jonction]
+-- (20/12, 1.7.5.3, champ 56, Varitron 470 : départ par la jonction directe, marche arrière jamais calculée) arracheuse :
+-- avant la jonction directe en marche avant, manœuvre avec marche arrière calculée ; gardée si son temps estimé est
+-- plus court que celui de la marche avant (ligne droite + arcs au rayon du plan pour tourner vers le point et s'y
+-- aligner, à ROOT_TURN_KMH) ; sinon la jonction habituelle reprend
+local baseForwardJoin = T.forwardJoin
+function T:forwardJoin(j, ax, az, pose, zones, why, back)
+    if M.ON and self.geo ~= nil and self.geo.cutLeads and j ~= nil and pose ~= nil and ADFrontShunt ~= nil
+        and ADFrontShunt.newSearch ~= nil and self.joinTarget ~= nil then
+        self.rootFirstDone = self.rootFirstDone or {}
+        if not self.rootFirstDone[j] then
+            self.rootFirstDone[j] = true
+            local p = { ax = ax, az = az, j = j, why = why, zones = zones, back = back }
+            local s = M.search(self, p)
+            if s ~= nil and not s.done then
+                local x, z, hx, hz = self.io:tractorPose()
+                local r = math.max(ADFrontShunt.MIN_RADIUS, s.radius or 6)
+                local d = sqrt((ax - x) ^ 2 + (az - z) ^ 2)
+                local bx, bz = (ax - x) / max(d, 0.01), (az - z) / max(d, 0.01)
+                local a1 = math.abs(F.angle(hx, hz, bx, bz))
+                local a2 = math.abs(F.angle(bx, bz, pose.dx, pose.dz))
+                local arcs = r * (a1 + a2)
+                local tF = max(0, d - arcs) / ((F.TRANSIT_SPEED or 15) / 3.6) + arcs / (M.ROOT_TURN_KMH / 3.6)
+                local task = self
+                local handle = {}
+                function handle.update(_, dt)
+                    if not ADFrontShunt.step(s, ADFrontShunt.NODES_PER_FRAME) then
+                        return "running"
+                    end
+                    if s.path ~= nil and #s.path > 0 then
+                        local tM, length, switches, nb = M.maneuverTime(s.path)
+                        if tM < tF then
+                            log("%s : arracheuse : marche arrière plus rapide vers le point %d : %.0f s (%.0f m dont %.0f m en arrière) contre %.0f s estimées en marche avant : gardée",
+                                task:name(), j - 1, tM, length, nb, tF)
+                            return "manoeuvre", s.path
+                        end
+                        log("%s : arracheuse : marche avant estimée plus rapide vers le point %d (%.0f s contre %.0f s)", task:name(), j - 1, tF, tM)
+                    else
+                        log("%s : arracheuse : pas de manœuvre avec marche arrière vers le point %d (%s), marche avant", task:name(), j - 1, tostring(s.why))
+                    end
+                    return "none"
+                end
+                self.planning = { handle = handle, start = self.io:now(), ax = ax, az = az, why = why, zones = zones, back = back, j = j,
+                    maneuver = true, rootFirst = true }
+                self:setState("calcul")
+                return true
+            end
+        end
+    end
+    return baseForwardJoin(self, j, ax, az, pose, zones, why, back)
+end
+
+-- marche arrière pas gardée : la jonction habituelle reprend (rootFirstDone : une fois par point)
+local baseOnNoPathRoot = T.onNoPath
+function T:onNoPath(p)
+    if p ~= nil and p.rootFirst then
+        return self:startJoin(p.j, p.zones, p.why, p.back)
+    end
+    return baseOnNoPathRoot(self, p)
+end
+
+local baseStartLegRoot = T.startLeg
+function T:startLeg(leg)
+    if leg ~= nil and not leg.virtual then
+        self.rootFirstDone = nil
+    end
+    return baseStartLegRoot(self, leg)
+end
+-- [FP-FIN arracheuse-avant-arriere-jonction]
 
 return T

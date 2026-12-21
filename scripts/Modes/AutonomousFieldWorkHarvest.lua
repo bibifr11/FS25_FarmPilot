@@ -195,6 +195,11 @@ function ADFieldWorkMode.makeSettings(fieldNum, slots, entry)
         if ADFieldWorkMode.isRootHarvester(slots[1].vehicle, false) then
             s.rootEntry = true
             s.signature = s.signature .. ";arracheuse"
+            -- [FP plan-parcours-arracheuse] réglage de départ : ROOT_HEADLANDS tours ; le joueur peut en mettre moins
+            if FPPlanPreview ~= nil and tonumber(FPPlanPreview.ROOT_HEADLANDS) ~= nil then
+                s.headlandCount = tonumber(FPPlanPreview.ROOT_HEADLANDS)
+            end
+            s.minHeadlands = nil
             if s.cornerStyle == "auto" and ADFieldWorkMode.isRootHarvester(slots[1].vehicle, true) then
                 s.cornerStyle = "droit"
                 s.signature = s.signature .. ";coin=droit"

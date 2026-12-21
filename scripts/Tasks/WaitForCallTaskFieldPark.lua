@@ -99,7 +99,56 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonction principale : déroulé de l'attente (WaitForCallTask:update)
 -- ------------------------------------------------------------------------------------------------------------
+-- [FP-DEBUT benne-attente-demi-tour]
+-- (13/12, champ 56 : benne vide arrêtée dans le passage du demi-tour de l'arracheuse, puis collée à elle en file)
+-- machine de récolte en demi-tour à moins de TURN_KEEP_AWAY m : la benne ne s'en approche pas ; devant elle, elle
+-- recule une fois pour lui laisser la place (au plus TURN_BACK_MAX m) ; derrière elle, elle attend sur place
+WaitForCallTask.TURN_KEEP_AWAY = 25
+WaitForCallTask.TURN_BACK_MAX = 15
+function WaitForCallTask:keepAwayFromTurn(dt)
+    if ADFieldPark == nil or ADFieldPark.findHarvester == nil or AutoDrive.getIsCPTurning == nil
+        or self.state == WaitForCallTask.STATE_BACKING_OFF then
+        return false
+    end
+    local v = self.vehicle
+    local x, _, z = ADTrafficYieldModule.getPosition(v)
+    local hv = ADFieldPark.findHarvester(v, x, z)
+    local ok, turning = false, false
+    if hv ~= nil and hv.components ~= nil then
+        ok, turning = pcall(AutoDrive.getIsCPTurning, AutoDrive, hv)
+    end
+    if not ok or not turning then
+        self.turnAwayDone = nil
+        return false
+    end
+    local hx, _, hz = getWorldTranslation(hv.components[1].node)
+    local d = MathUtil.vector2Length(hx - x, hz - z)
+    if d >= WaitForCallTask.TURN_KEEP_AWAY then
+        return false
+    end
+    local dx, dz = ADTrafficYieldModule.getDirection(v)
+    local ahead = (hx - x) * dx + (hz - z) * dz > 0
+    if ahead and not self.turnAwayDone then
+        self.turnAwayDone = true
+        local dist = math.min(WaitForCallTask.TURN_BACK_MAX, WaitForCallTask.TURN_KEEP_AWAY - d)
+        v.ad.trafficYieldModule:log("field park: %s en demi-tour à %.0f m devant : recul de %.0f m pour lui laisser la place", tostring(hv:getName()), d, dist)
+        self:startTurnBackOff(dist)
+        return false
+    end
+    if not self.turnHoldLogged then
+        self.turnHoldLogged = true
+        v.ad.trafficYieldModule:log("field park: %s en demi-tour à %.0f m : attente sur place, sans s'approcher", tostring(hv:getName()), d)
+    end
+    self:hold(dt)
+    return true
+end
+-- [FP-FIN benne-attente-demi-tour]
+
 function WaitForCallTask:updateFieldPark(dt)
+    if self:keepAwayFromTurn(dt) then -- [FP benne-attente-demi-tour]
+        return
+    end
+    self.turnHoldLogged = nil
     if self.state == WaitForCallTask.STATE_CHECK then
         -- let the vehicle come to a stop before looking around
         if self.checkTimer:timer(true, 1000, dt) then

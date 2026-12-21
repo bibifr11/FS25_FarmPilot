@@ -111,6 +111,8 @@
         <slice id="tipper_overlay" uvs="1188px 924px 128px 128px"/>
         <slice id="autoCallUnloaders_1" uvs="396px 1320px 128px 128px"/>
         <slice id="autoCallUnloaders_2" uvs="528px 1320px 128px 128px"/>
+        <slice id="unloadCallMode_1" uvs="660px 1320px 128px 128px"/>
+        <slice id="unloadCallMode_2" uvs="792px 1320px 128px 128px"/>
         <slice id="zoom" uvs="1320px 924px 128px 128px"/>
         <slice id="arrowDown" uvs="1930px 0px 64px 64px"/>
         <slice id="arrowRight" uvs="1944px 68px 64px 64px"/>

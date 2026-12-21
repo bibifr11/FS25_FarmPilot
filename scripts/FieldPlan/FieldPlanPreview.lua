@@ -53,6 +53,10 @@ FPPlanPreview.HEADLANDS_MAX = 6       -- (28/11) plafond du nombre de tours ajou
 -- (29/11) récolte étroite (moins de 5 m de coupe) : au moins 4 tours, plus de place pour tourner
 FPPlanPreview.HARVEST_NARROW_WIDTH = 5
 FPPlanPreview.HARVEST_NARROW_HEADLANDS = 4
+-- [FP-DEBUT arracheuse-fourriere-6-tours] arracheuse (rootEntry) : 6 tours (18 m pour 3 m de coupe), la machine
+-- sans l'arracheur (14 m) tient droite dans la fourrière, arracheur au début du rang, au demi-tour de bout de ligne
+FPPlanPreview.ROOT_HEADLANDS = 6
+-- [FP-FIN arracheuse-fourriere-6-tours]
 function FPPlanPreview.minHeadlands(kind, width)
     width = tonumber(width) or 0
     if kind == "recolte" and width > 0.5 and width < FPPlanPreview.HARVEST_NARROW_WIDTH then
@@ -310,6 +314,9 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
         and ADFieldWorkMode.isRootHarvester(vehicle, false) then
         s.rootEntry = true
         parts[#parts + 1] = "arracheuse"
+        -- [FP plan-parcours-arracheuse] réglage de départ : ROOT_HEADLANDS tours ; le joueur peut en mettre moins
+        s.headlandCount = tonumber(FPPlanPreview.ROOT_HEADLANDS) or s.headlandCount
+        s.minHeadlands = nil
         if s.cornerStyle == "auto" and ADFieldWorkMode.isRootHarvester(vehicle, true) then
             s.cornerStyle = "droit"
             parts[#parts + 1] = "coin=droit"

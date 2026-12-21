@@ -225,10 +225,21 @@ if ADHarvestManager ~= nil and ADHarvestManager.isHarvesterActive ~= nil then
     end
 end
 
+-- [FP-DEBUT benne-attend-arracheuse-alignee] arracheuse en demi-tour de bout de ligne, pas encore droite et avancée
+-- dans son rang : aucune benne appelée ni envoyée vers elle (la benne déjà en route attend, CatchCombinePipeTask)
+function S.rootTurn(vehicle)
+    if vehicle == nil or FieldWorkTaskHarvest == nil or FieldWorkTaskHarvest.rootTurnPending == nil then
+        return false
+    end
+    local t = S.taskOf(vehicle)
+    return t ~= nil and FieldWorkTaskHarvest.rootTurnPending(t) == true
+end
+-- [FP-FIN benne-attend-arracheuse-alignee]
+
 if ADHarvestManager ~= nil and ADHarvestManager.doesHarvesterNeedUnloading ~= nil then
     local baseNeedEntry = ADHarvestManager.doesHarvesterNeedUnloading
     function ADHarvestManager.doesHarvesterNeedUnloading(harvester, ignorePipe)
-        if S.entryPending(harvester) then
+        if S.entryPending(harvester) or S.rootTurn(harvester) then -- [FP benne-attend-arracheuse-alignee]
             return false
         end
         return baseNeedEntry(harvester, ignorePipe)

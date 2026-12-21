@@ -1206,6 +1206,7 @@ function PathFinderModule:testNextCells(cell)
                 gridKey = string.format("%d|%d|%d", location.x, location.z, duplicatePointDirection)
                 location.isRestricted = self.grid[gridKey].isRestricted
                 location.hasCollision = self.grid[gridKey].hasCollision
+                location.fpWhy = self.grid[gridKey].fpWhy -- [FP Benne-obstacle-nomme 1.7.3.6] (journal)
                 location.bordercells = self.grid[gridKey].bordercells
                 location.hasFruit = self.grid[gridKey].hasFruit
                 location.fruitValue = self.grid[gridKey].fruitValue
@@ -1216,6 +1217,9 @@ function PathFinderModule:testNextCells(cell)
                     local worldPos = self:gridLocationToWorldLocation(location)
                     local worldPosPrevious = self:gridLocationToWorldLocation(location.incoming)
                     location.hasCollision = location.hasCollision or self:checkSlopeAngle(worldPos.x, worldPos.z, worldPosPrevious.x, worldPosPrevious.z)    --> true if up/down is to big or below water level
+                    if location.hasCollision then
+                        location.fpWhy = "pente/eau" -- [FP Benne-obstacle-nomme 1.7.3.6]
+                    end
                 end
 
                 if self.vehicle ~= nil and self.vehicle.ad ~= nil and self.vehicle.ad.debug ~= nil and AutoDrive.debugVehicleMsg ~= nil then
@@ -1306,6 +1310,9 @@ function PathFinderModule:checkGridCell(cell)
         local angelToSlope, angle = self:checkSlopeAngle(worldPos.x, worldPos.z, worldPosPrevious.x, worldPosPrevious.z)    --> true if up/down or roll is to big or below water level
         cell.angle = angle
         cell.hasCollision = cell.hasCollision or angelToSlope
+        if angelToSlope then
+            cell.fpWhy = string.format("pente/eau (%.0f deg)", tonumber(angle) or 0) -- [FP Benne-obstacle-nomme 1.7.3.6]
+        end
     end
 
     if not cell.isRestricted and not cell.hasCollision then
@@ -1314,6 +1321,10 @@ function PathFinderModule:checkGridCell(cell)
         local ignoreObstaclesUpToHeight = 0.2
         local shapes = overlapBox(shapeDefinition.x, shapeDefinition.y + ignoreObstaclesUpToHeight, shapeDefinition.z, 0, shapeDefinition.angleRad, 0, shapeDefinition.widthX, shapeDefinition.height - ignoreObstaclesUpToHeight, shapeDefinition.widthZ, "collisionTestCallbackIgnore", nil, self.mask, true, true, true, true)
         cell.hasCollision = cell.hasCollision or (shapes > 0) or self:boxHitsBlockedZone(shapeDefinition.x, shapeDefinition.z, shapeDefinition.angleRad, shapeDefinition.widthX, shapeDefinition.widthZ)
+        -- [FP Benne-obstacle-nomme 1.7.3.6] (journal) : nom de ce qui refuse la case
+        if cell.hasCollision and cell.fpWhy == nil then
+            cell.fpWhy = shapes > 0 and self:fpNameObstacle(shapeDefinition, ignoreObstaclesUpToHeight) or "zone interdite"
+        end
         if cell.hasCollision then
             if self.vehicle ~= nil and self.vehicle.ad ~= nil and self.vehicle.ad.debug ~= nil and AutoDrive.debugVehicleMsg ~= nil then
                 PathFinderModule.debugVehicleMsg(self.vehicle,

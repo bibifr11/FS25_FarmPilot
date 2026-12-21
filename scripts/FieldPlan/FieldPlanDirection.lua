@@ -350,6 +350,16 @@ function D.score(ctx, clockwise, list)
         end
     end
     sc.preferred = ctx.preferred == nil or ctx.preferred == clockwise
+    -- [FP arracheuse-depart-cote-degage] entrée d'arracheuse dont les bandes sont de l'autre côté que le 1er tour
+    sc.rootOpposite = false
+    for _, v in ipairs(list) do
+        for k = 1, math.min(#(v.wps or {}), 20) do
+            if v.wps[k].rootOpposite == true then
+                sc.rootOpposite = true
+                break
+            end
+        end
+    end
     return sc
 end
 
@@ -358,6 +368,11 @@ function D.better(a, b, pipeFirst)
     if pipeFirst and a.preferred ~= b.preferred then
         return a.preferred, "goulotte vers l'extérieur (moissonneuse)"
     end
+    -- [FP-DEBUT arracheuse-depart-cote-degage] arracheuse : le 1er tour part du côté dégagé par les passes d'entrée
+    if a.rootOpposite ~= b.rootOpposite then
+        return b.rootOpposite, "arracheuse : 1er tour du côté dégagé par les passes d'entrée"
+    end
+    -- [FP-FIN arracheuse-depart-cote-degage]
     if a.firstCorner ~= nil and b.firstCorner ~= nil then
         -- 1er tour commencé à l'entrée dans les deux sens : l'arrivée ne compte plus (la machine nettoie d'abord
         -- l'entrée). Le tour s'éloigne du coin voisin de l'entrée (fait à la fin du tour), puis le sens qui a le moins

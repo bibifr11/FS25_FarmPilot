@@ -48,13 +48,65 @@ function ADHarvesterHud.addRows(hud, rowHeader, rowNextHeader)
     header.fpHeader = true
     header.order = 2
     table.insert(hud.hudElements, header)
-    local nextHeader = ADPullDownList:new(x, rowNextHeader, w, hud.listItemHeight, ADPullDownList.TYPE_FILLTYPE, 1)
+    -- (18/12) ligne « Barre suivante » raccourcie d'une icône : bouton de vidage à droite (addUnloadCallButton)
+    local wNext = (ADUnloadCall ~= nil and AutoDrive.settings.unloadCallMode ~= nil) and (w - hud.iconWidth - hud.gapWidth) or w
+    local nextHeader = ADPullDownList:new(x, rowNextHeader, wNext, hud.listItemHeight, ADPullDownList.TYPE_FILLTYPE, 1)
     nextHeader.fpFront = true
     nextHeader.fpNext = true
     nextHeader.fpHeader = true
     nextHeader.order = 4
     table.insert(hud.hudElements, nextHeader)
     ADHarvesterHud.addAutoCallButton(hud, rowNextHeader)
+    ADHarvesterHud.addUnloadCallButton(hud, rowNextHeader, x + w - hud.iconWidth)
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- (18/12) Bouton de vidage de la moissonneuse, même ligne que l'appel des bennes, à droite
+-- ------------------------------------------------------------------------------------------------------------
+-- Réglage de la machine unloadCallMode (Settings.lua, Modes/HarvestUnloadCall.lua). Icône unloadCallMode_1 (pastille
+-- A verte, Automatique) / _2 (pastille M jaune, Manuel) de textures/ad_gui.xml.
+-- Clic droit : Automatique <-> Manuel. Clic gauche : en Manuel, appel d'une benne pour vider (événement au serveur) ;
+-- en Automatique, rien. Caché pour l'ensileuse.
+function ADHarvesterHud.addUnloadCallButton(hud, row, posX)
+    if ADHudSettingsButton == nil or ADUnloadCall == nil or AutoDrive.settings.unloadCallMode == nil then
+        return
+    end
+    local button = ADHudSettingsButton:new(posX, row, hud.iconWidth, hud.iconHeight, "unloadCallMode", "gui_ad_unloadCallMode", 1, true)
+    local baseUpdate = button.updateState
+    button.updateState = function(self, vehicle)
+        baseUpdate(self, vehicle)
+        if self.isVisible and not ADUnloadCall.applies(vehicle) then
+            self.isVisible = false
+        end
+    end
+    button.act = function(self, vehicle, posX, posY, isDown, isUp, mouseButton)
+        if not self.isVisible or not ADUnloadCall.applies(vehicle) then
+            return false
+        end
+        local manual = ADUnloadCall.isManual(vehicle)
+        vehicle.ad.sToolTip = manual and "gui_ad_unloadCallManualHud" or "gui_ad_unloadCallAutoHud"
+        vehicle.ad.nToolTipWait = 5
+        vehicle.ad.sToolTipInfo = nil
+        vehicle.ad.toolTipIsSetting = false
+        if not isUp then
+            return false
+        end
+        if mouseButton == 3 or mouseButton == 2 then
+            local state = AutoDrive.getSettingState("unloadCallMode", vehicle) == 2 and 1 or 2
+            AutoDrive.setSettingState("unloadCallMode", state, vehicle)
+            AutoDriveUpdateSettingsEvent.sendEvent(vehicle)
+            print(string.format("[FP-Hud] %s: vidage %s (clic droit)", tostring(vehicle:getName()), state == 2 and "Manuel" or "Automatique"))
+        elseif mouseButton == 1 then
+            if manual and ADUnloadCallEvent ~= nil then
+                ADUnloadCallEvent.send(vehicle)
+                print(string.format("[FP-Hud] %s: clic gauche vidage Manuel : appel pour vider envoye", tostring(vehicle:getName())))
+            else
+                print(string.format("[FP-Hud] %s: clic gauche vidage Automatique : rien", tostring(vehicle:getName())))
+            end
+        end
+        return false
+    end
+    table.insert(hud.hudElements, button)
 end
 
 -- ------------------------------------------------------------------------------------------------------------

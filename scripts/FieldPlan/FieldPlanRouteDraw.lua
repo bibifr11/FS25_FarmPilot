@@ -52,11 +52,11 @@ R.SPHERE_SCALE = 3        -- taille des sphères (comme le trajet : 3)
 R.SPHERE_ALPHA = 0.15     -- éclat des sphères (comme le trajet : 0.15)
 R.STEM_HEIGHT = 4         -- m : hauteur de la sphère au bout de sa tige (comme le trajet : 4)
 R.CHUNK = 16              -- liaisons par paquet (test de distance par paquet)
-R.MAX_CONNECTIONS = 200   -- points (liaisons) dessinés au plus par image
+R.MAX_CONNECTIONS = 600   -- points (liaisons) dessinés au plus par image -- [FP plan-distance-300m] (200 -> 600)
 R.MAX_LABELS = 30         -- numéros de ligne par image
 R.REFRESH_MOVE = 4        -- m : caméra déplacée avant de recalculer la liste visible
 R.DEFAULT_RANGE = 100     -- m : distance d'affichage si celle des routes est inconnue
-R.MAX_RANGE = 150         -- m : jamais plus loin (les objets des routes ne s'affichent plus au-delà de 100 m)
+R.MAX_RANGE = 300         -- m : lignes du plan affichées jusqu'à 300 m de la caméra -- [FP plan-distance-300m] (150 -> 300)
 R.MARKER_TEXT_HEIGHT = 4  -- m : nom de l'entrée au-dessus du marqueur (comme les destinations)
 
 -- style -> clé des couleurs des routes, puis valeur de secours
@@ -110,10 +110,12 @@ end
 -- distance d'affichage des routes
 function R.range()
     local d = AutoDrive ~= nil and tonumber(AutoDrive.drawDistance) or nil
+    -- [FP plan-distance-300m DEBUT] plan toujours affiché jusqu'à MAX_RANGE, même si la distance des routes est plus courte
     if d == nil or d <= 0 then
         d = R.DEFAULT_RANGE
     end
-    return math.min(d, R.MAX_RANGE)
+    return math.max(d, R.MAX_RANGE)
+    -- [FP plan-distance-300m FIN]
 end
 
 -- ------------------------------------------------------------------------------------------------------------

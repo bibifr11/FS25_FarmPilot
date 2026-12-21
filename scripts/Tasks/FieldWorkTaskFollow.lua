@@ -301,8 +301,32 @@ end
 
 -- { n, down[i] (outil baissé sur le morceau i -> i + 1), nextLower[i], lowerAt[i] (baisse au point i, reculs
 -- déjà sautés : F.lowerAfterReverse), rows (nombre de passes) }
+-- [FP-DEBUT arracheuse-bande-rebroussement] passes d'entrée d'arracheuse (bandes en travers) : le 1er point d'une
+-- bande tombe sur le dernier point du recul qui la précède ; fusionnés au calcul du plan, ce point était noté en
+-- marche avant (16/12, 1.7.0.5, champ 56, point 119 : morceau 118 -> 119 conduit en avant vers un point 1 m DERRIÈRE
+-- la machine, braquage à fond, 11 m hors du plan). Point de rebroussement remis en recul (en mémoire, plan gardé tel
+-- quel) : recul jusqu'à lui, puis la bande en avant
+function F.fixEntryCusps(wps)
+    local fixed = 0
+    for i = 3, #wps - 1 do
+        local a, b, c, d = wps[i - 2], wps[i - 1], wps[i], wps[i + 1]
+        if c.rootEntry == true and b.reverse == true and c.reverse ~= true and d.reverse ~= true then
+            local vx, vz, lv = F.norm(b.x - a.x, b.z - a.z)
+            local ux, uz, lu = F.norm(c.x - b.x, c.z - b.z)
+            local wx, wz, lw = F.norm(d.x - c.x, d.z - c.z)
+            if lv > 1e-3 and lu > 1e-3 and lw > 1e-3 and vx * ux + vz * uz > 0.5 and ux * wx + uz * wz < -0.5 then
+                c.reverse = true
+                fixed = fixed + 1
+            end
+        end
+    end
+    return fixed
+end
+-- [FP-FIN arracheuse-bande-rebroussement]
+
 function F.analyse(wps)
-    local an = { n = #wps, down = {}, nextLower = {} }
+    local cusps = F.fixEntryCusps(wps) -- [FP arracheuse-bande-rebroussement]
+    local an = { n = #wps, down = {}, nextLower = {}, cuspFixed = cusps }
     local state = false
     for i = 1, an.n do
         local w = wps[i]
@@ -392,6 +416,13 @@ function F.segmentMode(wps, an, k, trailed)
     return rev, mode, work
 end
 
+-- [FP-DEBUT arracheuse-coupe-dirige] manœuvre du plan (coins, boucles) en avant : la coupe suit ses points x, z
+-- (ligne de l'outil). Demi-tours calculés sur place (« live ») et liaisons : inchangés (autre fonction)
+function F.cutLeadsAt(w)
+    return w ~= nil and w.maneuver ~= nil and w.maneuver ~= "live" and w.kind ~= "link"
+end
+-- [FP-FIN arracheuse-coupe-dirige]
+
 -- tronçon qui commence au morceau k : { k0, k1, reverse, mode, cusp, ref, maneuver, work }
 -- (21/11, 1.1.9.3) kMax facultatif : tronçon arrêté au plus à ce point (partie droite d'une passe avant un coin
 -- arrondi invalide, voir FieldWorkTask:checkManeuver)
@@ -401,10 +432,17 @@ function F.buildLeg(wps, an, k, geo, kMax)
         return nil
     end
     local rev, mode = F.segmentMode(wps, an, k, geo.trailed)
+    -- [FP arracheuse-coupe-dirige] arracheuse : en avant, la coupe suit TOUT le plan (rangs, fourrières, manœuvres)
+    if geo.cutLeads and not rev and F.cutLeadsAt(wps[k]) then
+        mode = "tool"
+    end
     local k1 = k
     local anyWork = an.down[k - 1] == true
     while k1 < n and (kMax == nil or k1 < kMax) do
         local r2, m2 = F.segmentMode(wps, an, k1 + 1, geo.trailed)
+        if geo.cutLeads and not r2 and F.cutLeadsAt(wps[k1 + 1]) then
+            m2 = "tool" -- [FP arracheuse-coupe-dirige]
+        end
         if r2 ~= rev or m2 ~= mode then
             break
         end
@@ -459,7 +497,7 @@ function F.buildLeg(wps, an, k, geo, kMax)
     -- l'outil, faux dans un virage serré (coupe 4,8 m devant : jusqu'à 45° d'écart) : la machine braquait d'abord du
     -- mauvais côté, coupe vers l'extérieur
     local tref = nil
-    if mode == "tool" and not rev and not geo.trailed then
+    if mode == "tool" and not rev and not geo.trailed and not geo.cutLeads then -- [FP arracheuse-coupe-dirige] jamais sur les points tracteur
         for i = k, k1 do
             -- (1.2.1.4) vrai point tracteur seulement : tx/tz loin de x/z (coin en éventail, carré d'entrée : tx = x,
             -- c'est la ligne de l'outil, pilotage habituel)

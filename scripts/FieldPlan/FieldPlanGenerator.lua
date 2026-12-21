@@ -68,13 +68,27 @@ FPPlan = {}
 -- Réglages
 -- ------------------------------------------------------------------------------------------------------------
 FPPlan.VERSION = 1
-FPPlan.GEN_VERSION = 66          -- (08/12 soir : pulvérisateur à rampe, le bord du champ ne replie plus le bras, seul l'obstacle sondé) (08/12 : pulvérisateur à rampe, bras replié pour l'obstacle sondé seulement, plus pour le bord d'un îlot) (07/12 : arracheuse, bandes de l'autre côté si celui du 1er tour n'a pas la place pour toutes) (07/12 : arracheuse, couloirs dans l'axe du dernier tronçon de route du marqueur d'entrée, bandes du côté du 1er tour seulement) (07/12 : pulvérisateur à rampe, limite des bras gardée 3 m après le passage étroit sur un morceau travaillé en marche avant) (07/12 : arracheuse, S par le passage en repli) (07/12 : arracheuse, couloirs d'entrée dans l'axe de la route d'accès, conduits tels quels) (07/12 : arracheuse, entrée des deux côtés) (07/12 : pulvérisateur à rampe, passes en plus bras repliés dans les zones trop étroites pour la rampe) (07/12 : pulvérisateur à rampe, demi-largeur permise des bras posée sur les points : obstacles, bord, îlots) (07/12 : arracheuse, entrée droite) (06/12 : aucun demi-tour de bout de ligne dans le plan, repère seul, calculé sur place) (05/12 : moissonneuse de 5 m de coupe ou plus, 2 passes d'entrée sans l'autre côté) (01/12 : passage au tour de fourrière suivant sans angle droit) (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
+FPPlan.GEN_VERSION = 85          -- (20/12 : arracheuse, dégagement de l'entrée dans le plan, avant le parcours) (19/12 : arracheuse, plan neuf : parcours seul dans la largeur d'après les réglages, repère à chaque virage, manœuvres calculées sur place) (19/12 : arracheuse, coins du 1er tour : après les bandes, virage braqué dans le champ toujours pris, plus de retour au coin habituel) (19/12 : arracheuse, coins du 1er tour : repère de fin de ligne au bout de la passe du bord et de chaque bande, pour finir la ligne pour la ramasseuse) (19/12 : arracheuse, coins du 1er tour : passe du bord et bandes finies quand la COUPE arrive au bout, plus calées sur la ramasseuse ; virage dans le champ aussi sur un 1er tour écarté des arbres) (19/12 : arracheuse, coins du 1er tour : après les bandes de dégagement, virage braqué dans le champ coupe baissée vers la ligne suivante, plus de retour dans le coin) (19/12 : arracheuse, ligne finie quand la coupe arrive au bout, plus de prolongement du bout de rang dans le plan) (18/12 nuit : arracheuse, bout de rang prolongé dans la fourrière récoltée jusqu'à ce que la ramasseuse y soit) (18/12 nuit : arracheuse, coins du 1er tour : bandes parties de biais coupe baissée depuis la trace du bord, plus de S ; coupe et ramasseuse comptées, ramasseuse jusqu'au bord, coupe hors du champ permise sans obstacle hors Strict) (18/12 soir : arracheuse, coins du 1er tour dégagés d'abord par 3 bandes en S, puis le coin habituel ; aux coins sans manœuvre droite, recherche pas à pas avant l'arrondi au travail) (18/12 : arracheuse, pointes et goulets suivis par chaque tour avec coins à manœuvre, fond des coins rentrants fini roues sur la culture du tour suivant, tours intérieurs concentriques aux coins rentrants ; tour 2 collé au 1er tour, plus de liseré ; Strict, 1er tour sans débord ; bordure : champ voisin sans culture debout roulable) (17/12 nuit : arracheuse, coins du 1er tour avec le même débord que le tour, reprise un peu plus loin si la machine n'y tient pas, roues sur la culture en dernier recours) (17/12 nuit : contour en dents de scie redressé, bonnes dimensions du champ) (17/12 soir : arracheuse, coins de fourrière en K, passe suivante reprise au début de la culture, recherche pas à pas en dernier recours) (17/12 : arracheuse, pointe couverte et coins de fourrière revus) (16/12 : arracheuse, 1er tour du côté dégagé par les passes d'entrée ; reculs des bandes finis arracheur au bord des couloirs, tracteur derrière) (13/12 nuit : arracheuse, 6 tours de fourrière au moins) (13/12 soir : arracheuse, bandes toujours en travers des couloirs, jamais le long ; 1er tour depuis le bout du dernier recul des deux côtés) (13/12 : arracheuse, 4 bandes le long du bord du 1er tour, chacune reculée jusqu'aux couloirs puis faite en entier, liaisons d'entrée au rayon réel) (08/12 soir : pulvérisateur à rampe, le bord du champ ne replie plus le bras, seul l'obstacle sondé) (08/12 : pulvérisateur à rampe, bras replié pour l'obstacle sondé seulement, plus pour le bord d'un îlot) (07/12 : arracheuse, bandes de l'autre côté si celui du 1er tour n'a pas la place pour toutes) (07/12 : arracheuse, couloirs dans l'axe du dernier tronçon de route du marqueur d'entrée, bandes du côté du 1er tour seulement) (07/12 : pulvérisateur à rampe, limite des bras gardée 3 m après le passage étroit sur un morceau travaillé en marche avant) (07/12 : arracheuse, S par le passage en repli) (07/12 : arracheuse, couloirs d'entrée dans l'axe de la route d'accès, conduits tels quels) (07/12 : arracheuse, entrée des deux côtés) (07/12 : pulvérisateur à rampe, passes en plus bras repliés dans les zones trop étroites pour la rampe) (07/12 : pulvérisateur à rampe, demi-largeur permise des bras posée sur les points : obstacles, bord, îlots) (07/12 : arracheuse, entrée droite) (06/12 : aucun demi-tour de bout de ligne dans le plan, repère seul, calculé sur place) (05/12 : moissonneuse de 5 m de coupe ou plus, 2 passes d'entrée sans l'autre côté) (01/12 : passage au tour de fourrière suivant sans angle droit) (30/11 soir : coins de fourrière au rayon complet d'un outil semi-porté, le tracteur ne sort plus du champ) (30/11 : autres essais du plan à plus de 5 % non fait faits en jeu aussi) (29/11 : récolte de moins de 5 m, coins de fourrière arrondis coupe baissée) (29/11 : récolte de moins de 5 m, nouvel essai jamais sous 4 tours) (29/11 : carré d'entrée en éventail, 2 passes aussi de l'autre côté de l'entrée ; récolte de moins de 5 m, 4 fourrières au moins) (28/11 soir : bout de ligne sans demi-tour valide, passes raccourcies jusqu'à ce qu'il tienne) (28/11 soir : outil replié, décalage lu replié ignoré) (28/11 soir : outil traîné, coin carré avec recul seulement si arrondi et boucle ne passent pas) (28/11 : 1er tour écarté des arbres sans jamais sortir du champ ni du tour d'origine, pointe le long d'une haie) (28/11 : coin en éventail en poche aussi quand le côté suivant est court, passe du bord de 2 m au moins) (28/11 1.3.9.2 : coin en éventail en poche, passe du bord jusqu'au bord, recul, passe décalée d'une largeur jusqu'au bord, recul sur la 1re trace, puis enchaîne le tour) (28/11 : coin en éventail, passe intérieure d'abord, passe du bord en dernier qui enchaîne sur le tour) (28/11 nuit : tolérance 7,5 % non fait, au-delà essai coins droits + un tour de moins) (28/11 soir : coins de fourrière arrondis au rayon du tracteur pour un outil semi-porté, coin droit si l'arrondi passe à plus de 2 largeurs, calcul étalé pour de vrai) (28/11 : pointe d'un tour finie au rayon de l'attelage seul si le rayon avec marge ne passe pas) (28/11 : travail du sol fourrières d'abord, sauf charrue) (28/11 : articulation entre deux parties quelconques de l'outil) (28/11 : outil 3 points libre sur les bras lu semi-porté) (27/11 soir : outil 3 points articulé lu semi-porté) (27/11 : arbres du bord sondés à la hauteur de l'attelage) (26/11 21h50 : arbres du bord sondés jusqu'à 4,5 m de haut) (26/11 21h35 : passes d'entrée suivantes encore 1 m plus courtes) (26/11 21h20 : 1er tour écarté aussi des arbres en dedans du contour lu) (26/11 21h10 : passes d'entrée suivantes 3 m plus courtes) (26/11 21h : récolte, coins droit = deux passes jusqu'au bord puis sortie sur le côté suivant) (26/11 20h30 : carré d'entrée, passe 1 plus longue de 4 m, passes suivantes plus courtes de 4 m) (26/11 19h50 : récolte, tour commencé à l'entrée en s'éloignant du coin voisin, recul hors du champ par l'entrée) (26/11 soir : récolte, 1er tour commencé à l'entrée après le carré d'entrée) (26/11 : coin en éventail de la récolte dessiné aussi aux coins de biais) (25/11 : tours complets dans les pointes étroites et les coins aigus, lignes de bord sans bande oubliée) (24/11 soir : départ dans l'axe sur 12 m) (24/11 : départ du 1er tour dans l'axe de l'arrivée) (23/11 : demi-tours calculés sur place) (19/11) version du générateur rangée avec chaque plan : À AUGMENTER à chaque changement du générateur
 FPPlan.DEFAULT_BUDGET = 3000     -- opérations par appel de step sans budget
 FPPlan.MAX_OPS_STEP = 4000       -- (28/11) opérations au plus par image même avec horloge : en jeu l'horloge ne bouge
                                  -- pas pendant une image, tout le plan se calculait d'un bloc (jeu figé, « prêt en 1 images »)
 FPPlan.ECHO = false              -- hors jeu : copie du journal sur la sortie (tests)
 FPPlan.MIN_ISLAND_AREA = 5       -- m² : îlot plus petit ignoré
 FPPlan.BOUNDARY_TOL = 0.5        -- m : simplification du contour (17/11 : 0,5 m, le contour relevé du jeu est bruité)
+-- [FP-DEBUT contour-dents-de-scie]
+FPPlan.ZIGZAG_EDGE = 8.0         -- (17/12) m : dents de scie du contour, arêtes au plus de cette longueur (FPPlanGeometry.dezigzag)
+FPPlan.ZIGZAG_TOL = 2.5          -- (17/12) m : ... dents à moins de cet écart de l'enveloppe côté champ retirées
+-- [FP-FIN contour-dents-de-scie]
+-- [FP arracheuse-coin-debord] réglage Strict (limité au champ) : input.strict, ou bordure du Strict (FPPlanBorder.strictOutside)
+function FPPlan.isStrict(input)
+    if input == nil then
+        return false
+    end
+    if input.strict == true then
+        return true
+    end
+    return input.outside ~= nil and FPPlanBorder ~= nil and input.outside == FPPlanBorder.strictOutside
+end
 FPPlan.DEFAULT_OVERLAP = 0.1     -- m : chevauchement par défaut (passes et fourrières)
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -339,6 +353,14 @@ local function prepare(input)
     end
     local boundary = geo.clean(FPPlanSlit ~= nil and FPPlanSlit.remove(input.boundary) or input.boundary) -- (18/11) fentes retirées (FieldPlanSlit.lua)
     boundary = geo.simplify(boundary, FPPlan.BOUNDARY_TOL)
+    -- [FP-DEBUT contour-dents-de-scie] bord en dents de scie redressé (bonnes dimensions du champ)
+    local nZig
+    boundary, nZig = geo.dezigzag(boundary, FPPlan.ZIGZAG_EDGE, FPPlan.ZIGZAG_TOL)
+    if nZig > 0 then
+        FPPlan.log("contour : %d sommet(s) en dents de scie redressé(s) (écart < %.1f m, arêtes < %.0f m)", nZig,
+            FPPlan.ZIGZAG_TOL, FPPlan.ZIGZAG_EDGE)
+    end
+    -- [FP-FIN contour-dents-de-scie]
     boundary = geo.clean(boundary)
     if #boundary < 3 or geo.area(boundary) < 10 then
         return nil, "contour du champ trop petit"
@@ -451,7 +473,8 @@ local function prepare(input)
         radius = radius,
         -- (28/11) arrondi des coins de fourrière : rayon du tracteur et des outils traînés (semi-porté en butée suit)
         cornerRadius = math.max(1, math.min(radius, tonumber(input.cornerRadius) or radius)),
-        headlandCount = math.max(0, math.floor(input.headlandCount or 0)),
+        headlandCount = math.max(0, math.floor(input.headlandCount or 0),
+            input.rootEntry == true and FPPlanPreview ~= nil and tonumber(FPPlanPreview.ROOT_HEADLANDS) or 0), -- [FP arracheuse-fourriere-6-tours]
         headlandFirst = input.headlandFirst == true,
         finishAtEntry = input.finishAtEntry == true,
         endPoint = type(input.finish) == "table" and tonumber(input.finish.x) ~= nil and tonumber(input.finish.z) ~= nil
@@ -608,6 +631,14 @@ local function run(job, tick)
     if d == nil then
         error({ reason = why })
     end
+    -- [FP-DEBUT plan-parcours-arracheuse] arracheuse : plan neuf, parcours seul (FieldPlanCourse.lua), aucune manœuvre
+    -- calculée ni vérifiée dans le plan
+    if d.rootEntry and d.vine == nil and FPPlanCourse ~= nil then
+        job.plan = FPPlanCourse.build(job, d, input, tick)
+        job.progress = 1
+        return
+    end
+    -- [FP-FIN plan-parcours-arracheuse]
     local geo = FPPlanGeometry
     local rowsM = FPPlanRows
     local warnings = d.warnings
@@ -701,6 +732,9 @@ local function run(job, tick)
     -- (19/11) débord du 1er tour au-delà du contour seulement avec une bordure praticable (sinon : voisin, haie)
     -- (19/11, v3) valeur du réglage « Débord 1re fourrière » (input.outerOverlap), sinon OUTER_OVERLAP (0,2 m)
     local outerOverlap = type(input.outside) == "function" and (tonumber(input.outerOverlap) or FPPlanHeadlands.OUTER_OVERLAP or 0) or 0
+    if FPPlan.isStrict(input) then
+        outerOverlap = 0 -- [FP plan-tour2-colle] (18/12) Strict : pas de bordure praticable, l'outil s'arrête au contour
+    end
     for k = 1, d.headlandCount do
         local v = d.vehicles[(k - 1) % nV + 1]
         widths[k] = { width = v.width, vehicle = v.index, overlap = v.headlandOverlap, outer = outerOverlap }
@@ -923,6 +957,8 @@ local function run(job, tick)
         allRings = allRings,
         cornerStyle = d.cornerStyle,
         outside = type(input.outside) == "function" and input.outside or nil,
+        outerOverlap = outerOverlap, -- [FP arracheuse-coin-debord] débord du 1er tour (le tour lui-même roule là)
+        strict = FPPlan.isStrict(input) or nil, -- [FP arracheuse-coin-debord] Strict : sortie du champ interdite
         obstacleAt = FPPlan.obstacleProbe(input, d), -- (21/11, 1.1.9.7) manœuvres : poteaux, arbres (FieldPlanManeuverCheck.sweep) ; (01/12) vigne : sans les pieds de vigne
         obstacleCache = {},
         warnings = warnings,
@@ -1443,6 +1479,9 @@ function FPPlan.retryList(input)
             wMax = math.max(wMax, tonumber(v.width) or 0)
         end
         hMin = math.max(hMin, FPPlanPreview.minHeadlands("recolte", wMax)) -- (29/11) récolte de moins de 5 m : jamais sous 4 tours
+    end
+    if input.rootEntry == true and FPPlanPreview ~= nil then
+        hMin = math.max(hMin, tonumber(FPPlanPreview.ROOT_HEADLANDS) or 0) -- [FP arracheuse-fourriere-6-tours] jamais sous 6 tours
     end
     if hc > math.max(2, hMin) then -- [FP Fourriere-4-tours 1.4.4.1] jamais sous le minimum
         tries[#tries + 1] = { what = string.format("%d tours de fourrière au lieu de %d", hc - 1, hc), set = function(t) t.headlandCount = hc - 1 end }

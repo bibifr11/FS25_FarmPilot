@@ -344,6 +344,117 @@ function G.simplify(poly, tol)
     return out
 end
 
+-- [FP-DEBUT contour-dents-de-scie]
+-- (17/12) contour en dents de scie (détecteur de champ du jeu, bord est du champ 56 au Mechet : sommets aux virages
+-- de sens alternés de 30 à 45° sur des arêtes de 3 à 7 m, ±1,3 m autour d'un bord droit). Chaque sommet était un coin
+-- vif du 1er tour, avec sa manœuvre, sans la place de la faire. Une suite d'au moins 3 sommets aux virages de sens
+-- alternés, reliés par des arêtes courtes (<= maxEdge), est remplacée par son enveloppe côté champ : les creux les
+-- plus à l'intérieur sont gardés, les dents qui dépassent retirées. Le contour ne fait que rentrer dans le champ,
+-- jamais sortir (rien sur le champ voisin). Suite laissée telle quelle si une dent retirée est à plus de tol de
+-- l'enveloppe (vrai décroché) ou si la suite revient en arrière ; une courbe (virages de même sens) et une marche seule
+-- (2 sommets, H.flatten) ne sont pas touchées. Renvoie le polygone et le nombre de sommets retirés.
+function G.dezigzag(poly, maxEdge, tol)
+    local n = #poly
+    if n < 5 then
+        return G.copyPoly(poly), 0
+    end
+    local turn = {}
+    for i = 1, n do
+        local a, b, c = poly[(i - 2) % n + 1], poly[i], poly[i % n + 1]
+        turn[i] = G.wrap(G.heading(b, c) - G.heading(a, b))
+    end
+    local minTurn = math.rad(3)
+    local link, all = {}, true
+    for i = 1, n do
+        local j = i % n + 1
+        link[i] = G.dist(poly[i], poly[j]) <= maxEdge and abs(turn[i]) >= minTurn and abs(turn[j]) >= minTurn
+            and turn[i] * turn[j] < 0
+        all = all and link[i]
+    end
+    if all then
+        return G.copyPoly(poly), 0
+    end
+    local sig = G.signedArea(poly) >= 0 and 1 or -1 -- côté du champ : à gauche du sens de parcours si l'aire est positive
+    local drop, removed = {}, 0
+    for i = 1, n do
+        if link[i] and not link[(i - 2) % n + 1] then
+            local idx, k = { i }, i
+            while link[k] do
+                k = k % n + 1
+                idx[#idx + 1] = k
+            end
+            local A, Bq = poly[idx[1]], poly[idx[#idx]]
+            local dx, dz = Bq.x - A.x, Bq.z - A.z
+            local L = sqrt(dx * dx + dz * dz)
+            if #idx >= 3 and L > 1e-6 then
+                local ux, uz = dx / L, dz / L
+                local nx, nz = -uz * sig, ux * sig -- vers l'intérieur du champ
+                local T, Sn, mono = {}, {}, true
+                for m, id in ipairs(idx) do
+                    local p = poly[id]
+                    T[m] = (p.x - A.x) * ux + (p.z - A.z) * uz
+                    Sn[m] = (p.x - A.x) * nx + (p.z - A.z) * nz
+                    if m > 1 and T[m] < T[m - 1] - 0.05 then
+                        mono = false
+                    end
+                end
+                if mono then
+                    -- enveloppe côté champ (la plus à l'intérieur) : chaque sommet de la suite est dessus ou dehors
+                    local hull = {}
+                    for m = 1, #idx do
+                        while #hull >= 2 do
+                            local h1, h2 = hull[#hull - 1], hull[#hull]
+                            local cr = (T[h2] - T[h1]) * (Sn[m] - Sn[h1]) - (Sn[h2] - Sn[h1]) * (T[m] - T[h1])
+                            if cr >= -1e-9 then
+                                table.remove(hull)
+                            else
+                                break
+                            end
+                        end
+                        hull[#hull + 1] = m
+                    end
+                    local onHull = {}
+                    for _, m in ipairs(hull) do
+                        onHull[m] = true
+                    end
+                    local ok, hi = true, 1
+                    for m = 2, #idx - 1 do
+                        if not onHull[m] then
+                            while hull[hi + 1] < m do
+                                hi = hi + 1
+                            end
+                            local p = poly[idx[m]]
+                            if G.distToSegment(p.x, p.z, poly[idx[hull[hi]]], poly[idx[hull[hi + 1]]]) > tol then
+                                ok = false
+                                break
+                            end
+                        end
+                    end
+                    if ok then
+                        for m = 2, #idx - 1 do
+                            if not onHull[m] and not drop[idx[m]] then
+                                drop[idx[m]] = true
+                                removed = removed + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local out = {}
+    for i = 1, n do
+        if not drop[i] then
+            out[#out + 1] = { x = poly[i].x, z = poly[i].z }
+        end
+    end
+    if #out < 3 then
+        return G.copyPoly(poly), 0
+    end
+    return out, removed
+end
+-- [FP-FIN contour-dents-de-scie]
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Séparation des boucles d'un contour qui se croise
 -- ------------------------------------------------------------------------------------------------------------

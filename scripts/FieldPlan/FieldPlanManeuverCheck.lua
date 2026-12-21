@@ -159,8 +159,13 @@ function C.outsideOk(ctx, x, z, fieldIdx)
     if ctx.outside == nil then
         return false
     end
+    local fi = fieldIdx or C.index(ctx.field)
+    -- [FP arracheuse-coin-debord] coin d'arracheuse : débord du 1er tour (ctx.edgeTol), déjà roulé par le tour lui-même
+    if ctx.edgeTol ~= nil and C.distIdx(fi, x, z, ctx.edgeTol) <= ctx.edgeTol then
+        return true
+    end
     local band = ctx.outsideBand or C.OUTSIDE_BAND
-    if C.distIdx(fieldIdx or C.index(ctx.field), x, z, band) > band then
+    if C.distIdx(fi, x, z, band) > band then
         return false
     end
     return ctx.outside(x, z) == true
@@ -512,13 +517,19 @@ function C.sweep(ctx, m, poses, zone, frame)
                         local exempt = false
                         local rx, rz = x - tz.x, z - tz.z
                         local inTo = abs(-rx * tz.dz + rz * tz.dx) <= hw and rx * tz.dx + rz * tz.dz >= -reachFrom
-                        if zone.workFwd and C.onForwardPathBefore(poses, i, x, z, zone.halfW) then
+                        -- [FP arracheuse-coin-recul] arracheuse : roues plus larges que la coupe, comptées à leur largeur
+                        local hwRoot = (ctx.rootCorner and m.a < 0) and max(zone.halfW, (m.tw or 0) / 2 + C.CORRIDOR_TOL) or zone.halfW
+                        if zone.workFwd and C.onForwardPathBefore(poses, i, x, z, hwRoot) then
                             -- (18/11) ensileuse : déjà récolté par son bec dans cette manœuvre
                             exempt = true
                         elseif isTool[j] == "side" then
                             exempt = C.sideOnPass(zone, m, i, x, z, reachFrom, ctx.sideEntry)
                         elseif isTool[j] then
-                            if zone.working or (zone.workFwd and not pose.reverse) then
+                            if ctx.rootCorner and m.a < 0 then
+                                -- [FP arracheuse-coin-outil-leve] coin d'arracheuse : l'arracheur devant passe levé au-dessus
+                                -- de la culture (aucun effet en jeu), ou baissé il la récolte ; seules les roues comptent
+                                exempt = true
+                            elseif zone.working or (zone.workFwd and not pose.reverse) then
                                 -- (18/11) ensileuse : bec baissé en marche avant, il récolte ce qu'il balaie
                                 exempt = true
                             elseif inTo then
@@ -531,13 +542,14 @@ function C.sweep(ctx, m, poses, zone, frame)
                                 end
                             end
                         -- [FP-DEBUT arracheuse-demi-tours] arracheuse : roues plus larges que le rang fini
-                        elseif C.inFromPass(fz, x, z, (ctx.rootTurn and m.a < 0) and max(hw, (m.tw or 0) / 2 + C.CORRIDOR_TOL) or hw, reachFrom) then
+                        elseif C.inFromPass(fz, x, z, ((ctx.rootTurn or ctx.rootCorner) and m.a < 0) and max(hw, (m.tw or 0) / 2 + C.CORRIDOR_TOL) or hw, reachFrom) then
                         -- [FP-FIN arracheuse-demi-tours]
                             -- bande de la passe qui vient d'être récoltée, derrière la coupe
                             exempt = true
                         -- [FP-DEBUT arracheuse-demi-tours] arracheuse : la machine entre en avant dans le rang derrière
                         -- son arracheur baissé, roues plus larges que le rang
-                        elseif ctx.rootTurn and not pose.reverse and m.a < 0 and not isTool[j]
+                        -- [FP arracheuse-coin-recul] coin d'arracheuse : aussi en recul (roues sur le début de la passe suivante)
+                        elseif (ctx.rootTurn and not pose.reverse or ctx.rootCorner) and m.a < 0 and not isTool[j]
                             and abs(-rx * tz.dz + rz * tz.dx) <= max(hw, (m.tw or 0) / 2 + C.CORRIDOR_TOL) + C.ROOT_ENTRY_SPILL
                             and rx * tz.dx + rz * tz.dz >= -reachFrom then
                             exempt = true
@@ -549,13 +561,15 @@ function C.sweep(ctx, m, poses, zone, frame)
                         elseif m.a < 0 and C.onEntrySwath(poses, i, tz, x, z, zone.halfW, reachFrom) then
                             -- coupe devant déjà entrée (baissée) dans la passe suivante : la machine suit sa coupe
                             exempt = true
-                        elseif zone.working and C.onToolPath(poses, i, x, z, zone.halfW) then
+                        elseif zone.working and C.onToolPath(poses, i, x, z, hwRoot) then
                             -- coin au travail : le tracteur roule sur la bande que l'outil récolte (ou vient de récolter)
                             exempt = true
                         end
                         -- [FP-DEBUT arracheuse-demi-tour-main] arracheuse, demi-tour au bout de la ligne : permis sur la
                         -- culture des rangs suivants, comme à la main
-                        if not exempt and ctx.rootTurn and ctx.liveTurn and m.a < 0 then
+                        -- [FP arracheuse-coin-debord] coin de fourrière d'arracheuse sans aucun chemin propre : roues
+                        -- permises sur la culture des tours suivants, en dernier recours seulement (ctx.cropLast)
+                        if not exempt and (ctx.rootTurn and ctx.liveTurn or ctx.rootCorner and ctx.cropLast) and m.a < 0 then
                             exempt = true
                         end
                         -- [FP-FIN arracheuse-demi-tour-main]

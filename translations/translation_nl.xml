@@ -253,6 +253,12 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Beperk ontlader tot het veld, wanneer deze actief aan het ontladen is" />
 		<text name="gui_ad_autoCallUnloaders" text="Call unloaders automatically" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Yes: the harvester picks a free tractor and trailer itself when it harvests without an unloader. No: only the unloaders chosen by the player." />
+		<text name="gui_ad_unloadCallMode" text="Harvester unloading" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallAuto" text="Automatic" />
+		<text name="gui_ad_unloadCallManual" text="Manual" />
+		<text name="gui_ad_unloadCallAutoHud" text="Unloading: Automatic (right click: Manual)" />
+		<text name="gui_ad_unloadCallManualHud" text="Unloading: Manual (left click: call a trailer to unload; right click: Automatic)" />
 		<text name="gui_ad_addSettingsToHUD"							text="Instellingen toevoegen aan HUD" />
 		<text name="gui_ad_addSettingsToHUD_tooltip"					text="Voegt knoppen toe aan de HUD om instellingen te wijzigen zonder dit menu te openen" />
 		<text name="gui_ad_iconSetToUse"								text="Logo personaliseren" />

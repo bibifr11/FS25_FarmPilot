@@ -85,6 +85,9 @@ source(Utils.getFilename("scripts/Utils/FarmPilotTraces.lua", g_currentModDirect
 if fileExists(Utils.getFilename("scripts/TestLogs/TestLogs.lua", g_currentModDirectory)) then -- logs de test par section : version de test seulement
     source(Utils.getFilename("scripts/TestLogs/TestLogsFunctions.lua", g_currentModDirectory))
     source(Utils.getFilename("scripts/TestLogs/TestLogs.lua", g_currentModDirectory))
+    if fileExists(Utils.getFilename("scripts/TestLogs/Releves.lua", g_currentModDirectory)) then -- relevés réels pour les rejeux hors jeu
+        source(Utils.getFilename("scripts/TestLogs/Releves.lua", g_currentModDirectory))
+    end
 end
 source(Utils.getFilename("scripts/AutoDrive.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Utils/AutoDriveVehicleData.lua", g_currentModDirectory))
@@ -130,6 +133,7 @@ source(Utils.getFilename("scripts/Events/TrailerSwapEvent.lua", g_currentModDire
 source(Utils.getFilename("scripts/Events/DeliverJobsEvent.lua", g_currentModDirectory)) -- Charger et livrer autonome : réglages envoyés au serveur
 source(Utils.getFilename("scripts/Events/HeaderTractorEvent.lua", g_currentModDirectory)) -- véhicule de la remorque porte-barre
 source(Utils.getFilename("scripts/Events/UnloaderPickEvent.lua", g_currentModDirectory)) -- (02/12) bennes choisies à la main
+source(Utils.getFilename("scripts/Events/UnloadCallEvent.lua", g_currentModDirectory)) -- (18/12) appel pour vider (vidage Manuel)
 source(Utils.getFilename("scripts/Events/SiloCompactEvent.lua", g_currentModDirectory)) -- fenêtre « Tassage du silo » : réglages, Démarrer / Arrêter
 source(Utils.getFilename("scripts/Events/LoaderEvent.lua", g_currentModDirectory)) -- (16/11) mode « Chargeur » : réglages du HUD
 source(Utils.getFilename("scripts/Events/DebugSettingsEvent.lua", g_currentModDirectory))
@@ -226,12 +230,15 @@ source(Utils.getFilename("scripts/Tasks/DriveToVehicleTaskFollow.lua", g_current
 source(Utils.getFilename("scripts/Tasks/DriveToVehicleTaskFieldPark.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/DriveToVehicleTaskTrack.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/EmptyHarvesterTask.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Tasks/EmptyHarvesterTaskStuck.lua", g_currentModDirectory)) -- [FP benne-coincee-demande] benne coincee : demande a l'arracheuse pleine
 source(Utils.getFilename("scripts/Tasks/WaitForCallTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/WaitForCallTaskFieldPark.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/WaitForCallTaskRoadside.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/ClearCropTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTask.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Sensors/ClearSense.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskClear.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskSenseClear.lua", g_currentModDirectory)) -- [FP benne-degagement-capteur] apres CatchCombinePipeTaskClear.lua
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskHandover.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskChopperRoute.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskChopperUTurn.lua", g_currentModDirectory))
@@ -301,6 +308,7 @@ source(Utils.getFilename("scripts/Modules/FieldParkModule.lua", g_currentModDire
 source(Utils.getFilename("scripts/Modules/FieldParkModuleHarvester.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModuleMemo.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModuleSearch.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Tasks/WaitForCallTaskPassSignal.lua", g_currentModDirectory)) -- [FP benne-signal-angle] benne qui gene : signal angle de la machine, apres FieldParkModuleSearch.lua et WaitForCallTaskFieldPark.lua
 source(Utils.getFilename("scripts/Modules/FieldParkModuleSameField.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModulePath.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModuleEntrance.lua", g_currentModDirectory))
@@ -322,6 +330,7 @@ source(Utils.getFilename("scripts/Modules/PathFinderModuleCrop.lua", g_currentMo
 source(Utils.getFilename("scripts/Modules/PathFinderModuleObstacles.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleGrid.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleVerify.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Modules/PathFinderModuleRootTurn.lua", g_currentModDirectory)) -- [FP benne-virage-racines] virages des bennes sur pommes de terre / betteraves
 source(Utils.getFilename("scripts/Modules/PathFinderModulePartial.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleGuided.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/PathFinderModuleEdge.lua", g_currentModDirectory))
@@ -405,6 +414,7 @@ source(Utils.getFilename("scripts/Modes/AutonomousHarvesterBuiltIn.lua", g_curre
 -- [FP-FIN Recolteuse-coupe-integree 1.4.2.9]
 source(Utils.getFilename("scripts/Modes/AutonomousUnloaderAutoPick.lua", g_currentModDirectory)) -- (16/11) machine au travail sans benne : tracteurs et remorques choisis et envoyés au champ
 source(Utils.getFilename("scripts/Modes/UnloaderPick.lua", g_currentModDirectory)) -- (02/12) bennes choisies à la main (clic droit sur le bouton Appel auto des bennes)
+source(Utils.getFilename("scripts/Modes/HarvestUnloadCall.lua", g_currentModDirectory)) -- (18/12) vidage de la moissonneuse Automatique / Manuel
 source(Utils.getFilename("scripts/Hud/HudHarvester.lua", g_currentModDirectory)) -- HUD Autonome moissonneuse / ensileuse : Champ, Barre, Champ suivant, Barre suivante
 source(Utils.getFilename("scripts/Hud/HudSilo.lua", g_currentModDirectory)) -- (16/11) HUD du mode « Tassage » : lignes Silo et Attente
 source(Utils.getFilename("scripts/Hud/HudLoader.lua", g_currentModDirectory)) -- (16/11) HUD du mode « Chargeur » : Prendre, Vider, Outil, Quantité
@@ -459,6 +469,8 @@ source(Utils.getFilename("scripts/Gui/SettingsPage.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Gui/SettingsPageSpeedMode.lua", g_currentModDirectory)) -- réglages affichés selon la limitation de vitesse choisie, voir SettingsPageSpeedMode.lua
 source(Utils.getFilename("scripts/Manager/TireChangeManager.lua", g_currentModDirectory)) -- pneus changés automatiquement (usure d'AutoSwitch)
 source(Utils.getFilename("scripts/Utils/RootHarvester.lua", g_currentModDirectory)) -- bennes des arracheuses : côté de la goulotte, sortie du champ, file du calcul
+source(Utils.getFilename("scripts/Modules/PathFinderModuleTrackMap.lua", g_currentModDirectory)) -- [FP benne-carte-passages] carte des passages des machines, trajet des bennes sans grille (apres RootHarvester.lua)
+source(Utils.getFilename("scripts/Modules/FieldParkModuleTrackMap.lua", g_currentModDirectory)) -- [FP benne-stationnement-carte] stationnement au champ par la carte des passages (apres PathFinderModuleTrackMap.lua et FieldParkModule*.lua)
 source(Utils.getFilename("scripts/Utils/TrailerCoverField.lua", g_currentModDirectory)) -- bâche des remorques : ouverte à l'entrée du champ, fermée à la sortie (15/11 : tous les modes)
 source(Utils.getFilename("scripts/Modes/AutonomousYardZone.lua", g_currentModDirectory)) -- mode Autonome : un seul tracteur à la fois dans la zone d'une place d'outils
 source(Utils.getFilename("scripts/Modes/SiloCompactor.lua", g_currentModDirectory)) -- silo couloir : bennes réparties sur la largeur, tracteur tasseur, silo fermé respecté
@@ -517,6 +529,7 @@ fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanSlit" -- (18/11) contour : petit
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanVines" -- (01/12) vigne : lignes du plan = couloirs entre les rangs
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanArms" -- [FP plan-bras] pulvérisateur à rampe : demi-largeur permise des bras le long du plan (obstacles, bord, îlots)
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanNarrow" -- [FP plan-etroit] pulvérisateur à rampe : passes en plus bras repliés dans les zones trop étroites pour la rampe
+fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanCourse" -- [FP plan-parcours-arracheuse] arracheuse : plan parcours seul, manœuvres calculées sur place
 fieldPlanFiles[#fieldPlanFiles + 1] = "FieldPlanGround" -- (18/11) contour du champ = sol de champ continu (champs labourés d'un seul tenant), le même pour plan, bordure et chemin
 for _, name in ipairs({"FieldPlanGenerator", "FieldPlanRemainder", "FieldPlanToolProfile", "FieldPlanStore", "FieldPlanPreview", "FieldPlanBorder", "FieldPlanTeamPreview", "FieldPlanWindow", "FieldPlanWindowAhead", "FieldPlanWindowDraw", "FieldPlanShown"}) do -- (17/11) fenêtre « Plan du champ » : FieldPlanWindow, FieldPlanWindowDraw ; (18/11) préparée à l'avance : FieldPlanWindowAhead ; bordure permise : FieldPlanBorder ; plan dessiné = plan conduit : FieldPlanShown
     fieldPlanFiles[#fieldPlanFiles + 1] = name
@@ -542,7 +555,7 @@ for _, name in ipairs({"AutonomousFieldWork", "AutonomousFieldWorkSource", "Auto
     if fileExists(file) then source(file) end
 end
 -- (17/11) récolte avec notre plan (moissonneuse, récolteuses ; jamais l'ensileuse) : trémie et goulotte, mode Autonome, signaux lus par les bennes
-for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketSense", "Tasks/FieldWorkTaskPocket", "Tasks/FieldWorkTaskPipe", "Tasks/FieldWorkTaskStartClear", "Tasks/FieldWorkTaskFieldAvoid", "Modes/AutonomousFieldWorkHarvest", "Modes/CombineUnloaderModeFpPlan", "Modes/CombineUnloaderModeVine"}) do -- (18/11) poche de vidage : FieldWorkTaskPocketSense (capteurs), FieldWorkTaskPocket (poche, recul de côté)
+for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketSense", "Tasks/FieldWorkTaskPocket", "Tasks/FieldWorkTaskPipe", "Tasks/FieldWorkTaskRadar", "Tasks/FieldWorkTaskTurnSense", "Tasks/FieldWorkTaskStartClear", "Tasks/FieldWorkTaskStartScript", "Tasks/FieldWorkTaskAngleSignal", "Tasks/FieldWorkTaskRootGuard", "Tasks/FieldWorkTaskPipeFold", "Tasks/FieldWorkTaskFieldAvoid", "Modes/AutonomousFieldWorkHarvest", "Modes/CombineUnloaderModeFpPlan", "Modes/CombineUnloaderModeVine"}) do -- (18/11) poche de vidage : FieldWorkTaskPocketSense (capteurs), FieldWorkTaskPocket (poche, recul de côté)
     local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory)
     if fileExists(file) then source(file) end
 end

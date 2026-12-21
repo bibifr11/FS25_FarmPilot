@@ -273,6 +273,9 @@ function ADHarvestManager.isHarvesterActive(harvester)
         local fillLevel, fillCapacity, _, fillFreeCapacity = AutoDrive.getObjectFillLevels(harvester)
         local fillPercent = fillCapacity > 0 and (fillLevel / fillCapacity) or 0
         local reachedPreCallLevel = fillPercent >= AutoDrive.getSetting("preCallLevel", harvester)
+        if ADUnloadCall ~= nil and ADUnloadCall.isManual(harvester) then -- (18/12) vidage Manuel : bouton du HUD ou goulotte sortie, voir Modes/HarvestUnloadCall.lua
+            reachedPreCallLevel = ADUnloadCall.manualReached(harvester)
+        end
         local isAlmostFull = fillPercent >= ADHarvestManager.MAX_PREDRIVE_LEVEL or fillFreeCapacity < 0.1
 
         -- Only chase the rear on low fill levels of the combine. This should prevent getting into unneccessarily tight spots for the final approach to the pipe.

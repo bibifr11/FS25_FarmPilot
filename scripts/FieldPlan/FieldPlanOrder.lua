@@ -68,6 +68,13 @@ O.VINE_PLAN_TURNS = false -- (05/12) vigne : aucun demi-tour dans le plan (ni ap
 -- essai, ni raccourci de ligne), seulement le repère liveTurn ; calculé sur place au bout de la ligne
 O.PLAN_TURNS = false
 -- [FP-FIN plan-lignes-seules]
+-- [FP-DEBUT plan-sans-manoeuvre] toutes les machines hors vigne : aucune manœuvre de coin ni de passage de tour dans le
+-- plan ; virage de fourrière jusqu'à CORNER_STOP_DEG arrondi au rayon de braquage, outil baissé ; plus fermé : point
+-- d'arrêt (planStop) et repère liveTurn, la manœuvre est calculée sur place par la machine
+O.PLAN_CORNERS = false
+O.CORNER_STOP_DEG = 45
+O.CORNER_ARC_STEP = 1.0   -- m entre deux points d'un virage arrondi
+-- [FP-FIN plan-sans-manoeuvre]
 O.LIVE_TURNS = true       -- (23/11, 1.2.5.0) demi-tours de bout de ligne calculés sur place, pas écrits dans le plan
 O.EXACT_MAX_BLOCKS = 10
 O.SQUARE_SIZE = 20
@@ -805,6 +812,83 @@ function O.sideEntryAdvance(bld, to, h1)
     return 0
 end
 
+-- [FP-DEBUT plan-sans-manoeuvre]
+-- repère de manœuvre LIVE_MARK m après le dernier point posé, au cap h0 : point d'arrêt (planStop) pour un coin, point
+-- de manœuvre (planTurn) pour un bout de ligne ou un passage de tour ; mêmes repères que FieldPlanCourse.lua
+function O.turnMark(bld, h0, why)
+    local b = bld:last()
+    if b == nil then
+        return
+    end
+    if why == "coin" then
+        b.planStop = true
+    else
+        b.planTurn = true
+    end
+    bld:point(b.x + O.LIVE_MARK * math.cos(h0), b.z + O.LIVE_MARK * math.sin(h0), "turn",
+        { liveTurn = true, maneuver = "live", preview = {}, courseMark = why })
+    bld.stats.liveOnly = (bld.stats.liveOnly or 0) + 1
+end
+
+-- longueur droite déjà posée, outil baissé, derrière le dernier point (cap h0, même passe)
+function O.straightBehind(bld, p, h0)
+    local wps = bld.wps
+    local far = 0
+    for k = #wps, 1, -1 do
+        local w = wps[k]
+        if w.row ~= bld.pass or w.kind ~= "headland" then
+            break
+        end
+        local dx, dz = p.x - w.x, p.z - w.z
+        local along = dx * math.cos(h0) + dz * math.sin(h0)
+        if along < far - 0.01 or math.abs(-dx * math.sin(h0) + dz * math.cos(h0)) > O.MERGE then
+            break
+        end
+        far = along
+        if w.lower then
+            break
+        end
+    end
+    return far
+end
+
+-- coin d'un tour sans manœuvre calculée : arrondi au rayon de braquage (virage peu fermé, ou coins « arrondi » choisis),
+-- s'il a la place sur les deux côtés ; sinon point d'arrêt au sommet et repère, le côté suivant repart du sommet
+function O.cornerPlain(bld, p, h0, h1, o)
+    local turn = G().wrap(h1 - h0)
+    local phi = math.abs(turn)
+    local R = bld.radius or 0
+    local ring = { ring = o.ring, island = o.island }
+    if phi <= math.rad(O.CORNER_STOP_DEG) or bld.job.cornerStyle == "arrondi" then
+        local t = R * math.tan(math.min(phi, math.rad(179)) / 2)
+        if t <= O.straightBehind(bld, p, h0) + 0.05 and t <= (o.fanAhead or 0) + 0.05 then
+            local wps = bld.wps
+            local sx, sz = p.x - t * math.cos(h0), p.z - t * math.sin(h0)
+            while #wps > 1 and wps[#wps].row == bld.pass and not wps[#wps].lower
+                and (wps[#wps].x - sx) * math.cos(h0) + (wps[#wps].z - sz) * math.sin(h0) > 0.05 do
+                wps[#wps] = nil
+            end
+            bld:lineTo(sx, sz, "headland", ring, O.HEADLAND_STEP)
+            local sg = turn > 0 and 1 or -1
+            local cx, cz = sx - sg * R * math.sin(h0), sz + sg * R * math.cos(h0)
+            local n = math.max(1, math.ceil(R * phi / O.CORNER_ARC_STEP))
+            for k = 1, n do
+                local h = h0 + turn * k / n
+                bld:point(cx + sg * R * math.sin(h), cz - sg * R * math.cos(h), "headland", ring)
+            end
+            return
+        end
+    end
+    o.corner = true
+    bld:lineTo(p.x, p.z, "headland", o, O.HEADLAND_STEP)
+    bld:last().raise = true
+    O.turnMark(bld, h0, "coin")
+    bld:point(p.x, p.z, "headland", { ring = o.ring, island = o.island, lower = true })
+    plog("coin (%.1f, %.1f) du tour %s, virage %.0f° : point d'arrêt, manœuvre calculée sur place", p.x, p.z,
+        tostring(o.ring or o.island), math.deg(phi))
+end
+-- [FP-FIN plan-sans-manoeuvre]
+
 function O.maneuver(bld, from, h0, to, h1, nextEnd)
     local to0 = to
     local adv = O.sideEntryAdvance(bld, to, h1)
@@ -830,9 +914,7 @@ function O.maneuver(bld, from, h0, to, h1, nextEnd)
     -- [FP-DEBUT plan-lignes-seules] toutes les machines comme la vigne : le plan ne range que les passes ; au bout de la
     -- ligne un repère seul, le demi-tour est calculé sur place depuis la vraie pose de la machine
     if not O.PLAN_TURNS then
-        local mx, mz = from.x + O.LIVE_MARK * math.cos(h0), from.z + O.LIVE_MARK * math.sin(h0)
-        bld:point(mx, mz, "turn", { liveTurn = true, maneuver = "live", preview = {} })
-        bld.stats.liveOnly = (bld.stats.liveOnly or 0) + 1
+        O.turnMark(bld, h0, "bout de ligne") -- [FP plan-sans-manoeuvre]
         plog("bout de ligne (%.1f, %.1f) cap %.0f° -> début (%.1f, %.1f) cap %.0f° : demi-tour calculé sur place, pas dans le plan",
             from.x, from.z, math.deg(h0), to.x, to.z, math.deg(h1))
         return to, false
@@ -2219,6 +2301,11 @@ end
 
 function O.corner(bld, p, h0, h1, nextP, o)
     local geo = G()
+    -- [FP plan-sans-manoeuvre] coin sans manœuvre calculée dans le plan
+    if not O.PLAN_CORNERS and bld.job.vine == nil then
+        O.cornerPlain(bld, p, h0, h1, o)
+        return
+    end
     local _, rootTurned = O.rootPocketUnit(bld, p, h0, h1, nextP, o) -- [FP arracheuse-coin-poche] arracheuse, 1er tour : coin dégagé d'abord
     if rootTurned then
         return -- [FP arracheuse-coin-braque] virage braqué déjà posé, la ligne suivante continue
@@ -2998,6 +3085,8 @@ function O.ring(bld, path, start, ringIndex, island, down)
             bld.cornerConcave = nil
             -- [FP-FIN plan-coin-rentrant]
             bld.cornerRoom = nil
+        elseif i == 1 and last ~= nil and last.liveTurn then
+            bld:point(p.x, p.z, "headland", o) -- [FP plan-sans-manoeuvre] départ après un repère : la machine y va seule
         elseif not back then
             bld:lineTo(p.x, p.z, "headland", o, O.HEADLAND_STEP)
         end
@@ -3094,7 +3183,8 @@ end
 -- RING_LINK_DEG° ni à son départ ni à son arrivée. Sinon le tour fini est prolongé sur son propre tracé (déjà
 -- travaillé : double passage, rien de laissé), par pas de RING_LINK_STEP m et au plus RING_LINK_MAX m, jusqu'à ce
 -- que la diagonale passe (après le coin). Un coin à manœuvre sur le prolongement : pas de prolongement.
--- Renvoie le point de départ du tour suivant et la liste des points du prolongement (ou nil).
+-- Renvoie le point de départ du tour suivant, la liste des points du prolongement (ou nil) et true si la diagonale
+-- tourne trop (passage à faire par la machine : repère de manœuvre, voir O.ringSeries).
 O.RING_LINK_DEG = 35
 O.RING_LINK_STEP = 2
 O.RING_LINK_MAX = 80
@@ -3123,7 +3213,7 @@ function O.ringLink(bld, prev, ring, cur, adv)
         if p.corner then
             plog("passage au tour %s : diagonale à %.0f° / %.0f°, tour %s avec coin à manœuvre : laissée telle quelle",
                 tostring(ring.index), math.deg(a1), math.deg(a2), tostring(ring.index))
-            return start, nil
+            return start, nil, true
         end
     end
     local cum = geo.cumul(prev.path)
@@ -3145,7 +3235,7 @@ function O.ringLink(bld, prev, ring, cur, adv)
                 if pts[k].corner then
                     plog("passage au tour %s : diagonale à %.0f° / %.0f°, coin à manœuvre sur le prolongement : laissée telle quelle",
                         tostring(ring.index), math.deg(a1), math.deg(a2))
-                    return start, nil
+                    return start, nil, true
                 end
                 done = done + l
                 ext[#ext + 1] = pts[k]
@@ -3159,7 +3249,7 @@ function O.ringLink(bld, prev, ring, cur, adv)
     end
     plog("passage au tour %s : diagonale à %.0f° / %.0f°, aucun prolongement de moins de %.0f m ne la redresse : laissée telle quelle",
         tostring(ring.index), math.deg(a1), math.deg(a2), maxExt)
-    return start, nil
+    return start, nil, true
 end
 
 -- suite de tours enchaînés outil baissé (diagonale vers le tour suivant, un peu en avant), levée à la fin
@@ -3168,17 +3258,28 @@ function O.ringSeries(bld, rings, from, advance, down)
     for i, ring in ipairs(rings) do
         local function oneRing()
             -- départ du tour et prolongement du tour d'avant : dans le morceau gardé (trace écrite une seule fois)
-            local start, ext = cur, nil
+            local start, ext, sharp = cur, nil, false
             if i > 1 then
-                start, ext = O.ringLink(bld, rings[i - 1], ring, cur, O.ringAdvance(bld, ring, advance))
+                start, ext, sharp = O.ringLink(bld, rings[i - 1], ring, cur, O.ringAdvance(bld, ring, advance))
             end
+            -- [FP-DEBUT plan-sans-manoeuvre] passage trop fermé pour une diagonale outil baissé : outil levé, repère de
+            -- manœuvre, la machine rejoint seule le tour suivant
+            local passMark = sharp == true and not O.PLAN_CORNERS and bld.job.vine == nil and #bld.wps > 1
+            if passMark then
+                local b = bld:last()
+                local a = bld.wps[#bld.wps - 1]
+                b.raise = true
+                O.turnMark(bld, G().heading(a, b), "tour suivant")
+                plog("passage au tour %s : repère de manœuvre, calculée sur place", tostring(ring.index))
+            end
+            -- [FP-FIN plan-sans-manoeuvre]
             if ext ~= nil then
                 for _, p in ipairs(ext) do
                     bld:lineTo(p.x, p.z, "headland", { ring = rings[i - 1].index }, O.HEADLAND_STEP)
                 end
             end
             bld.ringBounds = ring.bounds
-            O.ring(bld, ring.path, start, ring.index, nil, down or i > 1)
+            O.ring(bld, ring.path, start, ring.index, nil, (down or i > 1) and not passMark)
             bld.ringBounds = nil
             local l = bld:last()
             if l ~= nil and i == #rings then
@@ -4717,6 +4818,12 @@ function O.assemble(job, v, tick)
         end
         bld:last().raise = true
     end
+    -- [FP-DEBUT plan-sans-manoeuvre] points de début et de fin du parcours
+    if job.vine == nil and #bld.wps > 0 then
+        bld.wps[1].planStart = true
+        bld.wps[#bld.wps].planEnd = true
+    end
+    -- [FP-FIN plan-sans-manoeuvre]
     O.tractorPositions(bld.wps, v.offsetX or 0)
     if tick then
         tick(2 * #bld.wps)

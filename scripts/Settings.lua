@@ -299,8 +299,8 @@ AutoDrive.settings.pipeOffset = {
         "4.75 m",
         "5.0 m"
     },
-    default = 41,
-    current = 41,
+    default = 37, -- 0 m : la place décidée (moissonneuse : milieu de la benne ; arracheuse : bord de la benne)
+    current = 37,
     text = "gui_ad_pipe_offset",
     tooltip = "gui_ad_pipe_offset_tooltip",
     translate = false,
@@ -2159,6 +2159,21 @@ function AutoDrive.readVehicleSettingsFromXML(vehicle, xmlFile, key)
                 end
             end
         end
+    end
+end
+
+-- décalage de la goulotte : 0,20 m était l'ancien défaut, enregistré dans chaque véhicule sans que le joueur l'ait
+-- choisi. Il passe une fois à 0 (la place décidée) ; un 0,20 m choisi ensuite par le joueur est gardé (fpPipeZero)
+AutoDrive.FP_PIPE_OLD = 41
+function AutoDrive.fpPipeZero(vehicle, xmlFile, key)
+    local ad = vehicle ~= nil and vehicle.ad or nil
+    if ad == nil or ad.settings == nil then
+        return
+    end
+    local done = xmlFile ~= nil and xmlFile:hasProperty(key) and xmlFile:getValue(key .. "#fpPipeZero") == true
+    local s = ad.settings.pipeOffset
+    if not done and s ~= nil and s.current == AutoDrive.FP_PIPE_OLD and s.userDefault ~= AutoDrive.FP_PIPE_OLD then
+        s.current = s.default
     end
 end
 

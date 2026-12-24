@@ -795,6 +795,9 @@ function FieldWorkTask:endLeg()
             self:invalidRecalc()
             return
         end
+        if leg.toolEv ~= nil then -- [FP angles-toutes-machines] baisse ou levée pas encore faite au bout du tronçon
+            self:angleToolEnd(leg)
+        end
         if leg.angleDown and self.toolCmd ~= "down" then -- [FP arracheuse-nettoyage-angle] recul fini : outil rebaissé
             self:toolDown("nettoyage de l'angle", self.joinIdx)
         end
@@ -1128,7 +1131,7 @@ function FieldWorkTask:handleLower(kmh)
     if self.missedLower ~= nil and (i == nil or i > self.idx - 1) and self:catchUpLower() then
         return nil
     end
-    if i == nil then
+    if i == nil or i == self.bareHold then -- [FP angles-toutes-machines] coin sans repère : baisse après la manœuvre
         return nil
     end
     -- [FP-DEBUT Vigne-baisse-apres-porte 1.5.7.9]
@@ -1573,13 +1576,17 @@ function FieldWorkTask:driveLeg(dt)
         if not entryBack and not leg.virtual and leg.k1 ~= nil and self.wps[leg.k1] ~= nil and self.wps[leg.k1].rootEntry == true then
             entryBack = true
         end
+        if leg.fieldOff then
+            entryBack = true -- [FP angles-toutes-machines] « limité au champ » pas contrôlé pour cette manœuvre
+        end
         if entryBack then
             -- rien : le tracteur sort par l'entrée, la coupe reste au bord
         elseif wasT == true and not inT then
             why = string.format("tracteur hors du champ en (%.1f, %.1f)", px, pz)
         elseif wasO == true and not inO then
             why = string.format("outil hors du champ en (%.1f, %.1f)", ox, oz)
-        elseif (leg.reverse or leg.virtual) and abs(e) > FieldWorkTask.MAX_DEVIATION and s > 0 and s < sEnd then
+        elseif (leg.reverse or leg.virtual) and s > 0 and s < sEnd
+            and abs(e) > ((leg.angle and not leg.reverse) and FieldWorkTask.OFF_PLAN or FieldWorkTask.MAX_DEVIATION) then -- angle en avant : comme un coin du plan
             why = string.format("%.1f m d'écart au tracé", abs(e))
         end
         if why ~= nil then
@@ -1687,6 +1694,12 @@ function FieldWorkTask:driveLeg(dt)
         return
     end
 
+    if leg.toolEv ~= nil and self:angleTool(leg, s, kmh) then -- [FP angles-toutes-machines] outil attendu avant de travailler
+        io:hold(dt)
+        self:setState("outil")
+        self:noteWait("outil pas encore baissé au début du rang")
+        return
+    end
     local speed = self:legSpeed(leg, s)
     if leg.cusp then
         speed = F.stopSpeed(sEnd - s, speed)
@@ -2695,6 +2708,9 @@ function FieldWorkTask:reverseEndRecalc(leg)
         return false
     end
     self.revEndFix[L] = n
+    if self.rootKHere ~= nil and self:rootKHere(L, "recul fini de travers") then -- [FP arracheuse-demi-tour-depuis-ici]
+        return true
+    end
     local saved = self.queue
     self.queue = {}
     local ok, done = pcall(self.catalogDetour, self, L)
@@ -2880,6 +2896,11 @@ function FieldWorkTask:update(dt)
         self:vineCalcStep()
         return
     end
+    if self.turnCalc ~= nil then -- [FP angles-toutes-machines] manœuvre en cours de calcul : arrêté
+        self.io:hold(dt)
+        self:turnCalcStep()
+        return
+    end
     if st == "obstacle" or st == "obstacle_demi_tour" or st == "bloque" then
         self:updateObstacle(dt)
         return
@@ -2961,6 +2982,9 @@ function FieldWorkTask:update(dt)
         self.io:hold(dt)
         self:onObstacle(o)
         return
+    end
+    if self.angleAhead ~= nil then -- [FP angles-toutes-machines] prochain angle préparé en roulant
+        self:angleAhead()
     end
     self:driveLeg(dt)
 end

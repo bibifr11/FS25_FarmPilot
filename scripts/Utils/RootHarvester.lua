@@ -115,6 +115,20 @@ function ADRootHarvester.isRoot(combine)
 end
 
 -- l'arracheuse de la benne (celle qu'elle vide, sinon la dernière)
+-- true : moissonneuse à trémie (prend une céréale), ni ensileuse, ni canne, ni machine attelée à l'envers
+function ADRootHarvester.isGrain(combine)
+    if combine == nil or combine.ad == nil or combine.ad.isChopper or combine.ad.isAutoAimingChopper or combine.ad.isFixedPipeChopper
+        or combine.ad.isSugarcaneHarvester or combine.ad.isReverseAttached then
+        return false
+    end
+    return not ADRootHarvester.isRoot(combine) and combine.ad.fpIsRoot == false
+end
+
+-- true : arracheuse ou moissonneuse, vidage à l'arrêt surveillé (EmptyHarvesterTask : ADRootLane.stay, FH.rootUnloader)
+function ADRootHarvester.isEmptiedAtStop(combine)
+    return ADRootHarvester.isRoot(combine) or ADRootHarvester.isGrain(combine)
+end
+
 function ADRootHarvester.harvesterOf(vehicle)
     if vehicle == nil or vehicle.ad == nil then
         return nil

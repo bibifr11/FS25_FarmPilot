@@ -208,6 +208,10 @@ function T:startJoin(...)
     if self.io ~= nil then
         self.io.fpCorridors = nil
     end
+    local j, _, why = ...
+    if self.rootKHereJoin ~= nil and self:rootKHereJoin(j, why) then -- [FP arracheuse-demi-tour-depuis-ici]
+        return
+    end
     return baseStartJoin(self, ...)
 end
 

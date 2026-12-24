@@ -16,6 +16,7 @@ CombineUnloaderMode.STATE_REVERSE_FROM_BAD_LOCATION = {}
 
 CombineUnloaderMode.MAX_COMBINE_FILLLEVEL_CHASING = 101
 CombineUnloaderMode.STATIC_X_OFFSET_FROM_HEADER = 1 -- m beyond the header tip (23/10: 0 m is impossible)
+CombineUnloaderMode.SIDE_GAP = 0.2 -- m between the two vehicles side by side (it came from the pipe offset, now 0 by default)
 
 function CombineUnloaderMode:new(vehicle)
     local o = CombineUnloaderMode:create()
@@ -589,7 +590,7 @@ function CombineUnloaderMode:getSideChaseOffsetX()
     local unloaderWidest = self.vehicle.size.width
     local headerExtra = math.max((AutoDrive.getFrontToolWidth(self.combine) - self.combine.size.width) / 2, 0)
 
-    local sideChaseTermPipeIn = self.combine.size.width / 2 + unloaderWidest / 2 + headerExtra
+    local sideChaseTermPipeIn = self.combine.size.width / 2 + unloaderWidest / 2 + headerExtra + CombineUnloaderMode.SIDE_GAP
     local sideChaseTermPipeOut = AutoDrive.getPipeLength(self.combine)
     -- Some combines fold up their pipe so tight that targeting it could cause a collision.
     -- So, choose the max between the two to avoid a collison
@@ -617,7 +618,7 @@ function CombineUnloaderMode:getSideChaseOffsetX_new()
     local unloaderWidest = self.vehicle.size.width
     local headerExtra = math.max((AutoDrive.getFrontToolWidth(self.combine) - self.combine.size.width) / 2, 0)
 
-    local sideChaseTermPipeIn = self.combine.size.width / 2 + unloaderWidest / 2 + headerExtra
+    local sideChaseTermPipeIn = self.combine.size.width / 2 + unloaderWidest / 2 + headerExtra + CombineUnloaderMode.SIDE_GAP
     -- Some combines fold up their pipe so tight that targeting it could cause a collision.
     -- So, choose the max between the two to avoid a collison
     local sideChaseTermX = 0

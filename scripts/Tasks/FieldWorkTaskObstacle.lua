@@ -322,6 +322,9 @@ function T:onLiveTurn(b0, b1, name)
     if self.cornerClean ~= nil and self:cornerClean(b0, b1) then -- [FP arracheuse-nettoyage-angle]
         return
     end
+    if self.liveAngleAt ~= nil and self:liveAngleAt(b0) and self:liveAngleGo(b0, b1) then -- [FP angles-toutes-machines]
+        return
+    end
     if self:vineBackToStake(b0) then -- [FP Vigne-recul-au-piquet]
         return
     end
@@ -1100,6 +1103,9 @@ function T:innerCornerStart(b0, b1)
     if self.innerCornerOff ~= nil and self.innerCornerOff[b0] then
         return nil
     end
+    if self.liveAngleAt ~= nil and self:liveAngleAt(b0) then -- [FP angles-toutes-machines] FieldWorkTaskAngles.lua
+        return self:liveAngleStart(b0, b1)
+    end
     local g = self:innerCornerGeom(b0, b1)
     if g == nil then
         return nil
@@ -1170,6 +1176,9 @@ end
 
 -- lancé au départ (coupe vers Lb avant l'angle) : écart en biais, grand virage, suite du plan ; true si lancé
 function T:innerCornerSwing(b0, b1)
+    if self.liveAngleAt ~= nil and self:liveAngleAt(b0) then -- [FP angles-toutes-machines] FieldWorkTaskAngles.lua
+        return self:liveAngleGo(b0, b1)
+    end
     local g = self:innerCornerGeom(b0, b1)
     if g == nil then
         return false
@@ -1649,6 +1658,13 @@ function T:catalogDetour(L)
         if ok and cand ~= nil and cand.valid ~= false then
             log("%s : vigne : manœuvre %s, %.1f m droits dans l'axe du rang avant son début", self:name(), tostring(cand.kind), cand.entryMin or 0)
         end
+    elseif not vine and not ctx.rootTurn and self.turnBest ~= nil then -- [FP angles-toutes-machines] réglages et radar
+        local used, free
+        ok, cand, why, used, free = self:turnBest(ctx, L)
+        if ok == "suite" then
+            return true -- essai suivant à l'image suivante (FieldWorkTask:update -> T:turnCalcStep)
+        end
+        ctx, self.turnFieldOff = used, free or nil
     else
         ok, cand, why = pcall(M.best, ctx)
     end
@@ -1791,8 +1807,10 @@ function T:queueDetourPoints(L, pts, kind, sideX)
     local g = self.geo
     local w = self.wps[L]
     local cand = { kind = kind }
+    local fieldOff = self.turnFieldOff -- [FP angles-toutes-machines] limité au champ : pas contrôlé pour cette manœuvre
+    self.turnFieldOff = nil
     -- jamais hors du champ (et de sa bordure permise)
-    if self.io.onField ~= nil then
+    if self.io.onField ~= nil and not fieldOff then
         -- outil de côté (prétailleuse) : ses brosses longent le rang, le rang ne compte que pour le tracteur
         local io = self.io
         local sideRows = sideX ~= nil and io.opts ~= nil and io.opts.vineRows or nil
@@ -1827,6 +1845,7 @@ function T:queueDetourPoints(L, pts, kind, sideX)
                 end
             end
             legs[#legs + 1] = self:virtualLeg(list, curRev, mode, "détour", curRev and F.REVERSE_SPEED or F.TURN_SPEED, true)
+            legs[#legs].fieldOff = fieldOff
             legs[#legs].catalog = true -- (23/11, 1.2.5.0) suivi comme une manœuvre du plan (FieldWorkTask:driveLeg)
         end
     end
@@ -2228,6 +2247,7 @@ T.Y_AXLE_BACK = 1.5          -- m : essieu arrière à 1,5 m en avant de l'arri�
 T.Y_IN = 10                  -- m d'arracheur dans le rang avant de rendre la main au suivi du rang
 T.Y_IN_MAX = 25              -- m : main rendue au plus tard
 T.Y_IN_FAST = 3              -- m : main rendue dès 3 m si outil au travail et machine bien dans l'axe
+T.Y_IN_ROW = 0.3             -- m : milieu des repères à ça après le début du rang du plan : main rendue aussi (mêmes conditions)
 T.Y_ALIGN_FAST = math.rad(2) -- ° : machine à 2° de l'axe au plus pour la main rendue tôt
 T.Y_LAT_FAST = 0.10          -- m : milieu de la zone de travail à 10 cm de l'axe au plus pour la main rendue tôt
 T.Y_ALIGN = math.rad(5)      -- machine dans l'axe à 5° près pour rendre la main
@@ -2289,7 +2309,7 @@ local function yZonePen(Y, s, z, mg)
     local dx, dy = z.x - s.x, -z.z - s.y
     local a = dx * c + dy * sn
     local b = -dx * sn + dy * c
-    local ea = math.max(0, a - (Y.fm + mg), -(Y.rear + mg) - a)
+    local ea = math.max(0, a - ((Y.front or Y.fm) + mg), -(Y.rear + mg) - a)
     local eb = math.max(0, math.abs(b) - (Y.half + mg))
     return (z.radius or 1) - math.sqrt(ea * ea + eb * eb)
 end
@@ -2318,7 +2338,9 @@ local function yZoneList(Y)
         t[#t + 1] = z
     end
     for _, z in ipairs(Y.rz or {}) do -- [FP arracheuse-demi-tour-radar] objets vus par le radar
-        t[#t + 1] = z
+        if not (Y.noEngin and z.kind == "engin") then -- [FP arracheuse-attend-engin] essai à blanc sans les engins
+            t[#t + 1] = z
+        end
     end
     return t
 end
@@ -2331,7 +2353,7 @@ function T:yOk(Y, s, entering, mg)
     local io = self.io
     local c, sn = math.cos(s.th), math.sin(s.th)
     mg = mg or 0
-    for _, off in ipairs({ Y.fm, 0, -Y.rear }) do
+    for _, off in ipairs({ Y.fieldFront or Y.front or Y.fm, 0, -Y.rear }) do
         for _, q in ipairs({ -Y.half, Y.half }) do
             local qm = q + (q > 0 and mg or -mg)
             local om = off < 0 and off - mg or off
@@ -2403,7 +2425,7 @@ function T:eSim(Y, c)
             psi2 = yPsi(Y, s0)
             n = n + 1
         end
-        pre = math.max(0, yRow(Y, s0, Y.fm) + T.E_GAP + 0.2) + (c.add or 0)
+        pre = math.max(0, yRow(Y, s0, Y.fk or Y.fm) + T.E_GAP + 0.2) + (c.add or 0)
         if pre > T.E_PRE_MAX + (Y.cropBack or 0) then -- [FP arracheuse-demi-tour-bord-biais] + recalage sur la culture
             return nil, "avance"
         end
@@ -2501,18 +2523,18 @@ function T:eSim(Y, c)
     -- recul droit si l'arracheur a passé le début du rang
     addPt("eback")
     local back = 0
-    local aF = yRow(Y, s, Y.fm)
+    local aF = yRow(Y, s, Y.fk or Y.fm)
     while aF > -T.E_GAP do
         local ok, why = step("eback", -T.Y_DS, 0)
         if not ok then return late(why) end
         back = back + T.Y_DS
-        aF = yRow(Y, s, Y.fm)
+        aF = yRow(Y, s, Y.fk or Y.fm)
         if back > T.E_BACK_MAX then return late("recul droit") end
     end
     local pose = yCopy(s)
     -- entrée : milieu de la zone de travail conduit sur l'axe jusqu'à Y_IN m dans le rang
     addPt("ein")
-    for i = 1, math.floor((T.Y_IN + Y.fm + 10) / T.Y_DS) do
+    for i = 1, math.floor((T.Y_IN + (Y.fk or Y.fm) + 10) / T.Y_DS) do
         yMove(s, T.Y_DS, yFrac(Y, s) / Y.R)
         addPt("ein")
         if i % 3 == 0 then
@@ -2548,6 +2570,85 @@ function T:yDrawRefs(Y)
     end
 end
 
+-- [FP-DEBUT arracheuse-coupe-reelle]
+-- m entre le point suivi de l'outil (ox, oz : milieu des repères) et la coupe (repères avant), dans l'axe ; 0 si illisible
+function T:rootCutAhead(ox, oz, hx, hz)
+    local tool = self.io.mainTool
+    if tool == nil or tool.getAIMarkers == nil or getWorldTranslation == nil then
+        return 0
+    end
+    local ok, l, r = pcall(tool.getAIMarkers, tool)
+    if not ok or l == nil or r == nil then
+        return 0
+    end
+    local lx, _, lz = getWorldTranslation(l)
+    local rx, _, rz = getWorldTranslation(r)
+    return F.clamp(((lx + rx) / 2 - ox) * hx + ((lz + rz) / 2 - oz) * hz, 0, 8)
+end
+-- [FP-FIN arracheuse-coupe-reelle]
+
+-- demi-tour dans la fourrière vers le rang qui commence au point L, machine en (px, pz), cap (hx, hz) : mesures de la
+-- machine, début et axe du rang, obstacles, réglages, bord de la culture
+function T:rootKMake(L, w, dx, dz, px, pz, hx, hz, ox, oz, fm, side)
+    local v = self.vehicle
+    local size = v ~= nil and v.size or nil
+    local rear, half = T.Y_REAR, T.Y_HALF
+    -- [FP-DEBUT arracheuse-coupe-reelle] le point suivi de l'outil est le milieu des repères (coupe et ramasseuse) : la
+    -- coupe est plus en avant (2,75 m, Varitron). Elle compte pour le début du rang (recul, baisse) et l'avant de la machine
+    local fk = fm + self:rootCutAhead(ox, oz, hx, hz)
+    local front = fk
+    if size ~= nil then
+        local len = tonumber(size.length) or 0
+        if v.rootNode ~= nil and getWorldTranslation ~= nil and tonumber(size.lengthOffset) ~= nil then
+            -- gabarit de la fiche, centré sur le nœud racine (1,5 m devant le point de conduite, Varitron)
+            local rx, _, rz = getWorldTranslation(v.rootNode)
+            front = math.max(front, len / 2 + size.lengthOffset + (rx - px) * hx + (rz - pz) * hz)
+        end
+        rear = math.max(rear, len - front)
+        half = math.max(half, (tonumber(size.width) or 0) / 2)
+    end
+    -- [FP-FIN arracheuse-coupe-reelle]
+    -- milieu de la zone de travail : entre les repères avant (arracheur) et le repère arrière
+    local back = 0
+    local tool = self.io.mainTool
+    if tool ~= nil and tool.getAIMarkers ~= nil and getWorldTranslation ~= nil then
+        local okM, _, _, mb = pcall(tool.getAIMarkers, tool)
+        if okM and mb ~= nil then
+            local bx, _, bz = getWorldTranslation(mb)
+            back = math.max(0, math.min(fm, (ox - bx) * hx + (oz - bz) * hz))
+        end
+    end
+    local fc = math.max(1, fm - back / 2)
+    local width = tonumber(self.geo.width) or 3
+    local R = self.ktR or (v ~= nil and v.fpKtR) or tonumber(self.geo.profile ~= nil and self.geo.profile.turnRadius) or 6.2
+    if self.toolCmd == "down" then
+        self:toolUp("demi-tour dans la fourrière", self.idx)
+    end
+    local Y = { L = L, side = side, fm = fm, fk = fk, front = front, fc = fc, rear = rear, half = half, R = R, rearAxle = math.max(1, rear - T.Y_AXLE_BACK),
+        zones = self.obstacleZones, sx = w.x, sy = -w.z, ux = dx, uy = -dz,
+        row = w.row, ci = 0, rowHalf = width / 2 + T.Y_ROW_MARGIN }
+    Y.cx, Y.cy, Y.cux, Y.cuy = px, -pz, hx, -hz -- couloir du rang qu'elle vient de finir
+    self:radarTurnZones(Y, true) -- [FP arracheuse-demi-tour-radar]
+    self:rootTurnModes(Y) -- [FP arracheuse-demi-tour-fourriere]
+    self:rootCropStart(Y, width) -- [FP arracheuse-demi-tour-bord-biais]
+    -- début du rang suivant plus loin que le bout de celui-ci (bord en biais) : de combien, et à quelle distance de côté
+    Y.dEnd = math.max(0, (Y.sx - Y.cx) * Y.cux + (Y.sy - Y.cy) * Y.cuy - fm)
+    Y.latN = -(Y.sx - Y.cx) * Y.cuy + (Y.sy - Y.cy) * Y.cux
+    -- [FP arracheuse-coupe-reelle] coupe déjà au-dessus du bord au départ : le bord du champ compte pour le milieu des
+    -- repères, comme avant ; obstacles : toujours la machine entière
+    local io = self.io
+    if io.onField ~= nil then
+        local lx, lz = F.left(hx, hz)
+        local d = Y.front + T.E_MARGIN
+        for _, q in ipairs({ -Y.half - T.E_MARGIN, Y.half + T.E_MARGIN }) do
+            if not io:onField(px + hx * d + lx * q, pz + hz * d + lz * q) then
+                Y.fieldFront = Y.fm
+            end
+        end
+    end
+    return Y
+end
+
 function T:rootKTurn(L)
     if not T.KT_ON or self.opts == nil or self.opts.vineRows ~= nil or self.geo == nil or self.geo.trailed then
         return false
@@ -2579,39 +2680,7 @@ function T:rootKTurn(L)
         log("%s : demi-tour dans la fourrière : arracheur pas devant (%.1f m), demi-tour du catalogue", self:name(), fm)
         return false
     end
-    local v = self.vehicle
-    local size = v ~= nil and v.size or nil
-    local rear, half = T.Y_REAR, T.Y_HALF
-    if size ~= nil then
-        rear = math.max(rear, (tonumber(size.length) or 0) - fm)
-        half = math.max(half, (tonumber(size.width) or 0) / 2)
-    end
-    -- milieu de la zone de travail : entre les repères avant (arracheur) et le repère arrière
-    local back = 0
-    local tool = self.io.mainTool
-    if tool ~= nil and tool.getAIMarkers ~= nil and getWorldTranslation ~= nil then
-        local okM, _, _, mb = pcall(tool.getAIMarkers, tool)
-        if okM and mb ~= nil then
-            local bx, _, bz = getWorldTranslation(mb)
-            back = math.max(0, math.min(fm, (ox - bx) * hx + (oz - bz) * hz))
-        end
-    end
-    local fc = math.max(1, fm - back / 2)
-    local width = tonumber(self.geo.width) or 3
-    local R = self.ktR or (v ~= nil and v.fpKtR) or tonumber(self.geo.profile ~= nil and self.geo.profile.turnRadius) or 6.2
-    if self.toolCmd == "down" then
-        self:toolUp("demi-tour dans la fourrière", self.idx)
-    end
-    local Y = { L = L, side = side, fm = fm, fc = fc, rear = rear, half = half, R = R, rearAxle = math.max(1, rear - T.Y_AXLE_BACK),
-        zones = self.obstacleZones, sx = w.x, sy = -w.z, ux = dx, uy = -dz,
-        row = w.row, ci = 0, rowHalf = width / 2 + T.Y_ROW_MARGIN }
-    Y.cx, Y.cy, Y.cux, Y.cuy = px, -pz, hx, -hz -- couloir du rang qu'elle vient de finir
-    self:radarTurnZones(Y, true) -- [FP arracheuse-demi-tour-radar]
-    self:rootTurnModes(Y) -- [FP arracheuse-demi-tour-fourriere]
-    self:rootCropStart(Y, width) -- [FP arracheuse-demi-tour-bord-biais]
-    -- début du rang suivant plus loin que le bout de celui-ci (bord en biais) : de combien, et à quelle distance de côté
-    Y.dEnd = math.max(0, (Y.sx - Y.cx) * Y.cux + (Y.sy - Y.cy) * Y.cuy - fm)
-    Y.latN = -(Y.sx - Y.cx) * Y.cuy + (Y.sy - Y.cy) * Y.cux
+    local Y = self:rootKMake(L, w, dx, dz, px, pz, hx, hz, ox, oz, fm, side)
     Y.cands = {}
     for _, k in ipairs(T.E_FWD_K) do
         for _, add in ipairs(T.E_PRE_ADD) do
@@ -2636,8 +2705,8 @@ function T:rootKTurn(L)
     self.forceLower = nil -- baisse faite par le demi-tour, machine droite au début du rang
     self.fpRootTurn = true -- aucune benne tant qu'elle n'est pas droite et avancée dans son rang
     self:rootTurnTrace(nil) -- [FP arracheuse-demi-tour-radar] trace du demi-tour (début)
-    log("%s : demi-tour dans la fourrière vers le rang %s (%s, %.1f m de côté, arracheur %.1f m devant, milieu de la zone de travail %.1f m devant, arrière %.1f m, demi-largeur %.1f m, rayon %.1f m)",
-        self:name(), tostring(w.row), side > 0 and "à gauche" or "à droite", math.abs(lat), fm, fc, rear, half, R)
+    log("%s : demi-tour dans la fourrière vers le rang %s (%s, %.1f m de côté, coupe %.1f m devant, milieu des repères %.1f m devant, point conduit sur l'axe %.1f m devant, avant de la machine %.1f m, arrière %.1f m, demi-largeur %.1f m, rayon %.1f m)",
+        self:name(), tostring(w.row), side > 0 and "à gauche" or "à droite", math.abs(lat), Y.fk, fm, Y.fc, Y.front, Y.rear, Y.half, Y.R)
     self:setState("manoeuvre")
     return true
 end
@@ -2652,6 +2721,10 @@ function T:kTurnAbort(h, why)
         return
     end
     log("%s : demi-tour dans la fourrière arrêté (%s) : demi-tour recalculé depuis où il est", self:name(), why)
+    if h.y ~= nil and h.y.here and self.kHere ~= nil then -- [FP arracheuse-demi-tour-depuis-ici] pas refait d'ici
+        self.kHere.fx, self.kHere.fz = self.io:tractorPose()
+        self.kHere.ft = self.io:now()
+    end
     self:rootTurnTrace("bloqué", h) -- [FP arracheuse-demi-tour-radar]
     self.leg = nil
     self.queue = {}
@@ -2666,11 +2739,11 @@ end
 -- essais larges depuis la pose où elle est (cap psi par rapport à l'axe du rang suivant) : droite avant ou arrière,
 -- virage avant éventuel d'un côté ou de l'autre jusqu'à un cap le long du bord, droite, recul braqué jusqu'à l'axe ;
 -- plusieurs rayons au virage et au recul. Sert après un obstacle et quand les essais habituels ne tiennent pas
-local function yBroadCands(Y, psi)
+local function yBroadCands(Y, psi, list)
     local cands = {}
     -- depuis la pose où elle est : droite avant ou arrière, virage avant éventuel jusqu'à un cap le long du bord,
     -- droite, recul braqué jusqu'à l'axe ; plusieurs rayons au virage et au recul
-    local pres = { 0, -2, -4, -6, 2, 4 }
+    local pres = list or { 0, -2, -4, -6, 2, 4 }
     local adds = { 0 }
     if psi > math.rad(135) then
         table.insert(pres, 1, false) -- avance calculée (arracheur juste avant le rang), plus un peu
@@ -2714,6 +2787,226 @@ local function yBroadCands(Y, psi)
     return cands
 end
 
+-- [FP-DEBUT arracheuse-attend-engin]
+-- Demi-tour de l'arracheuse impossible seulement à cause d'un engin (sa benne qui finit de se remplir à côté d'elle) :
+-- elle attend au bout du rang qu'il s'éloigne et refait le calcul, au lieu d'un demi-tour de secours à l'étroit
+T.EW_TRY = 1000      -- ms entre deux calculs pendant l'attente
+T.EW_ASK = 10000     -- ms engin immobile (vidage fini) : on lui demande de libérer le passage
+T.EW_STILL = 30000   -- ms engin immobile (vidage fini) : attente finie, suite habituelle
+T.EW_MAX = 120000    -- ms d'attente en tout, au plus
+T.EW_MOVED = 0.5     -- m : engin qui a bougé
+
+local function firstEngin(Y)
+    for _, z in ipairs(Y.rz or {}) do -- triés du plus proche
+        if z.kind == "engin" then
+            return z
+        end
+    end
+    return nil
+end
+
+-- fin d'une série d'essais : true si elle est reprise autrement (à blanc sans les engins, ou après l'attente)
+function T:rootEnginWait(Y)
+    local w, now = Y.ew, self.io:now()
+    if w == nil then
+        if Y.plan ~= nil then
+            return false
+        end
+        local z, seen = firstEngin(Y), false
+        for k in pairs(Y.why or {}) do
+            seen = seen or string.find(k, "obstacle", 1, true) ~= nil
+        end
+        if z == nil or not seen then
+            return false
+        end
+        Y.ew = { step = "sans", why = Y.why, name = tostring(z.name or "?"), t0 = now }
+        Y.noEngin, Y.ci, Y.why = true, 0, {}
+        return true
+    end
+    if w.step == "sans" then
+        Y.noEngin = nil
+        if Y.plan == nil then
+            w.step = "non" -- pas la place même sans l'engin : suite habituelle
+            Y.why = w.why
+            return false
+        end
+        w.step, w.hold, w.still, w.nextAt = "attente", true, now, now + T.EW_TRY
+        Y.plan, Y.firstOk, Y.ci, Y.why = nil, nil, 0, {}
+        log("%s : demi-tour dans la fourrière : %s sur le passage, le demi-tour tient sans lui : attend qu'il s'éloigne", self:name(), w.name)
+        return true
+    end
+    if w.step == "attente" then
+        if Y.plan ~= nil then
+            log("%s : demi-tour dans la fourrière : passage libre après %.0f s d'attente", self:name(), (now - w.t0) / 1000)
+            w.step = "fini"
+            return false
+        end
+        w.hold, w.nextAt = true, now + T.EW_TRY
+        return true
+    end
+    return false
+end
+
+-- attente : true tant que le calcul n'est pas à refaire
+function T:rootEnginHold(Y)
+    local w, io = Y.ew, self.io
+    local now = io:now()
+    self:radarTurnZones(Y, false)
+    self:noteWait("attend que " .. w.name .. " s'éloigne pour faire son demi-tour")
+    local z = firstEngin(Y)
+    if z ~= nil then
+        w.name = tostring(z.name or w.name)
+        if w.x == nil or math.sqrt((z.x - w.x) ^ 2 + (z.z - w.z) ^ 2) > T.EW_MOVED then
+            w.x, w.z, w.still = z.x, z.z, now
+        end
+    end
+    if io.isDischarging ~= nil then
+        local okD, d = pcall(io.isDischarging, io)
+        if okD and d == true then
+            w.still = now -- elle se vide encore dedans
+        end
+    end
+    if not w.asked and now - w.still >= T.EW_ASK then
+        w.asked = true
+        log("%s : demi-tour dans la fourrière : %s immobile depuis %.0f s : on lui demande de libérer le passage", self:name(), w.name, (now - w.still) / 1000)
+        if FieldWorkTaskMakeWay ~= nil and FieldWorkTaskMakeWay.clearWay ~= nil then
+            pcall(FieldWorkTaskMakeWay.clearWay, self)
+        end
+    end
+    if now - w.still >= T.EW_STILL or now - w.t0 >= T.EW_MAX then
+        log("%s : demi-tour dans la fourrière : %s toujours là après %.0f s : demi-tour cherché autour de lui", self:name(), w.name, (now - w.t0) / 1000)
+        w.step, w.hold = "non", nil
+        Y.ci, Y.plan, Y.firstOk, Y.why = 0, nil, nil, {}
+        return false
+    end
+    if z ~= nil and now < w.nextAt then
+        return true
+    end
+    w.hold = nil
+    Y.ci, Y.plan, Y.firstOk, Y.why = 0, nil, nil, {}
+    return false
+end
+-- [FP-FIN arracheuse-attend-engin]
+
+-- [FP-DEBUT arracheuse-demi-tour-depuis-ici]
+-- Arracheuse mal placée après un demi-tour raté (garde-fou, recul fini de travers, chemin arrêté au bord du champ) :
+-- demi-tour avec recul calculé depuis où elle est, quel que soit son cap. Avant : chemin en marche avant seulement,
+-- qui faisait le tour par le bord du champ, arrêté au même endroit et recalculé pareil sans fin
+T.KH_ON = true
+T.KH_ALONG = 40       -- m : début du rang plus loin que ça dans l'axe : chemin habituel
+T.KH_PRE = { 0, -3, -6, -9, -12, 3, 6, 9 } -- m : avances (+) et reculs (-) droits essayés d'abord
+T.KH_BOTH = math.rad(60) -- cap à moins de ça de l'axe : virage essayé des deux côtés
+T.KH_STRAIGHT = math.rad(10) -- déjà devant le rang à ça de l'axe...
+T.KH_STRAIGHT_LAT = 0.5 -- m : ... et à ça de côté : pas de manœuvre
+T.KH_SAME = 2         -- m : pas refait depuis la même place après un échec...
+T.KH_AGAIN = 20000    -- ms : ... avant ce temps
+T.KH_MAX = 6          -- reprises au plus pour un même rang
+T.KH_WHY = { ["garde-fou"] = true, ["nouvel essai"] = true, ["après le demi-tour dans la fourrière"] = true,
+    ["après la manœuvre invalide"] = true, ["contournement de l'obstacle"] = true }
+
+function T:isRootTurner()
+    return T.KT_ON and self.opts ~= nil and self.opts.vineRows == nil and self.geo ~= nil and not self.geo.trailed
+        and ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(self.vehicle, false)
+end
+
+function T:rootKHere(L, why)
+    if not T.KH_ON or L == nil or not self:isRootTurner() then
+        return false
+    end
+    local w = self.wps[L]
+    if w == nil or w.kind ~= "row" or not self.an.down[L] or (L > 1 and self.an.down[L - 1]) then
+        return false -- pas un début de rang
+    end
+    local now = self.io:now()
+    local px, pz, hx, hz = self.io:tractorPose()
+    local kh = self.kHere
+    if kh == nil or kh.L ~= L then
+        kh = { L = L, n = 0 }
+        self.kHere = kh
+    end
+    if kh.fx ~= nil and now - kh.ft < T.KH_AGAIN and math.sqrt((px - kh.fx) ^ 2 + (pz - kh.fz) ^ 2) < T.KH_SAME then
+        return false
+    end
+    if kh.n >= T.KH_MAX then
+        if not kh.logged then
+            kh.logged = true
+            log("%s : demi-tour depuis ici vers le rang %s : déjà %d reprises, chemin habituel", self:name(), tostring(w.row), kh.n)
+        end
+        return false
+    end
+    local dx, dz = F.moveDir(self.wps, L)
+    local ox, oz = self.io:toolPose()
+    local fm = (ox - px) * hx + (oz - pz) * hz
+    local lx, lz = F.left(dx, dz)
+    local lat, along = (px - w.x) * lx + (pz - w.z) * lz, (px - w.x) * dx + (pz - w.z) * dz
+    if fm < 1 or math.abs(lat) > T.KT_LAT_MAX or math.abs(along) > T.KH_ALONG then
+        log("%s : demi-tour depuis ici (%s) : rang %s à %.1f m de côté et %.1f m dans l'axe : chemin habituel", self:name(), why, tostring(w.row), lat, -along)
+        return false
+    end
+    -- virage qui ramène le cap sur l'axe : à droite si elle regarde à gauche de l'axe
+    local turn = F.wrap(F.heading(hx, hz) - F.heading(dx, dz))
+    if math.abs(turn) < T.KH_STRAIGHT and math.abs(lat) < T.KH_STRAIGHT_LAT and along + fm < 0 then
+        return false -- déjà devant son rang, droite : elle avance dedans par le chemin habituel
+    end
+    kh.n = kh.n + 1
+    if self.toolCmd == "down" then
+        self:toolUp("demi-tour depuis ici", self.idx)
+    end
+    local side = turn > 0 and -1 or 1
+    local Y = self:rootKMake(L, w, dx, dz, px, pz, hx, hz, ox, oz, fm, side)
+    Y.here, Y.replans = true, 0
+    local psi = math.abs(turn)
+    Y.cands = yBroadCands(Y, psi, T.KH_PRE)
+    if psi < T.KH_BOTH then
+        Y.side = -side
+        for _, c in ipairs(yBroadCands(Y, psi, T.KH_PRE)) do
+            if c.t1 > 0 then
+                Y.cands[#Y.cands + 1] = c
+            end
+        end
+        Y.side = side
+    end
+    self.obs = nil
+    self:resetDriving()
+    self.joinIdx = math.min(L + 1, #self.wps)
+    self.idx = self.joinIdx
+    self.forceLower = nil
+    self.fpRootTurn = true -- aucune benne tant qu'elle n'est pas droite et avancée dans son rang
+    self:rootTurnTrace(nil)
+    log("%s : demi-tour avec recul depuis ici vers le rang %s (%s) : machine à %.0f° de l'axe, %.1f m de côté, %.1f m avant le début du rang, coupe %.1f m devant (%d essais, reprise %d)",
+        self:name(), tostring(w.row), why, math.deg(psi), lat, -along, Y.fk, #Y.cands, kh.n)
+    self:rootKRequeue({ L = L, side = side, dx = dx, dz = dz }, Y)
+    return true
+end
+
+-- chemin en marche avant vers le début d'un rang (startJoin, point visé j) : demi-tour avec recul depuis ici d'abord
+function T:rootKHereJoin(j, why)
+    if j == nil or not T.KH_WHY[why or ""] then
+        return false
+    end
+    return self:rootKHere(j - 1, why)
+end
+
+-- chemin qui sort du champ et de sa bordure : « limité au champ » sur Off, l'arracheuse continue ; sur Moyen, arrêtée
+-- une fois, elle continue ensuite (obstacles toujours regardés) ; Strict : toujours arrêtée
+function T:rootPathFree(why)
+    if not self:isRootTurner() then
+        return false
+    end
+    local m = T.rootFieldSetting(self.vehicle)
+    if m == "strict" then
+        return false
+    end
+    local key = self.joinIdx or self.idx
+    if m == true and self.pathLeft ~= key then
+        self.pathLeft = key
+        return false
+    end
+    log("%s : %s pendant le chemin : limité au champ %s, elle continue", self:name(), why, m == false and "Off" or "Moyen (déjà arrêtée une fois)")
+    return true
+end
+-- [FP-FIN arracheuse-demi-tour-depuis-ici]
+
 -- obstacle fixe pendant ce demi-tour (FieldWorkTaskObstacle.lua, obstacleRecalc) : l'obstacle devient une zone
 -- interdite et le demi-tour est recalculé depuis où la machine est (au plus E_REPLAN_MAX fois par demi-tour)
 function T:rootKReplan(ob)
@@ -2740,7 +3033,7 @@ function T:rootKReplan(ob)
     if zf ~= nil then
         Y.skip[zf] = true
     end
-    local endD = leg.reverse and -Y.rear or Y.fm
+    local endD = leg.reverse and -Y.rear or (Y.front or Y.fm)
     local ex, ez = px + hx * endD, pz + hz * endD
     local dx, dz = ob.o.x - ex, ob.o.z - ez
     local dl = math.sqrt(dx * dx + dz * dz)
@@ -2772,6 +3065,7 @@ end
 function T:rootKRequeue(h, Y)
     local px, pz, hx, hz = self.io:tractorPose()
     Y.ci, Y.plan, Y.start, Y.tight, Y.firstOk = 0, nil, nil, nil, nil
+    Y.ew, Y.noEngin = nil, nil -- [FP arracheuse-attend-engin]
     Y.candsR = Y.cands -- [FP arracheuse-demi-tour-fourriere] essais du recalcul, repris en Moyen basculé Off
     self.leg = nil
     self.queue = {}
@@ -2840,6 +3134,9 @@ function T:driveHand(leg, dt)
                 Y.pen0[z] = yZonePen(Y, s, z, 0)
             end
         end
+        if Y.ew ~= nil and Y.ew.hold and self:rootEnginHold(Y) then -- [FP arracheuse-attend-engin]
+            return
+        end
         -- quelques essais par image (petits PC)
         local c
         local t0, nMin, n = T.vineClock(), ((Y.replans ~= nil or Y.broad) and T.E_REPLAN_PER_FRAME or 1), 0
@@ -2865,6 +3162,9 @@ function T:driveHand(leg, dt)
             end
         end
         if c ~= nil then
+            return
+        end
+        if self:rootEnginWait(Y) then -- [FP arracheuse-attend-engin]
             return
         end
         local P = Y.plan
@@ -3207,7 +3507,7 @@ function T:driveHand(leg, dt)
         return
     end
     if h.kind == "eback" then
-        local aF = yRow(Y, s, Y.fm)
+        local aF = yRow(Y, s, Y.fk or Y.fm)
         if h.dist == nil then
             h.dist, h.px, h.pz = 0, px, pz
         end
@@ -3239,7 +3539,7 @@ function T:driveHand(leg, dt)
     end
     -- ein : avance droite, milieu de la zone de travail conduit sur l'axe du rang suivant
     local a, e = yRow(Y, s)
-    local aFront = yRow(Y, s, Y.fm)
+    local aFront = yRow(Y, s, Y.fk or Y.fm) -- [FP arracheuse-coupe-reelle] la coupe (repères avant), pas le milieu des repères
     local herr = math.abs(yPsi(Y, s))
     if h.chk == nil or h.chk >= 10 then
         h.chk = 0
@@ -3261,7 +3561,7 @@ function T:driveHand(leg, dt)
     if aFront >= -T.Y_LOWER_LEAD and self.toolCmd ~= "down" and self.an.down[L] then
         self.loweredAt = L
         self.toolTimeoutLogged = false
-        self:toolDown(string.format("demi-tour dans la fourrière, avant de la zone de travail à %.1f m du début du rang, milieu à %.2f m de l'axe, machine à %.1f° de l'axe", math.max(0, -aFront), e, math.deg(herr)), L)
+        self:toolDown(string.format("demi-tour dans la fourrière, coupe à %.1f m du début du demi-tour (%.1f m avant le début du rang du plan), milieu à %.2f m de l'axe, machine à %.1f° de l'axe", math.max(0, -aFront), (Y.cropBack or 0) - aFront, e, math.deg(herr)), L)
         self:startRowStats(L)
         self.forceLower = nil
     end
@@ -3269,18 +3569,21 @@ function T:driveHand(leg, dt)
         h.logged = true
         log("%s : demi-tour dans la fourrière : milieu de la zone de travail au début du rang %s à %.2f m de l'axe, machine à %.1f° de l'axe", self:name(), tostring(Y.row), e, math.deg(herr))
     end
-    local fast = a >= T.Y_IN_FAST and herr <= T.Y_ALIGN_FAST and math.abs(e) <= T.Y_LAT_FAST and self.toolCmd == "down"
+    -- [FP arracheuse-coupe-reelle] main rendue dès que le milieu des repères a passé le début du rang du plan (la coupe est
+    -- alors 3 m dedans)
+    local aRow = yRow(Y, s, Y.fm) - (Y.cropBack or 0)
+    local fast = (a >= T.Y_IN_FAST or (Y.fk > Y.fm and aRow >= T.Y_IN_ROW)) and herr <= T.Y_ALIGN_FAST and math.abs(e) <= T.Y_LAT_FAST and self.toolCmd == "down"
         and self:toolReady() -- [FP arracheuse-demi-tour-rapide] outil au travail, dans l'axe : vitesse de travail tout de suite
     if (a >= T.Y_IN and herr <= T.Y_ALIGN) or a >= T.Y_IN_MAX or fast then
         local w = self.wps[L]
-        local k = L
+        local k = math.min(L + 1, #self.wps)
         while k < #self.wps and ((self.wps[k].x - w.x) * h.dx + (self.wps[k].z - w.z) * h.dz) <= a - (Y.cropBack or 0) + 1 do
             k = k + 1
         end
         self.joinIdx = k
         self.fpRootTurn = nil
-        log("%s : demi-tour dans la fourrière fini : zone de travail %.1f m dans le rang, %.2f m de l'axe, machine à %.1f° de l'axe : suivi du rang au point %d, bennes permises",
-            self:name(), a, e, math.deg(herr), k)
+        log("%s : demi-tour dans la fourrière fini : coupe %.1f m dans le rang, %.2f m de l'axe, machine à %.1f° de l'axe : suivi du rang au point %d, bennes permises",
+            self:name(), aFront - (Y.cropBack or 0), e, math.deg(herr), k)
         self:rootTurnTrace("fini", h) -- [FP arracheuse-demi-tour-radar]
         self:endLeg()
         return
@@ -3360,7 +3663,7 @@ function T:radarTurnZones(Y, force, s)
         local z = { x = (g.x1 + g.x2) / 2, z = (g.z1 + g.z2) / 2, radius = math.sqrt((g.x2 - g.x1) ^ 2 + (g.z2 - g.z1) ^ 2) / 2 + T.RT_CELL,
             radar = true, kind = g.kind, name = g.name }
         zs[#zs + 1] = z
-        if s ~= nil and Y.pen0 ~= nil then
+        if s and Y.pen0 ~= nil then
             -- machine déjà dedans (objet vu tard) : seulement refusé si elle s'y enfonce
             Y.pen0[z] = math.max(-99, T.yZonePen(Y, s, z, 0))
         end
@@ -3392,7 +3695,7 @@ function T:rootEdgeAlign(h, Y, aFront, herr)
     local ox, oz = io:toolPose()
     local _, _, hx, hz = io:tractorPose()
     local half = (tonumber(self.geo ~= nil and self.geo.width) or 3) / 2
-    local ahead = math.max(2, -aFront + 1)
+    local ahead = math.max(2, -aFront + 1) + math.max(0, (Y.fk or Y.fm) - Y.fm) -- depuis le milieu des repères
     local okE, r = pcall(io.cropEdge, io, ox, oz, hx, hz, half, ahead)
     if not okE or type(r) ~= "table" then
         log("%s : demi-tour : bord du rang %s pas lisible avant la baisse", self:name(), tostring(Y.row))
@@ -3444,37 +3747,49 @@ end
 -- arrière (recul plus long, coupe baissée avant la culture)
 T.RT_BACK_MAX = 12     -- m : recalage en arrière au plus
 T.RT_BACK_STEP = 0.25  -- m : pas du capteur le long du rang
+T.RT_BACK_LAT = 0.25   -- m : pas du capteur en travers de la coupe
+T.RT_BACK_SIDE = 0.3   -- m : regardé aussi de chaque côté de la coupe (axe recalé ensuite, machine pas parfaitement droite)
+T.RT_BACK_OUT = 0.5    -- m : ce que la culture vue seulement à côté de la coupe ajoute au plus
 T.RT_BACK_GAP = 1.0    -- m sans culture après la dernière trouvée : fin de la recherche (restes isolés pas suivis)
+T.RT_BACK_PAD = 0.3    -- m : marge derrière la culture la plus en arrière (coupe au sol avant elle)
 T.RT_BACK_MIN = 0.2    -- m : en dessous, rien n'est changé
 function T:rootCropStart(Y, width)
     local B = FPPlanBorder
     if B == nil or B.hasCrop == nil then
         return
     end
-    local hw = math.max(0.5, (tonumber(width) or 3) / 2 - 0.1)
+    local hw = math.max(0.5, (tonumber(width) or 3) / 2)
     local dx, dz = Y.ux, -Y.uy
     local lx, lz = dz, -dx
     local x0, z0 = Y.sx, -Y.sy
-    local last, d, n = 0, T.RT_BACK_STEP, 0
-    while d <= T.RT_BACK_MAX + 1e-6 and d - last <= T.RT_BACK_GAP do
-        for k = -2, 2 do
-            local sl = hw * k / 2
-            local okC, c = pcall(B.hasCrop, x0 - dx * d + lx * sl, z0 - dz * d + lz * sl)
-            n = n + 1
-            if okC and c == true then
-                last = d
-                break
+    -- culture la plus en arrière du début du rang, sur w m de part et d'autre de l'axe (nil : aucune)
+    local function edge(w)
+        local last, d, n = nil, 0, math.max(1, math.ceil(2 * w / T.RT_BACK_LAT))
+        while d <= T.RT_BACK_MAX + 1e-6 and d - (last or 0) <= T.RT_BACK_GAP do
+            for k = 0, n do
+                local sl = -w + 2 * w * k / n
+                local okC, c = pcall(B.hasCrop, x0 - dx * d + lx * sl, z0 - dz * d + lz * sl)
+                if okC and c == true then
+                    last = d
+                    break
+                end
             end
+            d = d + T.RT_BACK_STEP
         end
-        d = d + T.RT_BACK_STEP
+        return last
     end
+    local inCut, wide = edge(hw), edge(hw + T.RT_BACK_SIDE)
+    if inCut == nil and wide == nil then
+        return -- aucune culture au début du rang ni derrière
+    end
+    local last = math.max(inCut or 0, math.min(wide or 0, (inCut or 0) + T.RT_BACK_OUT)) + T.RT_BACK_PAD
     if last < T.RT_BACK_MIN then
         return
     end
     Y.sx, Y.sy = Y.sx - Y.ux * last, Y.sy - Y.uy * last
     Y.cropBack = last
-    log("%s : demi-tour : culture du rang %s dès %.2f m avant le début du rang (bord en biais, capteur sur %.1f m de coupe) : demi-tour recalé de %.2f m en arrière",
-        self:name(), tostring(Y.row), last, hw * 2, last)
+    log("%s : demi-tour : culture du rang %s dès %.2f m avant le début du rang (capteur sur %.1f m de coupe), %.2f m avec %.1f m de chaque côté : début du demi-tour recalé de %.2f m en arrière",
+        self:name(), tostring(Y.row), inCut or 0, hw * 2, wide or 0, T.RT_BACK_SIDE, last)
 end
 -- [FP-FIN arracheuse-demi-tour-bord-biais]
 
@@ -3495,6 +3810,10 @@ local function settingOf(v, name)
         return true
     end
     return val
+end
+
+function T.rootFieldSetting(v)
+    return settingOf(v, "restrictToField")
 end
 
 function T:rootTurnModes(Y)

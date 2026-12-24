@@ -247,7 +247,10 @@ end
 function PathFinderModule:isTargetWalledIn()
     -- only the searches that never fall back (the header trailer, the tractor into the field): elsewhere smaller
     -- cells still find their way between buildings
-    if not self.noFallback or not self.completelyBlocked or self.cachedNodes == nil or self.nodeGoal == nil then
+    -- [FP benne-cible-emmuree] aussi vers la goulotte : seulement obstacle ou pente (jamais « hors zone », une grille
+    -- plus fine peut trouver une cible au bord du champ) ; la tâche a ses secours (trajet partiel, derrière la machine)
+    local pipe = self.goingToPipe and not self.noFallback
+    if not (self.noFallback or pipe) or not self.completelyBlocked or self.cachedNodes == nil or self.nodeGoal == nil then
         return false
     end
     -- the target cell itself, tested if the search never got there
@@ -255,7 +258,7 @@ function PathFinderModule:isTargetWalledIn()
     if goal.isRestricted == nil and goal.direction ~= nil then
         pcall(self.isDriveableAstar, self, goal)
     end
-    local goalRefused = goal.isRestricted == true and not goal.hasFruit and not goal.hasVehicleCollision
+    local goalRefused = goal.isRestricted == true and not goal.hasFruit and not goal.hasVehicleCollision and (not pipe or goal.hasCollision == true)
     local seen, refused = 0, 0
     for dz = -1, 1 do
         local row = self.cachedNodes[self.nodeGoal.z + dz]
@@ -263,7 +266,7 @@ function PathFinderModule:isTargetWalledIn()
             local node = row ~= nil and row[self.nodeGoal.x + dx] or nil
             if node ~= nil and node.isRestricted ~= nil and not node.isBlockedGoal then
                 seen = seen + 1
-                if node.isRestricted and not node.hasFruit and not node.hasVehicleCollision then
+                if node.isRestricted and not node.hasFruit and not node.hasVehicleCollision and (not pipe or node.hasCollision == true) then
                     refused = refused + 1
                 end
             end

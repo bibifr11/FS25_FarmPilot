@@ -816,6 +816,9 @@ function T:pathGuard(leg, px, pz, ox, oz)
     if why == nil then
         return false
     end
+    if self.rootPathFree ~= nil and self:rootPathFree(why) then -- [FP arracheuse-demi-tour-depuis-ici]
+        return false
+    end
     log("%s : ATTENTION %s pendant le %s : arrêt, nouvel essai", self:name(), why, leg.label)
     self.leg = nil
     self.queue = {}

@@ -182,7 +182,8 @@ function FH.keepMotor(task, h, st)
     if sdm == nil then
         return
     end
-    local keep = st ~= "fin" and st ~= "fini" and (h.waiting == true or FH.isInPocket(task))
+    local keep = st ~= "fin" and st ~= "fini" and (h.waiting == true or FH.isInPocket(task)
+        or FH.rootUnloader(task) == "vide") -- [FP arracheuse-videe-jusqu-au-bout] retenue par sa benne au milieu d'un rang aussi
     if keep then
         if not h.fpKeepMotor then
             h.fpKeepMotor = true
@@ -254,6 +255,50 @@ function FH.isWorking(task)
     return st ~= "fin" and st ~= "fini" and st ~= "carburant" and st ~= "vide"
 end
 
+-- [FP-DEBUT arracheuse-videe-jusqu-au-bout]
+-- arracheuse ou moissonneuse arrêtée et sa benne : "vide" (benne arrêtée sous le bras, vidage à l'arrêt en cours),
+-- "arrive" (elle roule encore vers le bras), nil (pas de benne, ou une autre machine) ; puis le nom de la benne et la
+-- place en toutes lettres
+function FH.rootUnloader(task)
+    local io = task ~= nil and task.io or nil
+    if io == nil or io.rootUnloaderState == nil then
+        return nil
+    end
+    local ok, state, name, place, follows, root = FarmPilotCall(io.rootUnloaderState, io)
+    if not ok then
+        return nil
+    end
+    if follows then
+        -- benne venue en suivant la machine (FollowCombineTask) : seulement la machine déjà arrêtée. Moissonneuse : seulement
+        -- l'arrêt avant le demi-tour (rang suivant trop long) ; pleine en plein rang elle repart et vide en roulant
+        local h = task.harvest
+        if h == nil or not h.waiting or not (root or h.anticipated) then
+            return nil
+        end
+    end
+    return state, name, place
+end
+
+-- tant que la benne est sous le bras, la machine reste arrêtée et « en attente » : bras sorti, moteur en marche.
+-- Repartir plus tôt (le rang suivant tient) coupait son moteur, donc le vidage. La benne finit elle-même le vidage :
+-- machine vide ou benne pleine (EmptyHarvesterTask) ; true : la machine reste
+function FH.keepForUnloader(task, h, state, name, place)
+    if state ~= "vide" then
+        if h.fpKeptFor ~= nil then
+            log("%s : vidage par la benne %s terminé ou abandonné (trémie %d %%)", task:name(), h.fpKeptFor, math.floor((h.fill or 0) * 100 + 0.5))
+            h.fpKeptFor = nil
+        end
+        return false
+    end
+    if h.fpKeptFor == nil then
+        h.fpKeptFor = tostring(name)
+        log("%s : benne %s %s : reste arrêtée, moteur en marche, jusqu'à la fin du vidage (trémie %d %%)", task:name(), h.fpKeptFor,
+            place or "à sa place", math.floor((h.fill or 0) * 100 + 0.5))
+    end
+    return true
+end
+-- [FP-FIN arracheuse-videe-jusqu-au-bout]
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Goulotte
 -- ------------------------------------------------------------------------------------------------------------
@@ -266,6 +311,8 @@ function FH.updatePipe(task, h)
         reason = "poche"
     elseif h.waiting and not h.noPlace then
         reason = "trémie pleine"
+    elseif FH.rootUnloader(task) == "vide" then -- [FP arracheuse-videe-jusqu-au-bout]
+        reason = "benne à sa place"
 -- [FP-DEBUT Vidage-arret 1.4.3.6]
     elseif d ~= nil and d <= FH.PIPE_NEAR and FH.rollingAllowed(task) and not FH.stopUnloadOnly(task)
         and not FH.rootTurnPending(task) then -- [FP benne-attend-arracheuse-alignee]
@@ -333,11 +380,12 @@ function FH.update(task, h, dt)
         return true
     end
     if h.waiting then
+        local benne, benneName, bennePlace = FH.rootUnloader(task) -- [FP arracheuse-videe-jusqu-au-bout]
         local stay = h.fill ~= nil and h.fill >= FH.RESUME
         if h.anticipated then
             -- attente avant un rang trop long pour la trémie : repart dès que le rang tient, ou après un vidage
             -- (benne partie, grain arrêté), même si le rang ne tient toujours pas
-            if io:isDischarging() then
+            if io:isDischarging() and benne ~= "arrive" then -- [FP arracheuse-videe-jusqu-au-bout] benne qui roule encore : pas un vidage
                 h.sawDischarge = true
             end
             local fits = h.fill ~= nil and h.fill + (h.need or 0) <= FH.FULL
@@ -348,6 +396,7 @@ function FH.update(task, h, dt)
                 stay = true -- jamais de reprise pendant le vidage
             end
 -- [FP-FIN Vidage-arret 1.4.3.6]
+            stay = stay or benne == "vide" -- [FP arracheuse-videe-jusqu-au-bout]
             if not stay then
                 log("%s : %s (trémie %d %%, rang suivant ≈ %d %%) : repart", task:name(), fits and "le rang suivant tient dans la trémie"
                     or "vidée, le rang suivant ne tient toujours pas", math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
@@ -359,6 +408,9 @@ function FH.update(task, h, dt)
             stay = true -- jamais de reprise pendant le vidage
         end
 -- [FP-FIN Vidage-arret 1.4.3.6]
+        if FH.keepForUnloader(task, h, benne, benneName, bennePlace) then
+            stay = true -- [FP arracheuse-videe-jusqu-au-bout]
+        end
         if stay then
             h.stats.waitMs = h.stats.waitMs + (dt or 0)
             if now - (h.waitLogged or 0) >= FH.FULL_LOG_GAP then
@@ -479,7 +531,9 @@ function FH.update(task, h, dt)
 -- [FP-DEBUT Vidage-arret 1.4.3.6]
     elseif FH.rowTooLong(task, h) and (not FH.stopUnloadOnly(task) or FH.rollingAllowed(task)) then
 -- [FP-FIN Vidage-arret 1.4.3.6]
-        if FH.stopUnloadOnly(task) then
+        if FH.stopUnloadOnly(task) or h.rootStopHere then
+            -- [FP benne-arret-bout-de-ligne] arracheuse : arrêt au bout de la ligne finie (goulotte au-dessus du récolté)
+            h.rootStopHere = nil
             -- (29/11) épinards : fin d'une passe dans le bon sens (goulotte au-dessus du récolté), la passe du retour ne
             -- tient pas dans la trémie : arrêt tout de suite en bout de ligne, vidage ici, avant la manœuvre (au bout du
             -- retour la goulotte serait du mauvais côté)
@@ -493,8 +547,9 @@ function FH.update(task, h, dt)
             task:setState("plein")
             h.pipeSince = now
             h.noPlace = false
-            log("%s : épinards, bout de ligne dans le bon sens au point %d (trémie %d %%, retour ≈ %d %%) : le retour ne tient pas, arrêt et vidage ici",
-                task:name(), task.idx, math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
+            log("%s : %s, bout de ligne %s au point %d (trémie %d %%, suite ≈ %d %%) : la suite ne tient pas, arrêt et vidage ici",
+                task:name(), FH.stopUnloadOnly(task) and "épinards" or "arracheuse",
+                FH.rollingAllowed(task) and "dans le bon sens" or "goulotte côté culture", task.idx, math.floor((h.fill or 0) * 100 + 0.5), math.floor((h.need or 0) * 100 + 0.5))
             FH.updatePipe(task, h)
             io:hold(dt)
             return true
@@ -675,6 +730,76 @@ function FH.vineRestStep(task, h)
     end
 end
 
+-- [FP-DEBUT benne-arret-bout-de-ligne]
+-- Arracheuse : l'arrêt pour la benne est calculé avant que la trémie soit pleine et se fait au BOUT de la ligne
+-- finie, dans le sens où la goulotte tombe sur le récolté, jamais au début du rang suivant goulotte sur la culture.
+-- Bout de ligne dans le bon sens : arrêt ici si les DEUX rangs suivants (le retour goulotte sur la culture, puis le
+-- rang d'après) ne tiennent pas. Bout de ligne dans le mauvais sens : pas d'arrêt (le contrôle d'avant l'a garanti) ;
+-- si le rang suivant ne tient quand même pas, arrêt habituel avant de baisser.
+local function rowLength(task, L)
+    local len, k = 0, L
+    while k < #task.wps and task.an.down[k] do
+        local a, b = task.wps[k], task.wps[k + 1]
+        len = len + math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        k = k + 1
+    end
+    return len, k
+end
+
+function FH.isRootTask(task)
+    if task.fhIsRoot == nil then
+        local ok, r = pcall(function()
+            return ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(task.vehicle, false) == true
+        end)
+        task.fhIsRoot = ok and r == true
+    end
+    return task.fhIsRoot
+end
+
+-- vrai/faux : décision prise pour l'arracheuse ; nil : règle habituelle
+function FH.rootRowCheck(task, h)
+    if not FH.isRootTask(task) or FH.stopUnloadOnly(task) then
+        return nil
+    end
+    local i0 = task.idx - 1
+    local L1 = task.an.nextLower[math.max(1, i0)]
+    if L1 == nil then
+        return nil
+    end
+    local len1, e1 = rowLength(task, L1)
+    local need1 = h.fhRate * len1 * FH.ROW_MARGIN
+    local good = FH.rollingAllowed(task)
+    if not good then
+        if h.fill + need1 <= FH.FULL then
+            log("%s : bout de ligne goulotte sur la culture, trémie %d %% : le rang suivant (≈ %d %%) tient, pas d'arrêt ici",
+                task:name(), math.floor(h.fill * 100 + 0.5), math.floor(need1 * 100 + 0.5))
+            return false
+        end
+        -- [FP benne-arret-fin-de-rang] ne tient pas : arrêt ici, au bout du rang fini, avant le demi-tour (jamais au
+        -- début du rang suivant : la benne en route arrive dans le sens du rang fini)
+        h.need = need1
+        h.rootStopHere = true
+        log("%s : bout de ligne goulotte sur la culture, trémie %d %% : le rang suivant (%.0f m, ≈ %d %%) ne tient pas : arrêt au bout de cette ligne, avant le demi-tour",
+            task:name(), math.floor(h.fill * 100 + 0.5), len1, math.floor(need1 * 100 + 0.5))
+        return true
+    end
+    local L2 = task.an.nextLower[e1]
+    local len2 = L2 ~= nil and rowLength(task, L2) or 0
+    local need = need1 + h.fhRate * len2 * FH.ROW_MARGIN
+    if h.fill + need <= FH.FULL then
+        return false
+    end
+    if need > FH.FULL and h.fill < FH.LONG_ROW_FILL then
+        return nil
+    end
+    h.need = need
+    h.rootStopHere = true
+    log("%s : bout de ligne dans le bon sens, trémie %d %% : les deux rangs suivants (%.0f m + %.0f m, ≈ %d %%) ne tiennent pas : arrêt au bout de cette ligne",
+        task:name(), math.floor(h.fill * 100 + 0.5), len1, len2, math.floor(need * 100 + 0.5))
+    return true
+end
+-- [FP-FIN benne-arret-bout-de-ligne]
+
 -- dans une manœuvre de bout de rang : le rang suivant (coupe baissée jusqu'à sa levée) remplirait la trémie
 function FH.rowTooLong(task, h)
     if h.fhRate == nil or h.fhRate <= 0 or h.fill == nil or not task:inManeuver() or task.wps == nil or task.an == nil then
@@ -685,6 +810,10 @@ function FH.rowTooLong(task, h)
         return false
     end
     h.checkedFrom = i0
+    local rootDecision = FH.rootRowCheck(task, h) -- [FP benne-arret-bout-de-ligne]
+    if rootDecision ~= nil then
+        return rootDecision
+    end
     local L = task.an.nextLower[math.max(1, i0)]
     if L == nil then
         return false
@@ -827,6 +956,58 @@ if FieldWorkTaskGame ~= nil then
         local s = safe(h.getDischargeState, h)
         return s ~= nil and s ~= Dischargeable.DISCHARGE_STATE_OFF
     end
+
+    -- [FP-DEBUT arracheuse-videe-jusqu-au-bout] benne appelée par cette arracheuse ou moissonneuse, vidage à l'arrêt :
+    -- voir FH.rootUnloader. Rend : "vide" ou "arrive", nom de la benne, place, true si elle suit la machine, true si arracheuse
+    function GM:rootUnloaderState()
+        local h = self:harvester()
+        if h == nil or ADRootHarvester == nil or EmptyHarvesterTask == nil or ADHarvestManager == nil or not ADRootHarvester.isEmptiedAtStop(h) then
+            return nil
+        end
+        local root = ADRootHarvester.isRoot(h)
+        local place = root and "sous le bras" or "sous la goulotte"
+        local comes = nil
+        for _, u in pairs(ADHarvestManager.activeUnloaders or {}) do
+            local mode = u.ad ~= nil and u.ad.modes ~= nil and u.ad.modes[AutoDrive.MODE_UNLOAD] or nil
+            local tm = u.ad ~= nil and u.ad.taskModule or nil
+            local t = mode ~= nil and mode.combine == h and tm ~= nil and tm.getActiveTask ~= nil and tm:getActiveTask() or nil
+            if t ~= nil and t.combine == h then
+                local name = u.getName ~= nil and u:getName() or "?"
+                if t.state == EmptyHarvesterTask.STATE_UNLOADING then
+                    return "vide", name, place, false, root
+                elseif t.state == EmptyHarvesterTask.STATE_DRIVING then
+                    comes = name
+                elseif t.holdUnderCombinePipe ~= nil and self:followerEmpties(t) then
+                    return "vide", name, place, true, root
+                end
+            end
+        end
+        if comes ~= nil then
+            return "arrive", comes, place, false, root
+        end
+        return nil
+    end
+
+    -- benne qui suit la machine (FollowCombineTask) et la vide : le grain tombe dans sa remorque (pipeHold, voir
+    -- FollowCombinePipeHold.lua), ou il tombait il y a moins de FOLLOW_REPLACE et elle se replace
+    GM.FOLLOW_REPLACE = 20000 -- ms
+    function GM:followerEmpties(t)
+        if t.filled then
+            return false
+        end
+        local now = self:now()
+        if t.pipeHold ~= nil then
+            t.fpHeldAt = now
+        elseif t.fpHeldAt == nil or now - t.fpHeldAt > GM.FOLLOW_REPLACE then
+            return false
+        end
+        local fill = self:harvestFill()
+        if fill == nil then
+            return self:isDischarging()
+        end
+        return fill > 0.005 -- trémie vide : rien à attendre, même si le jeu garde encore la goulotte en vidage
+    end
+    -- [FP-FIN arracheuse-videe-jusqu-au-bout]
 
     -- distance (m) de la benne appelée par cette machine (ADHarvestManager), nil sans benne
     function GM:unloaderDistance()

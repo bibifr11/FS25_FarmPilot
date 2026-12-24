@@ -709,6 +709,10 @@
 		<text name="AD_task_band_turn_rescue" text="U-turn in the strip (fallback)" />
 		<text name="AD_task_clear_way_for" text="Clearing the way for" />
 		<text name="AD_task_let_pass" text="Making way for" />
+		<text name="AD_task_approach_turn" text="U-turn before driving to" />
+		<text name="AD_task_approach_wait" text="Waiting in place for" />
+		<text name="AD_task_approach_line_go" text="Driving into the line of" />
+		<text name="AD_task_approach_line_wait" text="Waiting in the line for" />
 		<text name="AD_task_stuck_reverse" text="Stuck, reversing" />
 		<text name="AD_task_chase" text="Following" />
 		<text name="AD_task_side_rear" text="from behind" />

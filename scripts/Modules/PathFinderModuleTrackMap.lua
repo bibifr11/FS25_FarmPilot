@@ -347,24 +347,160 @@ local function nearby(map, x, z, radius)
     return out
 end
 
+-- [FP-DEBUT benne-recherche-etalee]
+-- La recherche avance par morceaux, STEP_MS ms par image au plus pour toutes les bennes ensemble (avant : tout le
+-- calcul sur une image, le jeu bloqué plusieurs secondes). Ce qui a été lu sert à toute la recherche et aux suivantes
+-- de la même benne (memo) : voisins d'un point, sauts contrôlés, états déjà vus sans atteindre la même cible.
+ADTrackMap.STEP_MS = 4
+ADTrackMap.frameAt, ADTrackMap.frameEnd = nil, 0
+local function clockMs()
+    if getTimeSec ~= nil then
+        return getTimeSec() * 1000
+    end
+    return os.clock() * 1000
+end
+ADTrackMap.clockMs = clockMs
+
+-- fin du temps de calcul de l'image en cours, commune à toutes les recherches de cette image
+function ADTrackMap.stepEnd()
+    if ADTrackMap.frameAt ~= g_time then
+        ADTrackMap.frameAt = g_time
+        ADTrackMap.frameEnd = clockMs() + ADTrackMap.STEP_MS
+    end
+    return ADTrackMap.frameEnd
+end
+
+function ADTrackMap.newMemo()
+    return {near = {}, offTrack = {}, links = {}, dead = {}}
+end
+
+-- un point de la carte à moins de radius (sans liste : appelé des milliers de fois)
+local function anyNear(map, x, z, radius)
+    local r = math.ceil(radius / ADTrackMap.HASH)
+    local hx, hz = math.floor(x / ADTrackMap.HASH), math.floor(z / ADTrackMap.HASH)
+    local points, r2 = map.points, radius * radius
+    for ix = hx - r, hx + r do
+        for iz = hz - r, hz + r do
+            local bucket = map.hash[ix * 100000 + iz]
+            if bucket ~= nil then
+                for k = 1, #bucket do
+                    local p = points[bucket[k]]
+                    local dx, dz = p.x - x, p.z - z
+                    if dx * dx + dz * dz <= r2 then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- points à portée de saut (LINK_MIN à LINK_MAX) du point i, sauf ses voisins de trace : lus une fois, rangés par
+-- direction (NEAR_SECTORS secteurs). list[s] = rang du premier du secteur s (1 à NEAR_SECTORS + 1), les numéros ensuite
+local NEAR_SECTORS = 12
+local nearScratch = {}
+local function linkNeighbours(map, memo, i)
+    local list = memo.near[i]
+    if list == nil then
+        list = {}
+        for s = 1, NEAR_SECTORS do
+            nearScratch[s] = {}
+        end
+        local points, p = map.points, map.points[i]
+        local min2, max2 = ADTrackMap.LINK_MIN ^ 2, ADTrackMap.LINK_MAX ^ 2
+        local r = math.ceil(ADTrackMap.LINK_MAX / ADTrackMap.HASH)
+        local hx, hz = math.floor(p.x / ADTrackMap.HASH), math.floor(p.z / ADTrackMap.HASH)
+        for ix = hx - r, hx + r do
+            for iz = hz - r, hz + r do
+                local bucket = map.hash[ix * 100000 + iz]
+                if bucket ~= nil then
+                    for k = 1, #bucket do
+                        local q = points[bucket[k]]
+                        local dx, dz = q.x - p.x, q.z - p.z
+                        local d2 = dx * dx + dz * dz
+                        if d2 >= min2 and d2 <= max2 and q.prev ~= i and q.next ~= i then
+                            local part = nearScratch[math.floor((math.atan2(dx, dz) / math.pi + 1) / 2 * NEAR_SECTORS) % NEAR_SECTORS + 1]
+                            part[#part + 1] = bucket[k]
+                        end
+                    end
+                end
+            end
+        end
+        local at = NEAR_SECTORS + 2
+        for s = 1, NEAR_SECTORS do
+            list[s] = at
+            at = at + #nearScratch[s]
+        end
+        list[NEAR_SECTORS + 1] = at
+        for s = 1, NEAR_SECTORS do
+            for _, n in ipairs(nearScratch[s]) do
+                list[#list + 1] = n
+            end
+        end
+        memo.near[i] = list
+    end
+    return list
+end
+-- [FP-FIN benne-recherche-etalee]
+
 -- virage (from -> via -> to) faisable au rayon R : angle tourné <= longueur / R (sur la plus courte des deux branches)
+local TURN_FREE = math.rad(3)
 local function turnOk(fx, fz, vx, vz, tx, tz, radius)
     local ax, az, bx, bz = vx - fx, vz - fz, tx - vx, tz - vz
     local turn = angleBetween(ax, az, bx, bz)
-    if turn < math.rad(3) then return true end
+    if turn < TURN_FREE then return true end
     local arc = math.min(math.sqrt(ax * ax + az * az), math.sqrt(bx * bx + bz * bz))
     return turn <= arc / (radius * ADTrackMap.RADIUS_TOLERANCE)
 end
 
-function PathFinderModule:trackRoute()
+-- [FP-DEBUT benne-recherche-etalee] avance la recherche jusqu'à l'heure stopAt (ms, nil : jusqu'au bout) ; rend fini,
+-- trajet, texte. rawget : la recherche d'une place (probe) ne prend pas celle, en cours, du calculateur derrière elle
+function PathFinderModule:trackRoute(stopAt, memo)
+    local job, why = rawget(self, "fpTrackJob"), nil
+    if job == nil then
+        job, why = self:trackRouteJob(memo)
+        if job == nil then
+            return true, nil, why
+        end
+        self.fpTrackJob = job
+    end
+    local done, route, text = job.step(stopAt)
+    if done then
+        self.fpTrackJob = nil
+    end
+    return done, route, text
+end
+-- [FP-FIN benne-recherche-etalee]
+
+-- [FP benne-recherche-etalee] prépare la recherche : rend job, ou nil et la raison. job.step(stopAt) avance jusqu'à
+-- l'heure stopAt (ms, nil : jusqu'au bout) et rend fini, trajet, texte.
+function PathFinderModule:trackRouteJob(memo)
+    memo = memo or ADTrackMap.newMemo()
     local field = fieldAt(self.target.x, self.target.z)
+-- [FP-DEBUT benne-carte-champ-depart]
+    -- cible au bord du champ (place sous la goulotte) : la carte du champ où est la benne sert
+    local fieldTarget = field
+    if field == nil or ADTrackMap.fields[field] == nil then
+        local fieldStart = fieldAt(self.start.x, self.start.z)
+        if fieldStart ~= nil and ADTrackMap.fields[fieldStart] ~= nil then
+            field = fieldStart
+        end
+    end
+-- [FP-FIN benne-carte-champ-depart]
     local map = field ~= nil and ADTrackMap.fields[field] or nil
     if field ~= nil and ADTrackMap.scans[field] == nil then
         ADTrackMap.startScan(field, self.target.x, self.target.z)
     end
     if map == nil or map.count < 2 then
-        return nil, "pas encore de trace ni de scan dans ce champ"
+        return nil, string.format("pas encore de trace ni de scan dans ce champ (champ a la cible %.0f,%.0f : %s, au depart %.0f,%.0f : %s)",
+            self.target.x, self.target.z, tostring(fieldTarget), self.start.x, self.start.z, tostring(fieldAt(self.start.x, self.start.z)))
     end
+    -- [FP benne-recherche-etalee] les numéros de points gardés dans memo sont ceux de cette carte
+    if memo.map ~= nil and memo.map ~= map then
+        memo = ADTrackMap.newMemo()
+    end
+    memo.map = map
     local radius = self.realTurnRadius or self.minTurnRadius or 9
     local sx, sz = self.start.x, self.start.z
     local _, _, _, srx, srz = self:getStartPose()
@@ -380,7 +516,7 @@ function PathFinderModule:trackRoute()
             return false
         end
         checks = checks + 1
-        return self:isStretchClear(a, b, nil, true)
+        return self:isStretchClear(a, b, nil, true) == true
     end
     -- saut dont les points au quart, au milieu et aux trois quarts sont sur une trace (sol où une machine est passée) :
     -- pas de contrôle de boîte (petits PC) ; sinon contrôle habituel
@@ -389,12 +525,7 @@ function PathFinderModule:trackRoute()
             local x, z = a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t
             local half = math.min(a.w or 3, b.w or 3) / 2
             local w = math.sqrt(half * half + (ADTrackMap.POINT_STEP / 2) ^ 2) -- bande de la machine, points tous les 2 m
-            local hit = false
-            for _, c in ipairs(nearby(map, x, z, w)) do
-                hit = true
-                break
-            end
-            if not hit then return false end
+            if not anyNear(map, x, z, w) then return false end -- [FP benne-recherche-etalee]
         end
         return true
     end
@@ -410,9 +541,18 @@ function PathFinderModule:trackRoute()
     local function pointOf(k)
         return math.floor(k / NB)
     end
+    local toTarget = {} -- [FP benne-recherche-etalee] distance à la cible, lue une fois par point
+    local function targetDist(i)
+        local d = toTarget[i]
+        if d == nil then
+            local q = P[i]
+            d = math.sqrt((q.x - tx) ^ 2 + (q.z - tz) ^ 2)
+            toTarget[i] = d
+        end
+        return d
+    end
     local function h(k)
-        local q = P[pointOf(k)]
-        return math.sqrt((q.x - tx) ^ 2 + (q.z - tz) ^ 2)
+        return targetDist(pointOf(k))
     end
     local function push(i)
         local e = {i = i, f = g[i] + h(i)}
@@ -442,19 +582,45 @@ function PathFinderModule:trackRoute()
         end
         return top.i
     end
+    -- [FP-DEBUT benne-recherche-etalee] tronçon a -> b lu une seule fois, réponse gardée dans list[key] ; relu, il compte
+    -- quand même dans MAX_CHECKS : la recherche s'arrête au même endroit qu'avant
+    local function clearOnce(list, key, a, b)
+        if checks >= ADTrackMap.MAX_CHECKS then
+            return false
+        end
+        if list[key] == nil then
+            list[key] = clear(a, b)
+        else
+            checks = checks + 1
+        end
+        return list[key]
+    end
+    -- saut du point i au point n : sur les traces (vrai, sans contrôle) ou tronçon contrôlé
+    local links, offTrack = memo.links, memo.offTrack
+    local function linkOk(i, n)
+        local key = i * 200000 + n
+        if offTrack[key] == nil then
+            offTrack[key] = not onTracks(P[i], P[n])
+        end
+        return not offTrack[key] or clearOnce(links, key, P[i], P[n])
+    end
+    -- états vus par une recherche ratée vers la même cible : pas repris
+    local targetKey = string.format("%.0f_%.0f", tx, tz)
+    local dead = memo.dead[targetKey]
+    -- [FP-FIN benne-recherche-etalee]
     local startNodes = 0
-    for _, c in ipairs(nearby(map, sx, sz, ADTrackMap.JOIN_DIST)) do
+    local starts = nearby(map, sx, sz, ADTrackMap.JOIN_DIST)
+    local function addStart(c)
         local p = P[c.i]
         if c.d > 2 and angleBetween(srx, srz, p.x - sx, p.z - sz) <= math.rad(ADTrackMap.JOIN_ANGLE) and clear({x = sx, z = sz}, p) then
-            local k = c.i * NB + bin(p.x - sx, p.z - sz)
-            g[k] = c.d
-            cameFrom[k] = 0
-            push(k)
             startNodes = startNodes + 1
+            local k = c.i * NB + bin(p.x - sx, p.z - sz)
+            if dead == nil or not dead[k] then
+                g[k] = c.d
+                cameFrom[k] = 0
+                push(k)
+            end
         end
-    end
-    if startNodes == 0 then
-        return nil, "aucune trace dans l'axe de la benne a moins de " .. ADTrackMap.JOIN_DIST .. " m"
     end
     -- arrivées : points d'où la cible est atteinte dans son axe
     local goalOk = {}
@@ -477,18 +643,22 @@ function PathFinderModule:trackRoute()
         return q.x, q.z
     end
     local closed, expanded, found = {}, 0, nil
-    while #heap > 0 and expanded < ADTrackMap.MAX_EXPAND do
+    local goalClear = {} -- [FP benne-recherche-etalee] fin de trajet contrôlée une fois par point
+    local cosLink2 = math.cos(math.rad(ADTrackMap.LINK_ANGLE) + 0.001) ^ 2
+    local function expandOne()
         local curK = pop()
-        if not closed[curK] then
+        if not closed[curK] and (dead == nil or not dead[curK]) then
             closed[curK] = true
             expanded = expanded + 1
             local cur = pointOf(curK)
             local p = P[cur]
             if goalOk[cur] ~= nil then
                 local fx, fz = prevPoint(curK)
-                if turnOk(fx, fz, p.x, p.z, tx, tz, radius) and clear(p, {x = tx, z = tz}) then
-                    found = curK
-                    break
+                if turnOk(fx, fz, p.x, p.z, tx, tz, radius) then
+                    if clearOnce(goalClear, cur, p, {x = tx, z = tz}) then
+                        found = curK
+                        return
+                    end
                 end
             end
             local fx, fz = prevPoint(curK)
@@ -497,38 +667,55 @@ function PathFinderModule:trackRoute()
             if p.prev ~= nil then nexts[#nexts + 1] = p.prev end
             -- sauts vers une passe voisine : dans l'axe, au rayon, le meilleur de chaque secteur (LINK_SECTORS)
             -- le meilleur saut (plus près de la cible) de chaque secteur de l'angle permis : à gauche, tout droit, à droite
-            local sectors = {}
+            local sectors, sectorH = {}, {}
             local hx, hz = p.x - fx, p.z - fz
             local maxA = math.rad(ADTrackMap.LINK_ANGLE)
-            for _, c in ipairs(nearby(map, p.x, p.z, ADTrackMap.LINK_MAX)) do
-                local q = P[c.i]
-                if c.d >= ADTrackMap.LINK_MIN and q.prev ~= cur and q.next ~= cur then
-                    local a = angleBetween(hx, hz, q.x - p.x, q.z - p.z)
-                    if a <= maxA and turnOk(fx, fz, p.x, p.z, q.x, q.z, radius) then
-                        local side = (hx * (q.z - p.z) - hz * (q.x - p.x)) >= 0 and 1 or -1
-                        local sec = math.floor(side * a / maxA * ADTrackMap.LINK_SECTORS / 2 + ADTrackMap.LINK_SECTORS / 2)
-                        sec = math.max(0, math.min(ADTrackMap.LINK_SECTORS - 1, sec))
-                        local hq = math.sqrt((q.x - tx) ^ 2 + (q.z - tz) ^ 2)
-                        if sectors[sec] == nil or hq < sectors[sec].h then
-                            sectors[sec] = {i = c.i, h = hq}
+            -- [FP-DEBUT benne-recherche-etalee] voisins lus une fois ; les tests les moins chers d'abord, même choix qu'avant
+            local list = linkNeighbours(map, memo, cur)
+            local hl = math.sqrt(hx * hx + hz * hz)
+            -- secteurs devant la benne, à LINK_ANGLE près (tous si elle n'a pas de sens)
+            local s0, s1 = 0, NEAR_SECTORS - 1
+            if hl >= 0.01 then
+                local ah = math.atan2(hx, hz) + math.pi
+                s0 = math.floor((ah - maxA - 0.001) / (2 * math.pi) * NEAR_SECTORS)
+                s1 = math.floor((ah + maxA + 0.001) / (2 * math.pi) * NEAR_SECTORS)
+            end
+            for s = s0, s1 do
+                local at = s % NEAR_SECTORS + 1
+                for k = list[at], list[at + 1] - 1 do
+                    local q = P[list[k]]
+                    local qx, qz = q.x - p.x, q.z - p.z
+                    local dot, q2 = hx * qx + hz * qz, qx * qx + qz * qz
+                    if hl < 0.01 or (dot > 0 and dot * dot >= cosLink2 * hl * hl * q2) then
+                        local qd = math.sqrt(q2)
+                        local a = hl < 0.01 and 0 or math.acos(math.max(-1, math.min(1, dot / (hl * qd))))
+                        if a <= maxA and (a < TURN_FREE or a <= math.min(hl, qd) / (radius * ADTrackMap.RADIUS_TOLERANCE)) then
+                            local side = (hx * qz - hz * qx) >= 0 and 1 or -1
+                            local sec = math.floor(side * a / maxA * ADTrackMap.LINK_SECTORS / 2 + ADTrackMap.LINK_SECTORS / 2)
+                            sec = math.max(0, math.min(ADTrackMap.LINK_SECTORS - 1, sec))
+                            local hq = targetDist(list[k])
+                            if sectorH[sec] == nil or hq < sectorH[sec] then
+                                sectors[sec], sectorH[sec] = list[k], hq
+                            end
                         end
                     end
                 end
             end
+            -- [FP-FIN benne-recherche-etalee]
             for sec = 0, ADTrackMap.LINK_SECTORS - 1 do
                 if sectors[sec] ~= nil then
-                    nexts[#nexts + 1] = sectors[sec].i
+                    nexts[#nexts + 1] = sectors[sec]
                 end
             end
             for _, n in ipairs(nexts) do
                 local q = P[n]
                 local nk = n * NB + bin(q.x - p.x, q.z - p.z)
-                if not closed[nk] then
+                if not closed[nk] and (dead == nil or not dead[nk]) then
                     local step = math.sqrt((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2)
                     local link = not (n == p.next or n == p.prev)
                     local ok = link or turnOk(fx, fz, p.x, p.z, q.x, q.z, radius)
                     if ok and link then
-                        ok = onTracks(p, q) or clear(p, q)
+                        ok = linkOk(cur, n)
                     end
                     if ok then
                         local ng = g[curK] + step + (link and 2 or 0)
@@ -542,36 +729,80 @@ function PathFinderModule:trackRoute()
             end
         end
     end
-    if found == nil then
-        return nil, string.format("aucun passage propre (%d points vus sur %d, %d controles)", expanded, map.count, checks)
-    end
-    -- trajet : départ, points de trace, cible ; points tous les 1 m environ
-    local chain = {}
-    local i = found
-    while i ~= nil and i ~= 0 do
-        table.insert(chain, 1, P[pointOf(i)])
-        i = cameFrom[i]
-    end
-    local route = {}
-    local function add(x, z)
-        local y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 1, z)
-        route[#route + 1] = {x = x, y = y, z = z, fpTrack = true} -- vitesse : voir applyDrivingModulesSpeedLimit plus bas
-    end
-    local lx, lz = sx, sz
-    add(sx, sz)
-    local function addTo(x, z)
-        local d = math.sqrt((x - lx) ^ 2 + (z - lz) ^ 2)
-        local n = math.max(1, math.floor(d))
-        for k = 1, n do
-            add(lx + (x - lx) * k / n, lz + (z - lz) * k / n)
+    -- [FP-DEBUT benne-recherche-etalee] recherche ratée : ses états ne sont plus repris vers la même cible
+    local function forget()
+        local list = memo.dead[targetKey]
+        if list == nil then
+            list = {}
+            memo.dead[targetKey] = list
         end
-        lx, lz = x, z
+        for k, _ in pairs(closed) do
+            list[k] = true
+        end
     end
-    for _, p in ipairs(chain) do
-        addTo(p.x, p.z)
+    local job = {}
+    local nextStart = 1
+    local text = nil
+    function job.search(stopAt)
+        while starts[nextStart] ~= nil do
+            addStart(starts[nextStart])
+            nextStart = nextStart + 1
+            if stopAt ~= nil and clockMs() >= stopAt then return false end
+        end
+        if startNodes == 0 then
+            text = "aucune trace dans l'axe de la benne a moins de " .. ADTrackMap.JOIN_DIST .. " m"
+            return true
+        end
+        while found == nil and #heap > 0 and expanded < ADTrackMap.MAX_EXPAND do
+            expandOne()
+            if stopAt ~= nil and clockMs() >= stopAt then return false end
+        end
+        if found == nil then
+            forget()
+            text = string.format("aucun passage propre (%d points vus sur %d, %d controles)", expanded, map.count, checks)
+        end
+        return true
     end
-    addTo(tx, tz)
-    return route, string.format("%d m, %d points de trace, %d vus, %d controles", #route, #chain, expanded, checks)
+    function job.step(stopAt)
+        if not job.search(stopAt) then
+            return false
+        end
+        if found == nil then
+            return true, nil, text
+        end
+        return true, job.build()
+    end
+    -- [FP-FIN benne-recherche-etalee]
+    function job.build()
+        -- trajet : départ, points de trace, cible ; points tous les 1 m environ
+        local chain = {}
+        local i = found
+        while i ~= nil and i ~= 0 do
+            table.insert(chain, 1, P[pointOf(i)])
+            i = cameFrom[i]
+        end
+        local route = {}
+        local function add(x, z)
+            local y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 1, z)
+            route[#route + 1] = {x = x, y = y, z = z, fpTrack = true} -- vitesse : voir applyDrivingModulesSpeedLimit plus bas
+        end
+        local lx, lz = sx, sz
+        add(sx, sz)
+        local function addTo(x, z)
+            local d = math.sqrt((x - lx) ^ 2 + (z - lz) ^ 2)
+            local n = math.max(1, math.floor(d))
+            for k = 1, n do
+                add(lx + (x - lx) * k / n, lz + (z - lz) * k / n)
+            end
+            lx, lz = x, z
+        end
+        for _, p in ipairs(chain) do
+            addTo(p.x, p.z)
+        end
+        addTo(tx, tz)
+        return route, string.format("%d m, %d points de trace, %d vus, %d controles", #route, #chain, expanded, checks)
+    end
+    return job
 end
 
 -- essai avant la grille, une fois par recherche, benne vers la goulotte (pas l'ensileuse)
@@ -579,8 +810,16 @@ local baseUpdate = PathFinderModule.update
 function PathFinderModule:update(dt)
     if self.goingToPipe and not self.fpTrackTried and not self.isFinished and self.startCell ~= nil and self.start ~= nil
         and self.target ~= nil and (self.delayTime or 0) <= dt and not self:isChopperWork() and not self.fpSkipPlants then
+        -- [FP-DEBUT benne-recherche-etalee] un morceau par image, le reste aux images suivantes
+        local ok, done, route, why = pcall(self.trackRoute, self, ADTrackMap.stepEnd())
+        if ok and not done then
+            return
+        end
+        if not ok then
+            route, self.fpTrackJob = done, nil -- done : le texte de l'erreur
+        end
+        -- [FP-FIN benne-recherche-etalee]
         self.fpTrackTried = true
-        local ok, route, why = pcall(self.trackRoute, self)
         if ok and route ~= nil then
             print(string.format("[AD-Fin] %s: trajet par la carte des passages (%s), sans calcul en grille", self:getLogName(), tostring(why)))
             self.dubinsDone = true
@@ -598,6 +837,7 @@ end
 local baseToPipe = PathFinderModule.startPathPlanningToPipe
 function PathFinderModule:startPathPlanningToPipe(...)
     self.fpTrackTried = nil
+    self.fpTrackJob = nil -- [FP benne-recherche-etalee]
     return baseToPipe(self, ...)
 end
 -- vitesse sur un trajet par la carte : il est lisse, les angles du chemin calculé (qui le ralentissaient) n'y sont pas.
@@ -642,3 +882,55 @@ if ADDrivePathModule ~= nil and ADDrivePathModule.applyDrivingModulesSpeedLimit 
     end
 end
 -- [FP-FIN benne-carte-passages]
+
+-- [FP-DEBUT benne-cible-machine-bougee]
+-- Calcul vers la goulotte d'une machine arrêtée : elle a bougé de plus de PIPE_MOVED m depuis le début du calcul (la place visée est
+-- périmée) : nouveau calcul tout de suite vers sa place actuelle, au lieu de finir des grilles vers l'ancienne.
+PathFinderModule.PIPE_MOVED = 20
+local baseToPipeMoved = PathFinderModule.startPathPlanningToPipe
+function PathFinderModule:startPathPlanningToPipe(combine, chasing, ...)
+    self.fpPipeCombine, self.fpPipeChasing = combine, chasing
+    self.fpPipeFrom = nil
+    if combine ~= nil and combine.components ~= nil and combine.components[1] ~= nil then
+        -- seulement une machine arrêtée au début du calcul (place visée = sa goulotte à l'arrêt) ; une machine qui roule
+        -- est visée en avant d'elle, la relancer à chaque 20 m empêcherait tout calcul long d'aboutir
+        local okS, speed = pcall(combine.getLastSpeed, combine)
+        if okS and speed ~= nil and speed < 1 then
+            local x, _, z = getWorldTranslation(combine.components[1].node)
+            self.fpPipeFrom = {x = x, z = z}
+        end
+    end
+    return baseToPipeMoved(self, combine, chasing, ...)
+end
+
+function PathFinderModule:pipeTargetMoved()
+    local c, from = self.fpPipeCombine, self.fpPipeFrom
+    if not self.goingToPipe or self.isFinished or c == nil or from == nil or c.components == nil or c.components[1] == nil then
+        return nil
+    end
+    local x, _, z = getWorldTranslation(c.components[1].node)
+    local moved = math.sqrt((x - from.x) ^ 2 + (z - from.z) ^ 2)
+    return moved > PathFinderModule.PIPE_MOVED and moved or nil
+end
+
+local baseUpdateMoved = PathFinderModule.update
+function PathFinderModule:update(dt)
+    local moved = self:pipeTargetMoved()
+    if moved ~= nil then
+        local c, chasing, partial = self.fpPipeCombine, self.fpPipeChasing, self.allowPartialPath
+        -- réglages posés par la tâche après reset() (départ d'un morceau suivant, suivi du bord seulement) : gardés
+        local startPose, edgeOnly = self.startPose, self.edgeOnly
+        -- [FP benne-approche-machine] benne dans le champ de la machine : pas de cascade de grilles après la relance non plus
+        local approach, approachT0 = self.fpApproach, self.fpApproachT0
+        print(string.format("[AD-Fin] %s: %s a bouge de %.0f m pendant le calcul, la place visee %.0f,%.0f est perimee : nouveau calcul vers sa place actuelle",
+            self:getLogName(), tostring(c.getName ~= nil and c:getName() or "la machine"), moved, self.target ~= nil and self.target.x or 0, self.target ~= nil and self.target.z or 0))
+        self:reset()
+        self.startPose, self.edgeOnly = startPose, edgeOnly
+        self.fpApproach, self.fpApproachT0 = approach, approachT0
+        self:startPathPlanningToPipe(c, chasing)
+        self.allowPartialPath = partial
+        return
+    end
+    return baseUpdateMoved(self, dt)
+end
+-- [FP-FIN benne-cible-machine-bougee]

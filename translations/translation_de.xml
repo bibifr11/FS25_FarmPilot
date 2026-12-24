@@ -689,6 +689,10 @@
 		<text name="AD_task_band_turn_rescue" text="Wenden im Streifen (Notlösung)" />
 		<text name="AD_task_clear_way_for" text="Macht den Weg frei für" />
 		<text name="AD_task_let_pass" text="Lässt vorbei" />
+		<text name="AD_task_approach_turn" text="U-turn before driving to" />
+		<text name="AD_task_approach_wait" text="Waiting in place for" />
+		<text name="AD_task_approach_line_go" text="Driving into the line of" />
+		<text name="AD_task_approach_line_wait" text="Waiting in the line for" />
 		<text name="AD_task_stuck_reverse" text="Festgefahren, fährt rückwärts" />
 		<text name="AD_task_chase" text="Folgt" />
 		<text name="AD_task_side_rear" text="von hinten" />

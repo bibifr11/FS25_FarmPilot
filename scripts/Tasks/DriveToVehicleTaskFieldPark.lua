@@ -67,6 +67,19 @@ function DriveToVehicleTask:parkGiveUp(reason)
 end
 
 function DriveToVehicleTask:planToParkSpot()
+    -- [FP-DEBUT benne-recherche-etalee] d'abord la recherche de chemin de cette place, sur plusieurs images
+    local nextIndex = (self.parkIndex or 0) + 1
+    local nextSpot = self.parkSpots ~= nil and nextIndex <= ADFieldPark.MAX_TRIES and self.parkSpots[nextIndex] or nil
+    if nextSpot ~= nil and ADFieldParkMap ~= nil and ADFieldParkMap.ready ~= nil then
+        ADFieldPark.setParked(self.vehicle, nextSpot, true)
+        if ADFieldPark.getMemoPath(self.vehicle, nextSpot) == nil and not ADFieldParkMap.ready(self.vehicle, nextSpot) then
+            self.parkSearch = nil
+            self.parkSpot = nextSpot
+            self.state = DriveToVehicleTask.STATE_PARK_SEARCH
+            return
+        end
+    end
+    -- [FP-FIN benne-recherche-etalee]
     self.parkIndex = (self.parkIndex or 0) + 1
     local spot = self.parkSpots ~= nil and self.parkSpots[self.parkIndex] or nil
     if spot == nil or self.parkIndex > ADFieldPark.MAX_TRIES then
@@ -117,7 +130,11 @@ function DriveToVehicleTask:planToParkSpot()
 end
 
 function DriveToVehicleTask:updatePark(dt)
-    if self.state == DriveToVehicleTask.STATE_PARK_SEARCH then
+    if self.state == DriveToVehicleTask.STATE_PARK_SEARCH and self.parkSearch == nil then
+        -- [FP benne-recherche-etalee] chemin vers la place suivante en cours de recherche, une part à chaque image
+        self:stopHere(dt)
+        self:planToParkSpot()
+    elseif self.state == DriveToVehicleTask.STATE_PARK_SEARCH then
         self:stopHere(dt)
         local spots = ADFieldPark.searchStep(self.parkSearch)
         if spots ~= nil then

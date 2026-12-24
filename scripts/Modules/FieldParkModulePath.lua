@@ -430,11 +430,21 @@ function ADFieldPark.getCutWidth(spot, maxWidth)
 end
 
 function ADFieldPark.isPathClear(vehicle, path, halfW, fieldRule, anyGrass)
-    local islandCache = {}
+    -- [FP benne-recherche-etalee] recherche de chemin en cours (ADFieldParkMap) : taches de culture et sorte de
+    -- machine déjà lues par cette recherche, au lieu d'être relues à chacun de ses contrôles
+    local memo = ADFieldPark.pathMemoAt == g_time and ADFieldPark.pathMemo or nil
+    local islandCache = memo ~= nil and memo.islands or {}
     -- combine: the uncut headland along the edge is not a fringe (see isBorderFringe)
-    ADFieldPark.cutOnly = ADFieldPark.isCombineJob(vehicle)
+    if memo == nil then
+        ADFieldPark.cutOnly = ADFieldPark.isCombineJob(vehicle)
+    else
+        if memo.cutOnly == nil then
+            memo.cutOnly = ADFieldPark.isCombineJob(vehicle)
+        end
+        ADFieldPark.cutOnly = memo.cutOnly
+    end
     -- the roads around (from beside the road into the field, the path follows the road to the entrance)
-    local roads = ADFieldPark.getWayPointsAround(path[1].x, path[1].z, ADFieldPark.ROADSIDE_RANGE + 60)
+    local roads = nil -- [FP benne-recherche-etalee] lues seulement si un point hors du champ en a besoin
     for i = 1, #path - 1 do
         local p, n = path[i], path[i + 1]
         local dx, dz = n.x - p.x, n.z - p.z
@@ -460,10 +470,13 @@ function ADFieldPark.isPathClear(vehicle, path, halfW, fieldRule, anyGrass)
                         return "other field", x, z, i
                     end
                 elseif not anyGrass and MathUtil.vector2Length(x - path[1].x, z - path[1].z) > ADFieldPark.START_FREE
-                    and not ADFieldPark.isNearField(x, z, halfW + 0.1) and not ADFieldPark.isOnRoad(roads, x, z) then
-                    -- the grass only along the border, the train at most half on it (trees, ditches beyond),
-                    -- except when leaving the road at the entrance
-                    return "grass", x, z, i
+                    and not ADFieldPark.isNearField(x, z, halfW + 0.1) then
+                    roads = roads or ADFieldPark.getWayPointsAround(path[1].x, path[1].z, ADFieldPark.ROADSIDE_RANGE + 60)
+                    if not ADFieldPark.isOnRoad(roads, x, z) then
+                        -- the grass only along the border, the train at most half on it (trees, ditches beyond),
+                        -- except when leaving the road at the entrance
+                        return "grass", x, z, i
+                    end
                 end
             end
             -- obstacles (hedges, walls, poles, trees...) under the tractor, every 2 m

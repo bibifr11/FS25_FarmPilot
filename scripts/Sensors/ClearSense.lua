@@ -11,10 +11,14 @@
 --   testées contre les objets du jeu (overlapBox) ; au premier contact, le pas est coupé en deux jusqu'à 1 cm ;
 --   culture sondée au bord des boîtes (FPPlanBorder.hasCrop) ;
 -- - around : rayons depuis les bords de l'ensemble, devant, derrière, à gauche et à droite, sur 3 hauteurs ;
--- - la machine elle-même, le sol, les plantes cultivées et les zones de détection ne comptent pas ;
--- - appelé seulement pendant un blocage (pas à chaque image) ; trace privée « [FP-Capteur] » à chaque appel.
+-- - la machine elle-même, le sol, les plantes cultivées et les zones de détection ne comptent pas ; un joueur à pied
+--   ou un animal compte (type « vivant ») ;
+-- - appelé seulement pendant un blocage (pas à chaque image) ; trace privée « [FP-Capteur] » à chaque appel ;
+-- - C.realBox = true le temps d'un appel (23/12) : boîtes prises sur le gabarit réel mesuré (FPVehicleSense.boxOf :
+--   collisions du véhicule dans son état du moment, jamais plus petit que la taille du jeu) ; sans cela, rien ne change.
 --
--- Lu par : CatchCombinePipeTaskClear.lua (benne sans trajet). Chargé par register.lua juste avant lui.
+-- Lu par : CatchCombinePipeTaskClear.lua (benne sans trajet), VehicleSense.lua (machines de champ arrêtées sur un
+-- obstacle). Chargé par register.lua juste avant CatchCombinePipeTaskClear.lua.
 -- ============================================================================================================
 
 FPClearSense = {}
@@ -35,6 +39,7 @@ C.CROP_EDGE_STEP = 1.0  -- m entre deux sondes de culture le long d'un bord
 C.AROUND_MAX = 10       -- m regardés par around
 C.AROUND_STEP = 0.25    -- m entre deux rayons le long d'un bord (around)
 C.MAX_DIST = 40         -- m simulés au plus
+C.realBox = false       -- true le temps d'un appel : boîtes du gabarit réel (voir en tête) ; false : taille du jeu
 
 local sqrt, abs, floor, max, min = math.sqrt, math.abs, math.floor, math.max, math.min
 local atan2 = math.atan2 or math.atan
@@ -117,6 +122,12 @@ end
 
 -- boîte d'un véhicule dans son repère : centre (cx, cz), demi-largeur, demi-longueur, hauteur
 local function boxOf(v)
+    if C.realBox == true and FPVehicleSense ~= nil and FPVehicleSense.boxOf ~= nil then
+        local ok, b = pcall(FPVehicleSense.boxOf, v)
+        if ok and type(b) == "table" and b.hw ~= nil and b.hl ~= nil and b.h ~= nil then
+            return b
+        end
+    end
     local sz = type(v.size) == "table" and v.size or {}
     local w, l = tonumber(sz.width) or 3, tonumber(sz.length) or 5
     local h = tonumber(sz.height)
@@ -252,6 +263,20 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Tests
 -- ------------------------------------------------------------------------------------------------------------
+-- joueur à pied ou animal ? « joueur », « animal » ou nil (groupes de collision du jeu PLAYER et ANIMAL)
+local function aliveKind(id)
+    if CollisionFlag == nil or CollisionFlag.getHasGroupFlagSet == nil then
+        return nil
+    end
+    if CollisionFlag.PLAYER ~= nil and safe(CollisionFlag.getHasGroupFlagSet, id, CollisionFlag.PLAYER) == true then
+        return "joueur"
+    end
+    if CollisionFlag.ANIMAL ~= nil and safe(CollisionFlag.getHasGroupFlagSet, id, CollisionFlag.ANIMAL) == true then
+        return "animal"
+    end
+    return nil
+end
+
 -- objet qui gêne ? (false = oui : nom et type dans C.hitName, C.hitKind)
 function C.test(id)
     if id == nil or id == 0 then
@@ -263,6 +288,11 @@ function C.test(id)
     end
     if FieldWorkTaskGame ~= nil and FieldWorkTaskGame.isTriggerNode ~= nil and FieldWorkTaskGame.isTriggerNode(id) then
         return true
+    end
+    local alive = aliveKind(id)
+    if alive ~= nil then
+        C.hitName, C.hitKind = alive, "vivant"
+        return false
     end
     local o = mission ~= nil and mission.getNodeObject ~= nil and mission:getNodeObject(id) or nil
     if o == nil and getParent ~= nil then
@@ -296,6 +326,7 @@ end
 local function mask()
     return (CollisionFlag.DEFAULT or 0) + (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.TREE or 0)
         + (CollisionFlag.BUILDING or 0) + (CollisionFlag.VEHICLE or 0) + (CollisionFlag.DYNAMIC_OBJECT or 0)
+        + (CollisionFlag.PLAYER or 0) + (CollisionFlag.ANIMAL or 0)
 end
 
 -- une boîte touche-t-elle ? nom, type
@@ -455,6 +486,63 @@ function C.arcPoses(vehicle, steerDeg, dir, dist)
         out[i] = { x = S[i][1], z = S[i][2], heading = S[i][3], front = b.cz + b.hl, back = b.hl - b.cz, halfW = b.hw, offX = b.cx, name = p.name }
     end
     return out
+end
+
+-- géométrie seule (aucun test d'objet ni de culture), pour comparer beaucoup de candidats : trajets enchaînés
+-- legs = { { steerDeg (+ gauche), dir (1 avant / -1 recul), dist (m) }, ... } ; step : m entre deux poses rendues
+-- (0,5 par défaut) ; start (facultatif) = { x, z, heading } : pose de départ du tracteur à la place de la réelle,
+-- remorques posées droites derrière lui. Renvoie la liste { s (m cumulés), leg (indice), poses (comme arcPoses) },
+-- le braquage maximal (degrés) et l'empattement (m)
+function C.simulate(vehicle, legs, step, start)
+    local E = C.read(vehicle)
+    if E == nil or type(legs) ~= "table" then
+        return nil
+    end
+    step = (step ~= nil and step > 0.01) and step or 0.5
+    local S = copyPoses(E)
+    if start ~= nil and start.x ~= nil then
+        S[1] = { start.x, start.z, start.heading or 0 }
+        for i = 2, #E.parts do
+            local p = E.parts[i]
+            local par = S[p.parent] or S[1]
+            if p.kind == "remorque" then
+                local hx, hz = toWorld(par[1], par[2], par[3], p.hitchP[1], p.hitchP[2])
+                local x, z = toWorld(hx, hz, par[3], -p.hitchL[1], -p.hitchL[2])
+                S[i] = { x, z, par[3] }
+            else
+                local wx, wz = toWorld(par[1], par[2], par[3], p.rel[1], p.rel[2])
+                S[i] = { wx, wz, par[3] + p.rel[3] }
+            end
+        end
+    end
+    local function posesOf(St)
+        local out = {}
+        for i, p in ipairs(E.parts) do
+            local b = p.box
+            out[i] = { x = St[i][1], z = St[i][2], heading = St[i][3], front = b.cz + b.hl, back = b.hl - b.cz, halfW = b.hw, offX = b.cx, name = p.name }
+        end
+        return out
+    end
+    local maxDeg = math.deg(E.maxSteer)
+    local res = { { s = 0, leg = 1, poses = posesOf(S) } }
+    local total = 0
+    for li, leg in ipairs(legs) do
+        local k = math.tan(math.rad(max(-maxDeg, min(maxDeg, leg[1] or leg.steerDeg or 0)))) / E.parts[1].wb
+        local dir = (leg[2] or leg.dir or 1) >= 0 and 1 or -1
+        local d = abs(leg[3] or leg.dist or 0)
+        local s, sinceOut = 0, 0
+        while s < d - 1e-6 do
+            local ds = min(C.STEP, d - s, step - sinceOut)
+            S = advance(E, S, ds * dir, k)
+            s, sinceOut = s + ds, sinceOut + ds
+            if sinceOut >= step - 1e-6 or s >= d - 1e-6 then
+                res[#res + 1] = { s = total + s, leg = li, poses = posesOf(S) }
+                sinceOut = 0
+            end
+        end
+        total = total + d
+    end
+    return res, maxDeg, E.parts[1].wb
 end
 
 -- place autour : { front, back, left, right (m depuis le bord de l'ensemble, AROUND_MAX au plus), frontName, ... }

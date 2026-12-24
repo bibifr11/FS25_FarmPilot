@@ -170,6 +170,10 @@ function WaitForCallTask:updateFieldPark(dt)
             end
         end
         self:hold(dt)
+    elseif self.state == WaitForCallTask.STATE_SEARCHING and self.search == nil then
+        -- [FP benne-recherche-etalee] chemin vers la place suivante en cours de recherche, une part à chaque image
+        self:planToNextSpot()
+        self:hold(dt)
     elseif self.state == WaitForCallTask.STATE_SEARCHING then
         -- one step of the search per frame (see ADFieldPark.searchStep)
         local spots = ADFieldPark.searchStep(self.search)
@@ -431,9 +435,41 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- Choix de la place et trajet
 -- ------------------------------------------------------------------------------------------------------------
+-- [FP-DEBUT benne-recherche-etalee]
+-- faux tant que les recherches de chemin vers la place suivante ne sont pas finies (ADFieldParkMap.ready)
+function WaitForCallTask:isNextSpotReady()
+    local index = self.spotIndex + 1
+    local spot = self.spots ~= nil and index <= ADFieldPark.MAX_TRIES and self.spots[index] or nil
+    if spot == nil or spot.roadside or ADFieldParkMap == nil or ADFieldParkMap.ready == nil then
+        return true
+    end
+    -- une place par image : les essais de la place d'avant ont déjà pris du temps sur celle-ci
+    if g_time ~= nil and self.spotTriedAt == g_time then
+        return false
+    end
+    -- prise pour les autres bennes dès maintenant, comme pendant le trajet
+    ADFieldPark.setParked(self.vehicle, spot, true)
+    if spot.fpMemoFree == nil then
+        local path = ADFieldPark.getMemoPath(self.vehicle, spot)
+        spot.fpMemoFree = path ~= nil and not self:pathCrossesCrop(path, self.vehicle.ad.pathFinderModule)
+    end
+    if not spot.fpMemoFree and not ADFieldParkMap.ready(self.vehicle, spot, nil, ADFieldPark.isCombineJob(self.vehicle) and not self.turnBackOffDone) then
+        return false
+    end
+    self.spotTriedAt = g_time
+    return true
+end
+-- [FP-FIN benne-recherche-etalee]
+
 -- starts the path planning to the next candidate spot, or waits here when none is left
 function WaitForCallTask:planToNextSpot()
     local module = self.vehicle.ad.trafficYieldModule
+    -- [FP benne-recherche-etalee] d'abord les recherches de chemin de cette place, sur plusieurs images
+    if not self:isNextSpotReady() then
+        self.search = nil
+        self.state = WaitForCallTask.STATE_SEARCHING
+        return
+    end
     self.spotIndex = self.spotIndex + 1
     local spot = self.spots ~= nil and self.spots[self.spotIndex] or nil
     if spot == nil or self.spotIndex > ADFieldPark.MAX_TRIES then

@@ -643,6 +643,52 @@ local function uturns(P, list, alignK, slide)
     end
 end
 
+-- [FP-DEBUT angles-toutes-machines] ligne suivante dans le même sens, décalée sur le côté (bout de liaison à côté du
+-- rang) : recul droit s'il manque de la place, puis S vers la ligne ; manœuvre calculée sur place seulement
+M.SHIFT_ANGLES = { math.rad(20), math.rad(35), math.rad(50) }
+M.SHIFT_BACK_MAX = 25   -- m de recul droit au plus
+M.SHIFT_SIDE_MAX = 25   -- m de côté au plus
+
+local function sideShift(P, list)
+    local ctx, m, r = P.ctx, P.m, P.r
+    local Sx = toTractor(m, ctx.from, P.d0)
+    local Ex = toTractor(m, ctx.to, P.d1)
+    local rel = { x = Ex.x - Sx.x, z = Ex.z - Sx.z }
+    local eu, ev = dot(rel, P.d0), dot(rel, left(P.d0))
+    if abs(ev) > M.SHIFT_SIDE_MAX then
+        return
+    end
+    local side = ev >= 0 and 1 or -1
+    local dh = side * K.wrap(P.h1 - P.h0) -- + : la ligne tourne du côté où on va
+    local angles = {}
+    if abs(ev) < 2 * r then
+        angles[1] = math.acos(max(-1, 1 - abs(ev) / (2 * r))) + max(0, dh) -- deux arcs, sans ligne droite entre eux
+    end
+    for _, a in ipairs(M.SHIFT_ANGLES) do
+        angles[#angles + 1] = a
+    end
+    for _, a in ipairs(angles) do
+        local a2 = a - dh
+        if a > 0.01 and a2 > 0.01 and a < PI / 2 then
+            local arcs = { S.arc(side, a), S.line(0), S.arc(-side, a2) }
+            local x0, z0 = S.endPose(0, 0, 0, arcs, r)
+            local len = (abs(ev) - side * z0) / math.sin(a)
+            if len > -0.02 then
+                len = max(0, len)
+                arcs[2] = S.line(len)
+                local b = eu - P.entry - (x0 + len * math.cos(a))
+                if b >= 0 or (P.canReverse and -b <= M.SHIFT_BACK_MAX) then
+                    local c = evaluate(P, { kind = b < 0 and "decalage-recul" or "decalage", start = Sx,
+                        segs = { S.line(b), arcs[1], arcs[2], arcs[3], S.line(P.entry) }, startTool = { x = ctx.from.x, z = ctx.from.z },
+                        endTool = { x = ctx.to.x, z = ctx.to.z }, frame = { sx = Sx.x, sz = Sx.z, ux = P.d0.x, uz = P.d0.z } })
+                    list[#list + 1] = c
+                end
+            end
+        end
+    end
+end
+-- [FP-FIN angles-toutes-machines]
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Coins de fourrière
 -- ------------------------------------------------------------------------------------------------------------
@@ -2163,7 +2209,10 @@ end
 function M.candidates(ctx)
     local P = prepare(ctx)
     local list = {}
-    if not (P.corner and corners(P, list)) then
+    -- [FP angles-toutes-machines] même sens : décalage, pas un demi-tour
+    if ctx.sideShift and not P.corner and abs(K.wrap(P.h1 - P.h0)) < PI / 2 then
+        sideShift(P, list)
+    elseif not (P.corner and corners(P, list)) then
         uturns(P, list)
         local function anyValid()
             for _, c in ipairs(list) do

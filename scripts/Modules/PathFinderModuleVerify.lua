@@ -378,6 +378,11 @@ function PathFinderModule:checkSmoothedPath()
             sharp = tight
             self.firstSharpIndex = first
         end
+        -- [FP benne-approche-machine] benne dans le champ de la machine : virage trop serré au départ = demi-tour d'abord,
+        -- plus loin = un essai de trajet plus long (CatchCombinePipeTaskApproach.lua)
+        if sharp > 0 and self.fpApproachSharp ~= nil and self:fpApproachSharp(sharp) then
+            return true
+        end
         -- a corner too sharp for the train cannot be driven: finer grid, and on the finest one no route (strict)
         if sharp > 0 and self.gridScaleStep < self:gridSteps() then
             print(string.format("[AD-Fin] %s: %d virage(s) trop serre(s) en cases de %.1f m, recalcul plus fin", self:getLogName(), sharp, self.minTurnRadius))
@@ -405,6 +410,7 @@ function PathFinderModule:checkSmoothedPath()
         -- zigzag: the points of a coarse grid fall badly in the free strip, a finer grid follows it
         if kept > PathFinderModule.ZIGZAG_MAX_KEPT and self.gridScaleStep < self:gridSteps() then
             print(string.format("[AD-Fin] %s: zigzag en cases de %.1f m (%d angles), recalcul plus fin", self:getLogName(), self.minTurnRadius, kept))
+            if self.fpKeepRoute ~= nil then self:fpKeepRoute(kept) end -- gardé si la grille plus fine ne donne rien (CatchCombinePipeTaskApproach.lua)
             self.isFinished = false
             self:shrinkGrid()
             return true

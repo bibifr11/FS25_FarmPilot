@@ -20,7 +20,8 @@ CatchCombinePipeTask.SENSE_SPEED = 4            -- km/h
 CatchCombinePipeTask.SENSE_CHECK = 250          -- ms entre deux mesures en roulant
 CatchCombinePipeTask.SENSE_STUCK_TIME = 3000    -- ms sans bouger : pas fini
 CatchCombinePipeTask.SENSE_LEG_TIMEOUT = 20000  -- ms
-CatchCombinePipeTask.SENSE_AIM = 4              -- m : point visé sur l'arc du braquage
+CatchCombinePipeTask.SENSE_AIM = 4              -- m : point visé sur l'arc du braquage (en avant)
+CatchCombinePipeTask.SENSE_LIMIT = 30           -- deg : braquage maximal donné à AutoDrive.driveInDirection
 
 local function senseName(task)
     return tostring(task.vehicle:getName())
@@ -177,6 +178,42 @@ function CatchCombinePipeTask:trySenseClear(noRoute)
     return true
 end
 
+-- recul d'un pas. Tout droit : point visé loin derrière, dans l'axe du dernier élément (comme le recul droit,
+-- CatchCombinePipeTaskClear.lua). Un point à SENSE_AIM m du tracteur est devant l'essieu de la remorque : la conduite
+-- guidée (reverseToTargetLocation) le croit atteint et ne roule pas (journaux des 22 et 23/12 : « 0.00 m gagnes »).
+-- Roues braquées : braquage tenu fixe, celui que le capteur a mesuré
+function CatchCombinePipeTask:senseDriveBack(dt, leg, speed)
+    local v = self.vehicle
+    local sdm = v.ad.specialDrivingModule
+    leg.rear = v.ad.collisionDetectionModule ~= nil and v.ad.collisionDetectionModule:checkReverseCollision() == true
+    if leg.f == 0 or AutoDrive.isReverseDriving(v) then
+        if leg.target == nil then
+            local _, lx, ly, lz, dx, dz = self:getClearBackRear()
+            leg.target = {x = lx - dx * 100, y = ly, z = lz - dz * 100}
+        end
+        sdm.reverseTarget = leg.target
+        sdm:driveReverse(dt, speed, 1, v.ad.trailerModule:canBeHandledInReverse())
+        return
+    end
+    sdm.isReversing = true
+    if leg.rear then
+        sdm:stopAndHoldVehicle(dt)
+        return
+    end
+    sdm:releaseVehicle()
+    if v.startMotor ~= nil and not v:getIsMotorStarted() and v:getCanMotorRun() and not sdm:shouldStopMotor() then
+        v:startMotor()
+    end
+    v.ad.trailerModule:handleTrailerReversing(true)
+    -- en recul le jeu braque à gauche pour lx négatif (AIVehicleUtil.driveInDirection)
+    local angle = math.rad(math.min(1, math.abs(leg.f)) * CatchCombinePipeTask.SENSE_LIMIT)
+    local lx = leg.f > 0 and -math.sin(angle) or math.sin(angle)
+    local smooth = AutoDrive.smootherDriving
+    AutoDrive.smootherDriving = false
+    AutoDrive.driveInDirection(v, dt, CatchCombinePipeTask.SENSE_LIMIT, 1, 0.2, 20, true, false, lx, math.cos(angle), speed, 1)
+    AutoDrive.smootherDriving = smooth
+end
+
 function CatchCombinePipeTask:updateSenseClear(dt)
     local leg = self.senseLeg
     local sc = self:getSenseClear() or {legs = 0, total = 0, t = g_time or 0, over = false}
@@ -193,7 +230,7 @@ function CatchCombinePipeTask:updateSenseClear(dt)
     if moved >= leg.dist - 0.02 then
         reason = string.format("%.2f m faits", moved)
     elseif leg.stuck > CatchCombinePipeTask.SENSE_STUCK_TIME then
-        reason = "ne bouge plus"
+        reason = leg.rear and "ne bouge plus (capteur arriere occupe)" or "ne bouge plus"
     elseif leg.time > CatchCombinePipeTask.SENSE_LEG_TIMEOUT then
         reason = "pas trop long"
     else
@@ -207,13 +244,11 @@ function CatchCombinePipeTask:updateSenseClear(dt)
         end
     end
     if reason == nil then
-        local aim = self:senseAim(leg.steer, leg.dir)
         local speed = CatchCombinePipeTask.SENSE_SPEED
         if leg.dir > 0 then
-            sdm:driveToPoint(dt, aim, speed, false, 0.5, speed)
+            sdm:driveToPoint(dt, self:senseAim(leg.steer, leg.dir), speed, false, 0.5, speed)
         else
-            sdm.reverseTarget = aim
-            sdm:driveReverse(dt, speed, 1, self.vehicle.ad.trailerModule:canBeHandledInReverse())
+            self:senseDriveBack(dt, leg, speed)
         end
         return
     end

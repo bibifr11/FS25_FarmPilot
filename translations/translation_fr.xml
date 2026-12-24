@@ -707,6 +707,10 @@
 		<text name="AD_task_band_turn_rescue" text="Demi-tour dans la bande (secours)" />
 		<text name="AD_task_clear_way_for" text="Dégage le passage de" />
 		<text name="AD_task_let_pass" text="Laisse passer" />
+		<text name="AD_task_approach_turn" text="Demi-tour avant d'aller vers" />
+		<text name="AD_task_approach_wait" text="Attend sur place l'arrivée de" />
+		<text name="AD_task_approach_line_go" text="Va se placer dans la ligne de" />
+		<text name="AD_task_approach_line_wait" text="Attend dans la ligne l'arrivée de" />
 		<text name="AD_task_stuck_reverse" text="Bloqué, marche arrière" />
 		<text name="AD_task_chase" text="Poursuit" />
 		<text name="AD_task_side_rear" text="par derrière" />

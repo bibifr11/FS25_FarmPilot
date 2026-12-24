@@ -37,6 +37,9 @@ if ADTrackMap ~= nil and ADTrackMap.scanStep ~= nil then
                 ADFieldParkMap.markIslands(scan) -- [FP benne-ilots-carte]
             end
         end
+        if ADFieldParkMap.forgetOld ~= nil then
+            ADFieldParkMap.forgetOld() -- [FP benne-recherche-etalee]
+        end
         return r
     end
 end
@@ -186,18 +189,46 @@ if ADFieldPark ~= nil then
         return baseGroundFree(cx, cz, dx, dz, halfW, halfL, nearbyWayPoints, py)
     end
 
+    -- [FP-DEBUT benne-recherche-etalee]
     -- 3. chemin par la carte jusqu'au début de la fin le long du bord (target = {x, y, z, dirX, dirZ})
-    function ADFieldParkMap.route(vehicle, target, start)
-        local pfm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.pathFinderModule or nil
-        if pfm == nil or pfm.trackRoute == nil or target == nil or ADFieldParkMap.cropSetAt(target.x, target.z) == nil then
-            return nil
+    -- La recherche avance par morceaux, une part de chaque image (ADTrackMap.stepEnd) : la benne attend, le jeu continue.
+    -- Une recherche faite (même départ, même arrivée) n'est jamais refaite.
+    ADFieldParkMap.KEEP_MS = 5000   -- ms sans recherche : tout est oublié (le sol change)
+    ADFieldParkMap.memos = {}       -- [benne] = ce qui a été lu et trouvé par sa recherche en cours
+
+    -- appelé à chaque image par le scan (ADTrackMap.scanStep) : mémoire rendue après la recherche
+    function ADFieldParkMap.forgetOld()
+        local now = g_time or 0
+        for v, m in pairs(ADFieldParkMap.memos) do
+            if now - m.usedAt > ADFieldParkMap.KEEP_MS or now < m.usedAt then
+                ADFieldParkMap.memos[v] = nil
+            end
         end
-        local x, _, z = ADTrafficYieldModule.getPosition(vehicle)
-        local rx, rz = ADTrafficYieldModule.getDirection(vehicle)
-        if start ~= nil then
-            x, z, rx, rz = start.x, start.z, start.dx, start.dz
+    end
+
+    local function memoOf(vehicle)
+        local now = g_time or 0
+        ADFieldParkMap.forgetOld()
+        local memo = ADFieldParkMap.memos[vehicle]
+        if memo == nil then
+            memo = ADTrackMap.newMemo()
+            memo.islands, memo.routes, memo.leads = {}, {}, {}
+            ADFieldParkMap.memos[vehicle] = memo
         end
-        local halfW = ADTrafficYieldModule.getWidth(vehicle) / 2 + 0.3
+        memo.usedAt = now
+        return memo
+    end
+
+    -- isPathClear se sert de ce que la recherche a déjà lu, pendant cette image seulement
+    local function useMemo(memo)
+        ADFieldPark.pathMemo, ADFieldPark.pathMemoAt = memo, g_time
+    end
+
+    local function samePose(ax, az, adx, adz, bx, bz, bdx, bdz)
+        return math.abs(ax - bx) < 0.5 and math.abs(az - bz) < 0.5 and adx * bdx + adz * bdz > 0.998
+    end
+
+    local function newProbe(vehicle, pfm, x, z, rx, rz, target, halfW)
         local probe = setmetatable({
             start = {x = x, z = z},
             target = {x = target.x, z = target.z},
@@ -218,19 +249,175 @@ if ADFieldPark ~= nil then
             end
             return ADFieldPark.isPathClear(vehicle, pts, halfW, nil, false) == nil
         end
-        local ok, route, why = pcall(pfm.trackRoute, probe)
-        if not ok or route == nil then
-            vehicle.ad.trafficYieldModule:log("field park: track map: %s", ok and tostring(why) or ("error " .. tostring(route)))
-            return nil
+        return probe
+    end
+
+    -- un morceau de la recherche e, jusqu'à l'heure stopAt (nil : jusqu'au bout) ; e.done quand elle est finie
+    local function stepSearch(vehicle, memo, e, stopAt)
+        local module = vehicle.ad.trafficYieldModule
+        local done, route, why = e.probe:trackRoute(stopAt, memo)
+        if not done then
+            return
         end
-        local blocked, bx, bz = ADFieldPark.isPathClear(vehicle, route, halfW, nil, false)
+        e.done, e.why = true, why
+        if route == nil then
+            module:log("field park: track map: %s", tostring(e.why))
+            return
+        end
+        -- contrôle du trajet entier sur la largeur du train
+        local blocked, bx, bz = ADFieldPark.isPathClear(vehicle, route, e.halfW, nil, false)
         if blocked ~= nil then
-            vehicle.ad.trafficYieldModule:log("field park: track map route refused (%s at x=%.0f z=%.0f)", tostring(blocked), bx or 0, bz or 0)
+            module:log("field park: track map route refused (%s at x=%.0f z=%.0f)", tostring(blocked), bx or 0, bz or 0)
+            e.why = "refuse, " .. tostring(blocked)
+            return
+        end
+        e.route = route
+    end
+
+    -- avance la recherche vers target depuis start (nil : où est la benne) ; rend la recherche finie, nil si pas encore
+    function ADFieldParkMap.advance(vehicle, target, start, stopAt)
+        local pfm = vehicle ~= nil and vehicle.ad ~= nil and vehicle.ad.pathFinderModule or nil
+        if pfm == nil or pfm.trackRoute == nil or target == nil or ADFieldParkMap.cropSetAt(target.x, target.z) == nil then
+            return {done = true}
+        end
+        local x, _, z = ADTrafficYieldModule.getPosition(vehicle)
+        local rx, rz = ADTrafficYieldModule.getDirection(vehicle)
+        if start ~= nil then
+            x, z, rx, rz = start.x, start.z, start.dx, start.dz
+        end
+        local memo = memoOf(vehicle)
+        local e = nil
+        for _, r in ipairs(memo.routes) do
+            if samePose(x, z, rx, rz, r.x, r.z, r.rx, r.rz) and samePose(target.x, target.z, target.dirX, target.dirZ, r.tx, r.tz, r.tdx, r.tdz) then
+                e = r
+                break
+            end
+        end
+        if e == nil then
+            local halfW = ADTrafficYieldModule.getWidth(vehicle) / 2 + 0.3
+            e = {x = x, z = z, rx = rx, rz = rz, tx = target.x, tz = target.z, tdx = target.dirX, tdz = target.dirZ, halfW = halfW,
+                probe = newProbe(vehicle, pfm, x, z, rx, rz, target, halfW), steps = 0, ms = 0, worst = 0}
+            memo.routes[#memo.routes + 1] = e
+        end
+        if e.done then
+            return e
+        end
+        local t0 = ADTrackMap.clockMs()
+        useMemo(memo)
+        local ok, err = pcall(stepSearch, vehicle, memo, e, stopAt)
+        ADFieldPark.pathMemo = nil
+        if not ok then
+            e.done, e.route = true, nil
+            vehicle.ad.trafficYieldModule:log("field park: track map: error %s", tostring(err))
+        end
+        local ms = ADTrackMap.clockMs() - t0
+        e.steps, e.ms, e.worst = e.steps + 1, e.ms + ms, math.max(e.worst, ms)
+        if not e.done then
             return nil
         end
-        print(string.format("[AD-File] %s: trajet vers la place par la carte des passages (%s)", tostring(vehicle:getName()), tostring(why)))
+        e.probe = nil
+        print(string.format("[AD-File] %s: chemin vers la place %.0f,%.0f par la carte des passages : %s (%s), calcul %.0f ms sur %d image(s), %.1f ms au plus par image",
+            tostring(vehicle:getName()), e.tx, e.tz, e.route ~= nil and "trouve" or "aucun", tostring(e.why), e.ms, e.steps, e.worst))
+        return e
+    end
+
+    function ADFieldParkMap.route(vehicle, target, start)
+        local e = ADFieldParkMap.advance(vehicle, target, start, nil)
+        if e.route == nil then
+            return nil
+        end
+        local route = {}
+        for i, p in ipairs(e.route) do
+            route[i] = {x = p.x, y = p.y, z = p.z, fpTrack = p.fpTrack}
+        end
         return route
     end
+
+    -- fin du chemin le long du bord : calculée une fois par place et par recherche
+    local baseLeadIn = ADFieldPark.getLeadIn
+    function ADFieldPark.getLeadIn(vehicle, spot)
+        local memo = memoOf(vehicle)
+        local lead = memo.leads[spot]
+        if lead == nil then
+            useMemo(memo)
+            local target, points = baseLeadIn(vehicle, spot)
+            ADFieldPark.pathMemo = nil
+            lead = {target = target, points = points}
+            memo.leads[spot] = lead
+        end
+        return lead.target, lead.points
+    end
+
+    -- les recherches dont le choix de la place spot a besoin : d'où est la benne (ou de origin), puis, backOff, après un
+    -- petit recul (TURN_BACK_OFF). Une part à chaque image ; vrai quand elles sont faites, le choix les reprend toutes prêtes
+    function ADFieldParkMap.ready(vehicle, spot, origin, backOff)
+        if spot == nil or spot.roadside then
+            return true
+        end
+        local target = ADFieldPark.getLeadIn(vehicle, spot)
+        local x, _, z = ADTrafficYieldModule.getPosition(vehicle)
+        local dx, dz = ADTrafficYieldModule.getDirection(vehicle)
+        if origin ~= nil then
+            x, z, dx, dz = origin.x, origin.z, origin.dx, origin.dz
+        end
+        for k = 0, backOff and #ADFieldPark.TURN_BACK_OFF or 0 do
+            local d = ADFieldPark.TURN_BACK_OFF[k] or 0
+            local e = ADFieldParkMap.advance(vehicle, target, {x = x - dx * d, z = z - dz * d, dx = dx, dz = dz}, ADTrackMap.stepEnd())
+            if e == nil then
+                return false
+            end
+            if e.route ~= nil then
+                return true
+            end
+        end
+        return true
+    end
+
+    -- place cherchée depuis l'entrée (origin) : la recherche rend les places quand le chemin depuis l'entrée est connu
+    -- (findWayFromEntrance), une place après l'autre
+    local baseNewSearch = ADFieldPark.newSearch
+    function ADFieldPark.newSearch(vehicle, origin, ...)
+        local search = baseNewSearch(vehicle, origin, ...)
+        search.fpOrigin = origin
+        return search
+    end
+
+    local baseWay = ADFieldPark.findWayFromEntrance
+    local baseSearchStep = ADFieldPark.searchStep
+    function ADFieldPark.searchStep(search, ...)
+        local way = search.fpWay
+        if way == nil then
+            local spots = baseSearchStep(search, ...)
+            if spots == nil or #spots == 0 or search.fpOrigin == nil or search.chopper or search.waitSense then
+                return spots
+            end
+            way = {spots = spots, index = 1}
+            search.fpWay = way
+        end
+        local spot = way.index <= ADFieldPark.MAX_TRIES and way.spots[way.index] or nil
+        if spot == nil then
+            way.spots.fpWay = {}
+            return way.spots
+        end
+        if not ADFieldParkMap.ready(search.vehicle, spot, search.fpOrigin, true) then
+            return nil
+        end
+        local found, how = baseWay(search.vehicle, {spot}, search.fpOrigin)
+        if found == nil then
+            way.index = way.index + 1
+            return nil
+        end
+        way.spots.fpWay = {index = way.index, how = how}
+        return way.spots
+    end
+
+    function ADFieldPark.findWayFromEntrance(vehicle, spots, start)
+        if spots.fpWay ~= nil then
+            return spots.fpWay.index, spots.fpWay.how
+        end
+        return baseWay(vehicle, spots, start)
+    end
+    -- [FP-FIN benne-recherche-etalee]
 
     local baseApproach = ADFieldPark.findApproach
     function ADFieldPark.findApproach(vehicle, spot, start)
@@ -241,7 +428,10 @@ if ADFieldPark ~= nil then
                 return ADFieldPark.appendLeadIn(route, leadIn)
             end
         end
-        return baseApproach(vehicle, spot, start)
+        useMemo(memoOf(vehicle)) -- [FP benne-recherche-etalee]
+        local path = baseApproach(vehicle, spot, start)
+        ADFieldPark.pathMemo = nil
+        return path
     end
 
     local baseDirect = ADFieldPark.findDirectPath
@@ -252,7 +442,10 @@ if ADFieldPark ~= nil then
                 return route
             end
         end
-        return baseDirect(vehicle, spot, start)
+        useMemo(memoOf(vehicle)) -- [FP benne-recherche-etalee]
+        local path = baseDirect(vehicle, spot, start)
+        ADFieldPark.pathMemo = nil
+        return path
     end
 end
 -- [FP-FIN benne-stationnement-carte]

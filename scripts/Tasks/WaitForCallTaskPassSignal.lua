@@ -137,3 +137,118 @@ function WaitForCallTask:updateFieldPark(dt)
     return baseUpdateFieldPark(self, dt)
 end
 -- [FP-FIN benne-signal-angle]
+
+-- [FP-DEBUT benne-reste-apres-vidage]
+-- ============================================================================================================
+-- Benne qui a déjà vidé une arracheuse et n'est pas pleine : elle attend l'appel suivant là où elle est (au bout du rang, là
+-- où elle a reculé), sans aller se garer le long de la bordure. Pareil au rechargement de la partie.
+-- Vu le 24/12 : place en -104,-612 quittée à 11:08:36 pour la bordure en -61,-645, dans le demi-tour suivant de la machine
+-- (11:10:20), puis benne arrêtée à 25 m devant elle jusqu'à la fin du demi-tour.
+-- Elle ne reste pas si elle est sur une route du réseau (arrivée au champ et entrée comprises), dans un champ voisin, devant la
+-- machine dans son rang, ou dans le passage annoncé par la machine (comparé à l'ensemble dans son sens) : elle se gare
+-- alors comme les autres. Pendant un demi-tour à moins de 25 m devant elle, elle recule comme avant, puis reste.
+-- Benne vide, moissonneuse et ensileuse : inchangé.
+-- ============================================================================================================
+WaitForCallTask.STAY_REFUSED = {["road"] = "sur une route", ["other field"] = "dans un champ voisin"}
+
+-- un point de l'ensemble, tous les mètres de l'arrière à l'avant, vérifie-t-il test(x, z) ?
+local function anyOfTrain(vehicle, test)
+    local x, _, z = ADTrafficYieldModule.getPosition(vehicle)
+    local dx, dz = ADTrafficYieldModule.getDirection(vehicle)
+    local front, rear = ADTrafficYieldModule.getTrainExtents(vehicle)
+    local along = -rear
+    while true do
+        local d = math.min(along, front)
+        if test(x + dx * d, z + dz * d) then
+            return true
+        end
+        if along >= front then
+            return false
+        end
+        along = along + 1
+    end
+end
+
+-- l'ensemble, dans son sens, est dans la bande du signal de la machine
+function ADFieldPark.trainInPassSignal(vehicle, harvester)
+    local s = ADFieldPark.passSignalOf(harvester)
+    if s == nil then
+        return false
+    end
+    local reach = (s.half or 2) + ADTrafficYieldModule.getWidth(vehicle) / 2 + WaitForCallTask.SIGNAL_MARGIN
+    return anyOfTrain(vehicle, function(x, z) return distToPolyline(s.pts, x, z) < reach end)
+end
+
+-- l'ensemble est devant la machine, sur son rang
+function ADFieldPark.trainInRow(vehicle, harvester)
+    local okT, turning = pcall(AutoDrive.getIsCPTurning, AutoDrive, harvester)
+    if okT and turning then
+        return false
+    end
+    local hx, _, hz = getWorldTranslation(harvester.components[1].node)
+    local rx, _, rz = AutoDrive.localDirectionToWorld(harvester, 0, 0, 1)
+    local reach = (harvester.size ~= nil and harvester.size.width or 4) / 2 + ADTrafficYieldModule.getWidth(vehicle) / 2 + ADFieldPark.LANE_MARGIN
+    return anyOfTrain(vehicle, function(x, z)
+        local ahead, side = (x - hx) * rx + (z - hz) * rz, math.abs((x - hx) * rz - (z - hz) * rx)
+        return ahead > 0 and ahead < ADFieldPark.LANE_LENGTH and side < reach
+    end)
+end
+
+-- la place où elle est, gardée ; sinon nil et la raison (nil : pas concernée)
+function ADFieldPark.stayPlace(vehicle)
+    local x, y, z = ADTrafficYieldModule.getPosition(vehicle)
+    local harvester = ADFieldPark.findHarvester(vehicle, x, z)
+    if harvester == nil or harvester.components == nil or ADRootHarvester == nil or ADRootHarvester.isRoot == nil or not ADRootHarvester.isRoot(harvester) then
+        return nil
+    end
+    if ADFieldPark.trainInPassSignal(vehicle, harvester) then
+        return nil, "dans le passage de la machine"
+    elseif ADFieldPark.trainInRow(vehicle, harvester) then
+        return nil, "devant la machine, sur son rang"
+    end
+    local good, spot = baseGood(vehicle)
+    if good then
+        return spot
+    elseif WaitForCallTask.STAY_REFUSED[spot] ~= nil then
+        return nil, WaitForCallTask.STAY_REFUSED[spot]
+    end
+    local dx, dz = ADTrafficYieldModule.getDirection(vehicle)
+    local front, rear = ADTrafficYieldModule.getTrainExtents(vehicle)
+    local middle = (front - rear) / 2
+    return {x = x, y = y, z = z, dirX = dx, dirZ = dz, cx = x + dx * middle, cz = z + dz * middle, halfL = (front + rear) / 2 + 0.5, harvester = harvester}
+end
+
+local baseStayParked = WaitForCallTask.stayParked
+function WaitForCallTask:stayParked(module)
+    self.fpStay = nil
+    if self.loaded then
+        local ok, spot, why = pcall(ADFieldPark.stayPlace, self.vehicle)
+        if ok and spot ~= nil then
+            self.fpStay = true
+            self.parkedSpot = spot
+            ADFieldPark.setParked(self.vehicle, spot, false)
+            print(string.format("[AD-File] %s: pas pleine : je reste ici (%.0f,%.0f) jusqu'au prochain appel de %s", vname(self.vehicle), spot.x, spot.z, vname(spot.harvester)))
+            return true
+        elseif not ok or why ~= nil then
+            print(string.format("[AD-File] %s: pas pleine, mais je ne peux pas rester ici (%s) : je me gare ailleurs", vname(self.vehicle), tostring(ok and why or spot)))
+        end
+    end
+    return baseStayParked(self, module)
+end
+
+local baseCheckPassSignal = WaitForCallTask.checkPassSignal
+function WaitForCallTask:checkPassSignal(dt)
+    if self.fpStay and self.state == WaitForCallTask.STATE_WAITING then
+        local now = g_time or 0
+        if self.fpSignalCheckAt ~= nil and now < self.fpSignalCheckAt then
+            return false
+        end
+        local x, _, z = ADTrafficYieldModule.getPosition(self.vehicle)
+        if not ADFieldPark.trainInPassSignal(self.vehicle, ADFieldPark.findHarvester(self.vehicle, x, z)) then
+            self.fpSignalCheckAt = now + WaitForCallTask.SIGNAL_CHECK_MS
+            return false
+        end
+    end
+    return baseCheckPassSignal(self, dt)
+end
+-- [FP-FIN benne-reste-apres-vidage]

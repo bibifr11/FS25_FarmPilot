@@ -1413,7 +1413,13 @@ function E.lineDock(self)
         return nil, "pas de place sous le bras"
     end
     local x, z, dx, dz = poseOf(v)
-    local _, _, ux, uz = poseOf(c)
+    local mx, mz, ux, uz = poseOf(c)
+    return E.lineCurve(self, place, ux, uz, x, z, dx, dz, fieldIdAt(mx, mz))
+end
+
+-- la courbe de (x, z), cap (dx, dz), jusqu'à la place de vidage, machine dans le sens (ux, uz) ; nil et la raison sinon.
+-- early : machine pas encore là, la ligne droite de la fin n'est pas contrôlée (la même d'où que la benne vienne)
+function E.lineCurve(self, place, ux, uz, x, z, dx, dz, field, early)
     local cos, sin = dx * ux + dz * uz, dx * uz - dz * ux
     if cos < math.cos(math.rad(E.LINE_AXIS)) then
         return nil, string.format("benne de travers de %.0f deg", math.deg(math.acos(math.max(-1, math.min(1, cos)))))
@@ -1439,9 +1445,8 @@ function E.lineDock(self)
     if bend > 1 / E.LINE_RADIUS then
         return nil, string.format("%.1f m a gagner vers la machine en %.0f m : virage de %.0f m de rayon", math.abs(gap), length, 1 / bend)
     end
-    local half, front = E.lineSize(v)
-    local mx, mz = poseOf(c)
-    local a = E.lineMap(self, fieldIdAt(mx, mz))
+    local half, front = E.lineSize(self.vehicle)
+    local a = E.lineMap(self, field)
     if PathFinderModule.forgetMapAround ~= nil then
         PathFinderModule.forgetMapAround((x + place.x) / 2, (z + place.z) / 2, rest / 2 + 5) -- la machine vient d'y passer
     end
@@ -1452,7 +1457,7 @@ function E.lineDock(self)
         local px, pz = place.x - ux * (rest - d) + uz * o, place.z - uz * (rest - d) - ux * o
         points[i] = {x = px, y = groundY(px, pz), z = pz}
         local free, why, wx, wz = E.lineFree(self, a, px, pz, ux, uz, half, 0, i == count and front or 0)
-        if not free then
+        if not free and not (early and d > length) then
             return nil, string.format("%s vers %.0f,%.0f", tostring(why), wx, wz)
         end
     end
@@ -1558,6 +1563,9 @@ function E.updateLine(self, dt)
             return
         end
         why = "arretee, mais pas tout droit : " .. tostring(ok and reason or points)
+        if E.standAgain(self, why) then
+            return
+        end
     elseif a.gone >= E.LINE_GONE then
         why = "elle a quitte son rang sans s'arreter"
     elseif now - a.t2 > (a.waitMax or E.LINE_WAIT_MAX) then
@@ -1966,3 +1974,180 @@ function E:getI18nInfo()
     return baseGetI18nInfoBack(self)
 end
 -- [FP-FIN benne-machine-repartie]
+
+-- [FP-DEBUT benne-deja-dans-la-ligne]
+-- ============================================================================================================
+-- Benne appelée alors qu'elle est déjà en place pour l'arracheuse : dans le sens de la machine, sur la bande récoltée, en
+-- arrière du bout de son rang (elle y est restée après le vidage précédent, WaitForCallTaskPassSignal.lua). Elle attend là
+-- que la machine s'arrête, puis avance tout droit sous le bras. Trop près pour rejoindre le bras en douceur : elle recule
+-- d'abord tout droit de ce qui manque. Sinon la marche habituelle.
+-- Vu le 24/12 de 11:06:59 à 11:08:36 : la benne en -102,-613, le rang suivant à 3 m, le bout suivant à 6 m.
+-- ============================================================================================================
+E.STAND_BACK = {0, 3, 6, 9, 12, 15} -- m de recul essayés
+E.STAND_SIDE = 20                   -- m plus au large que la place de vidage au plus
+E.STAND_REST = 60                   -- m derrière la place de vidage au plus
+E.STAND_FLAT = 2                    -- m : place prévue comptée plus près d'autant (la machine s'arrête un peu avant ou après)
+E.STAND_SPEED = 6                   -- km/h de recul
+E.STAND_WAIT = 60000                -- ms d'attente en plus du rang qui reste
+
+-- le plus petit recul tout droit d'où la benne rejoint la place de vidage ; nil et la raison sinon
+function E.standBack(self, place, ux, uz, field, early)
+    local x, z, dx, dz = poseOf(self.vehicle)
+    local why = nil
+    for _, back in ipairs(E.STAND_BACK) do
+        local points, reason = E.lineCurve(self, place, ux, uz, x - dx * back, z - dz * back, dx, dz, field, early)
+        if points ~= nil then
+            local w = {back = back, x = x, z = z, ms = 0, blocked = 0}
+            if back > 0 then
+                local last, lx, ly, lz, bx, bz = T.getClearBackRear({vehicle = self.vehicle, getTrainUnits = T.getTrainUnits})
+                local room, limit = E.rowEndRoom(self.vehicle, last, lx, lz, bx, bz)
+                if room < back then
+                    return nil, string.format("il faut reculer de %d m, %s a %d m derriere", back, tostring(limit), room)
+                end
+                w.target = {x = lx - bx * 100, y = ly, z = lz - bz * 100}
+            end
+            return w
+        end
+        why = reason
+    end
+    return nil, why
+end
+
+-- place de vidage au bout du rang en cours, et combien il faut reculer pour la rejoindre tout droit ; nil : pas en place
+function E.standRead(self, s)
+    if s == nil or not s.sameField or not isRootMachine(self.combine) then
+        return nil
+    end
+    local left, ex, ez, point, ux, uz = E.meetRow(self.combine, s.mx, s.mz, s.mdx, s.mdz)
+    local mode = unloadMode(self)
+    if left == nil or mode == nil or mode.getPipeChaseWayPoint == nil or (s.speed < E.MEET_MIN_SPEED and left > E.ROW_END_NEAR) then
+        return nil -- arrêtée au milieu de son rang : la benne va à elle
+    end
+    local x, z, dx, dz = poseOf(self.vehicle)
+    if dx * ux + dz * uz < math.cos(math.rad(E.LINE_AXIS)) or (x - s.mx) * ux + (z - s.mz) * uz <= 0 then
+        return nil
+    end
+    local p = mode:getPipeChaseWayPoint(0, mode:getDynamicSideChaseOffsetZ_fromDischargeNode(true))
+    local rx, rz = p.x - s.mx, p.z - s.mz
+    local along, lateral = rx * s.mdx + rz * s.mdz, rx * s.mdz - rz * s.mdx
+    local side, across = lateral >= 0 and 1 or -1, math.abs(lateral)
+    if across < ADRootHarvester.READ_MIN_X then
+        return nil
+    end
+    local half, front, rear = E.lineSize(self.vehicle)
+    local lane = ADRootLane ~= nil and ADRootLane.lane ~= nil and ADRootLane.lane(mode) or nil
+    local tip = lane ~= nil and lane.tip or across - half + 0.1
+    -- au large du bras sur toute sa longueur, même un peu de travers
+    local out = ((x - ex) * uz - (z - ez) * ux) * side
+    local slant = (dx * uz - dz * ux) * side
+    local least = math.min(out + slant * front, out - slant * rear)
+    if least - half < tip + E.LINE_GAP or out - across > E.STAND_SIDE then
+        return nil
+    end
+    local place = {x = ex + ux * along + uz * side * across, z = ez + uz * along - ux * side * across}
+    local rest = (place.x - x) * ux + (place.z - z) * uz
+    if rest > E.STAND_REST then
+        return nil
+    end
+    local aim = {x = place.x - ux * E.STAND_FLAT, z = place.z - uz * E.STAND_FLAT}
+    local w, why = E.standBack(self, aim, ux, uz, s.machineField, true)
+    if w == nil then
+        return nil, why
+    end
+    w.rest, w.extra, w.left, w.point, w.ex, w.ez = rest, out - across, left, point, ex, ez
+    return w
+end
+
+-- vrai : elle attend la machine là où elle est
+function E.standStart(self, s)
+    if self.fpStood then
+        return false
+    end
+    local w, why = E.standRead(self, s)
+    if w == nil then
+        if why ~= nil then
+            meetLog(self, "deja dans le sens de %s, mais pas d'ici : %s", nameOf(self.combine), why)
+        end
+        return false
+    end
+    self.fpStood = true
+    self.vehicle.ad.pathFinderModule:abort()
+    local now = g_time or 0
+    self.approach = {line = true, phase = w.back > 0 and "standback" or "line", stand = w, t0 = now, t2 = now, gap = s.routeGap,
+        waitMax = math.max(E.LINE_WAIT_MAX, w.left / math.max(1, s.speed / 3.6) * 1000 + E.STAND_WAIT)}
+    self.state = E.STATE_APPROACH
+    meetLog(self, "deja en place pour %s (bout de son rang, point %d, en %.0f,%.0f, dans %.0f m) : place de vidage a %.0f m devant moi, %.1f m a gagner vers elle ; %s, puis j'attends qu'elle s'arrete",
+        nameOf(self.combine), w.point, w.ex, w.ez, w.left, w.rest, w.extra, w.back > 0 and string.format("je recule d'abord de %d m", w.back) or "je reste ici")
+    return true
+end
+
+-- machine arrêtée ailleurs que prévu, trop près pour avancer d'ici : une fois, elle recule de ce qui manque
+function E.standAgain(self, why)
+    local a, mode = self.approach, unloadMode(self)
+    if a == nil or a.stand == nil or a.again or mode == nil then
+        return false
+    end
+    a.again = true
+    local place, index = mode:getPipeChasePosition(true)
+    if place == nil or index == AutoDrive.CHASEPOS_REAR then
+        return false
+    end
+    local mx, mz, ux, uz = poseOf(self.combine)
+    local ok, w = pcall(E.standBack, self, place, ux, uz, fieldIdAt(mx, mz))
+    if not ok or w == nil or w.back <= 0 then
+        return false
+    end
+    a.stand, a.phase = w, "standback"
+    meetLog(self, "%s %s : je recule de %d m", nameOf(self.combine), why, w.back)
+    return true
+end
+
+local baseOnStartStand = E.approachOnStart
+function E:approachOnStart()
+    if self.state == E.STATE_PATHPLANNING and not self.fpStood and self:approachApplies() then
+        local ok, s = pcall(self.readSituation, self)
+        local done, started = pcall(E.standStart, self, ok and s or nil)
+        if done and started then
+            self.approachSeenStart = self.vehicle.ad.pathFinderModule.fpPipeStarts
+            return
+        elseif not done then
+            self.fpStood = true
+            meetLog(self, "place actuelle pas lue : %s", tostring(started))
+        end
+    end
+    return baseOnStartStand(self)
+end
+
+local baseUpdateApproachStand = E.updateApproach
+function E:updateApproach(dt)
+    local a = self.approach
+    if a ~= nil and a.phase == "standback" then
+        local v, w = self.vehicle, a.stand
+        local sdm = v.ad.specialDrivingModule
+        local x, _, z = getWorldTranslation(v.components[1].node)
+        local moved = MathUtil.vector2Length(x - w.x, z - w.z)
+        w.ms = w.ms + dt
+        w.blocked = v.ad.collisionDetectionModule:checkReverseCollision() and w.blocked + dt or 0
+        if moved >= w.back or w.blocked > E.ROW_END_BLOCKED or w.ms > E.ROW_END_MAX then
+            meetLog(self, "recule de %.1f m%s : j'attends que %s s'arrete", moved, w.blocked > 0 and " (obstacle derriere)" or "", nameOf(self.combine))
+            sdm:stopVehicle()
+            sdm:update(dt)
+            a.phase, a.t2 = "line", g_time or 0
+            return
+        end
+        sdm.motorShouldNotBeStopped = false
+        sdm.reverseTarget = w.target
+        sdm:driveReverse(dt, E.STAND_SPEED, 1, v.ad.trailerModule:canBeHandledInReverse())
+        return
+    end
+    return baseUpdateApproachStand(self, dt)
+end
+
+local baseGetI18nInfoStand = E.getI18nInfo
+function E:getI18nInfo()
+    if self.state == E.STATE_APPROACH and self.approach ~= nil and self.approach.phase == "standback" then
+        return "$l10n_AD_task_approach_line_wait; " .. AbstractTask.getHarvesterI18n(self.combine)
+    end
+    return baseGetI18nInfoStand(self)
+end
+-- [FP-FIN benne-deja-dans-la-ligne]

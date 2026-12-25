@@ -247,4 +247,200 @@ if ADHarvestManager ~= nil and ADHarvestManager.doesHarvesterNeedUnloading ~= ni
 end
 -- [FP-FIN bennes-apres-entree]
 
+-- [FP-DEBUT benne-laisse-finir]
+-- ============================================================================================================
+-- 1. Arracheuse en manœuvre : du bout de son rang jusqu'à ce qu'elle soit de nouveau dans un rang, sans trou.
+--    Vu le 24/12 (1.8.0.0, 12:15:47) : demi-tour recalculé devant la benne ; entre deux morceaux, puis pendant son recul de
+--    dégagement et son chemin vers le rang, elle n'était plus « en demi-tour » : la benne partait vers elle.
+-- 2. Fin du champ : le reste des rangs tient dans la trémie : aucune benne avant la fin, elle est vidée une fois le champ
+--    fini. Vu à 12:12:33 : benne appelée à 67 % alors que les derniers bouts de rang ajoutaient quelques %.
+-- 3. Champ fini, trémie sous le seuil d'appel : la benne est appelée quand même (sinon personne ne venait).
+-- Arracheuse seulement. Trémie pleine ou vidage au bout du rang : la machine attend une benne, appel comme avant.
+-- ============================================================================================================
+S.LAST_LOAD_FULL = 0.95 -- part de la trémie remplie à la fin du champ, au plus, pour la laisser finir
+S.LAST_LOAD_KEEP = 0.99 -- déjà décidé : gardé jusque-là
+S.LAST_LOAD_CHECK = 1000 -- ms entre deux calculs
+-- Débit mesuré pour cette seule règle, sur une vraie longueur de rang : h.fhRate (15 à 20 m) tombe presque à zéro après
+-- chaque demi-tour, le temps que la récolte traverse la machine ; la benne était appelée puis renvoyée à chaque rang.
+S.LAST_LOAD_MEASURE = 100 -- m de rang récoltés au moins avant de croire la mesure
+S.LAST_LOAD_MEMORY = 300 -- m : la mesure porte sur les derniers
+S.LAST_LOAD_JUMP = 30 -- m d'un coup : le plan a sauté, pas compté
+S.LAST_LOAD_EMPTIED = 0.01 -- trémie descendue de ça : elle se vide, la mesure repart de zéro
+S.LAST_LOAD_WORST = 0.0015 -- pas encore mesuré : part de trémie par m comptée (au plus fort relevé 0,00093) : seul un reste court peut tenir
+S.LAST_LOAD_BACK = 0.85 -- benne déjà nécessaire : renvoyée seulement si tout tient jusque-là
+
+local MANOEUVRE = {manoeuvre = true, recul = true, liaison = true}
+local MANOEUVRE_SUITE = {obstacle = true, obstacle_demi_tour = true, calcul = true, chemin = true, approche = true, alignement = true, outil = true}
+
+if FieldWorkTask ~= nil and FieldWorkTask.setState ~= nil then
+    local baseSetState = FieldWorkTask.setState
+    function FieldWorkTask:setState(state)
+        if MANOEUVRE[state] then
+            self.fpManoeuvre = true
+        elseif not MANOEUVRE_SUITE[state] then
+            self.fpManoeuvre = nil
+        end
+        return baseSetState(self, state)
+    end
+end
+
+local function isRootTask(t)
+    return t ~= nil and FieldWorkTaskHarvest ~= nil and FieldWorkTaskHarvest.isRootTask ~= nil and FieldWorkTaskHarvest.isRootTask(t) == true
+end
+
+local baseRootTurn = S.rootTurn
+function S.rootTurn(vehicle)
+    if baseRootTurn(vehicle) then
+        return true
+    end
+    local t = S.taskOf(vehicle)
+    return t ~= nil and t.fpManoeuvre == true and not t.harvest.waiting and isRootTask(t)
+end
+
+-- m de rang encore à récolter jusqu'à la fin du plan
+local function rowsLeft(t)
+    local sum = 0
+    for k = math.max(1, (t.idx or 1) - 1), #t.wps - 1 do
+        if t.an.down[k] then
+            sum = sum + MathUtil.vector2Length(t.wps[k + 1].x - t.wps[k].x, t.wps[k + 1].z - t.wps[k].z)
+        end
+    end
+    return sum
+end
+
+-- part de trémie déjà récoltée : dans la trémie, plus ce qui traverse encore la machine (retard de remplissage du jeu)
+local function cropIn(t, h)
+    local c = t.io ~= nil and t.io.harvester ~= nil and t.io:harvester() or nil
+    local spec = c ~= nil and c.spec_combine or nil
+    if spec == nil or (spec.loadingDelay or 0) <= 0 or spec.loadingDelaySlots == nil or c.getFillUnitCapacity == nil then
+        return h.fill
+    end
+    local inside, capacity = 0, c:getFillUnitCapacity(spec.fillUnitIndex) or 0
+    for _, slot in pairs(spec.loadingDelaySlots) do
+        if slot.valid then
+            inside = inside + (slot.fillLevelDelta or 0)
+        end
+    end
+    return capacity > 0 and math.min(1, h.fill + inside / capacity) or h.fill
+end
+
+-- mesure : récolté / m de rang (rowsLeft) depuis le dernier vidage ; dernière bonne valeur gardée (h.fpRowRate, h.fpRowLen).
+-- Début de rang : tant que la trémie ne monte pas, les m sont mis de côté (late), comptés au demi-tour suivant, quand la
+-- machine finit de se vider dans la trémie
+local function learnRowRate(t, h)
+    if h.fill == nil or t.wps == nil or t.an == nil or t.an.down == nil or not isRootTask(t) then
+        return
+    end
+    local now = g_time or 0
+    if h.fpRowAt ~= nil and now - h.fpRowAt < S.LAST_LOAD_CHECK then
+        return
+    end
+    h.fpRowAt = now
+    local fill, left, m = cropIn(t, h), rowsLeft(t), h.fpRow
+    if m == nil or fill < m.top - S.LAST_LOAD_EMPTIED then
+        h.fpRow = {top = fill, fill = fill, left = left, points = #t.wps, len = 0, gain = 0, late = 0}
+        if m ~= nil then
+            h.fpNeedBin, h.fpNeedTold = nil, nil -- vidée : la benne n'est plus nécessaire
+        end
+        return
+    end
+    local step, gain = m.left - left, fill - m.fill
+    if step >= 0 and step <= S.LAST_LOAD_JUMP and gain >= 0 and m.points == #t.wps and not t.io:isDischarging() then
+        m.gain = m.gain + gain
+        if t.toolCmd ~= "down" or t:inManeuver() then
+            m.len, m.late, m.flow = m.len + m.late + step, 0, false
+        elseif m.flow or gain > 0 then
+            m.len, m.flow = m.len + step, true
+            if m.len > S.LAST_LOAD_MEMORY then
+                m.len, m.gain = S.LAST_LOAD_MEMORY, m.gain * S.LAST_LOAD_MEMORY / m.len
+            end
+            if m.len >= S.LAST_LOAD_MEASURE then
+                h.fpRowRate, h.fpRowLen = m.gain / m.len, m.len
+            end
+        else
+            m.late = m.late + step
+        end
+    end
+    m.top, m.fill, m.left, m.points = math.max(m.top, fill), fill, left, #t.wps
+end
+
+if FieldWorkTaskHarvest ~= nil and FieldWorkTaskHarvest.learnRate ~= nil then
+    local baseLearnRate = FieldWorkTaskHarvest.learnRate
+    function FieldWorkTaskHarvest.learnRate(task, h)
+        baseLearnRate(task, h)
+        learnRowRate(task, h)
+    end
+end
+
+-- benne demandée (seuil atteint, machine arrêtée) : elle reste nécessaire jusqu'au vidage
+local function needBin(vehicle)
+    local t = S.taskOf(vehicle)
+    if t ~= nil and t.harvest ~= nil and isRootTask(t) then
+        t.harvest.fpNeedBin = true
+    end
+end
+
+-- vrai : tout ce qui reste du champ tient dans la trémie, la machine finit sans benne
+function S.lastLoad(vehicle)
+    local t = S.taskOf(vehicle)
+    local h = t ~= nil and t.harvest or nil
+    if h == nil or h.waiting or h.fill == nil or (h.fpRow == nil and (h.fhRate or 0) <= 0) or t.wps == nil or t.an == nil or t.an.down == nil or not isRootTask(t)
+        or (ADUnloadCall ~= nil and (ADUnloadCall.isRequested(vehicle) or ADUnloadCall.isManual(vehicle))) then
+        return false
+    end
+    local now = g_time or 0
+    if h.fpLastLoadAt == nil or now - h.fpLastLoadAt >= S.LAST_LOAD_CHECK then
+        h.fpLastLoadAt = now
+        local left = rowsLeft(t)
+        local rate = h.fpRowRate or math.max(h.fhRate or 0, S.LAST_LOAD_WORST)
+        local need = cropIn(t, h) - h.fill + rate * left * (FieldWorkTaskHarvest.ROW_MARGIN or 1)
+        local fits = h.fill + need <= (h.fpLastLoad and S.LAST_LOAD_KEEP or h.fpNeedBin and S.LAST_LOAD_BACK or S.LAST_LOAD_FULL)
+        local changed = fits ~= (h.fpLastLoad == true)
+        local told = not fits and not changed and h.fpNeedBin and h.fpRowRate ~= nil and not h.fpNeedTold -- une fois par vidage
+        if changed or told then
+            h.fpLastLoad = fits
+            h.fpNeedBin, h.fpNeedTold = not fits, not fits
+            print(string.format("[AD-Suivi] %s: tremie %.0f %%, encore %.0f m de rang jusqu'a la fin du champ (environ %.0f %%) : %s (%s %.1f %% par 100 m%s)", tostring(vehicle:getName()),
+                h.fill * 100, left, need * 100, fits and "tout tient, elle finit sans benne, videe apres" or changed and "ne tient plus, benne appelee comme d'habitude"
+                or "ne tient pas, benne gardee jusqu'au vidage", h.fpRowRate ~= nil and "mesure" or "pas encore mesure, compte", rate * 10000,
+                h.fpRowRate ~= nil and string.format(" sur %.0f m", h.fpRowLen) or ""))
+        end
+    end
+    return h.fpLastLoad == true
+end
+
+if ADHarvestManager ~= nil and ADHarvestManager.isHarvesterActive ~= nil and ADHarvestManager.doesHarvesterNeedUnloading ~= nil then
+    local baseActiveLast = ADHarvestManager.isHarvesterActive
+    function ADHarvestManager.isHarvesterActive(harvester)
+        if S.lastLoad(harvester) then
+            return false
+        end
+        local active = baseActiveLast(harvester)
+        if active then
+            needBin(harvester)
+        end
+        return active
+    end
+    local baseNeedLast = ADHarvestManager.doesHarvesterNeedUnloading
+    function ADHarvestManager.doesHarvesterNeedUnloading(harvester, ignorePipe)
+        if S.lastLoad(harvester) then
+            return false
+        end
+        local need = baseNeedLast(harvester, ignorePipe)
+        if need then
+            needBin(harvester)
+        end
+        if not need and harvester.ad.combineEmptyFirst ~= nil and ADRootHarvester ~= nil and ADRootHarvester.isRoot(harvester)
+            and AutoDrive.isPipeOut(harvester) and harvester.ad.noMovementTimer.elapsedTime > 5000 then
+            if harvester.ad.fpEndCallLogged ~= harvester.ad.combineEmptyFirst then
+                harvester.ad.fpEndCallLogged = harvester.ad.combineEmptyFirst
+                print(string.format("[AD-Suivi] %s: champ fini, tremie sous le seuil d'appel : benne appelee quand meme pour la vider", tostring(harvester:getName())))
+            end
+            return true
+        end
+        return need
+    end
+end
+-- [FP-FIN benne-laisse-finir]
+
 return S

@@ -1643,17 +1643,18 @@ function E.atRowEnd(combine)
     return down[k - 1] == true and length <= E.ROW_END_AFTER
 end
 
--- place libre derrière le dernier élément, dans son axe : m (ROW_END_BACK au plus), et ce qui limite
-function E.rowEndRoom(vehicle, last, lx, lz, dx, dz)
+-- place libre derrière le dernier élément, dans son axe : m (most, sinon ROW_END_BACK, au plus), et ce qui limite
+function E.rowEndRoom(vehicle, last, lx, lz, dx, dz, most)
+    most = most or E.ROW_END_BACK -- [FP benne-libere-manoeuvre]
     local strictField = T.approachMode("restrictToField", vehicle) == "strict"
     local strictCrop = T.approachMode("avoidFruit", vehicle) == "strict"
     local half = (last.size ~= nil and last.size.width or 2.8) / 2
     local rear = (last.size ~= nil and last.size.length or 8) / 2
     if PathFinderModule.forgetMapAround ~= nil then
-        local middle = rear + E.ROW_END_BACK / 2
+        local middle = rear + most / 2
         PathFinderModule.forgetMapAround(lx - dx * middle, lz - dz * middle, middle) -- récoltée tout juste
     end
-    for d = 1, E.ROW_END_BACK do
+    for d = 1, most do
         for _, side in ipairs({-half, 0, half}) do
             local x, z = lx - dx * (rear + d) + dz * side, lz - dz * (rear + d) - dx * side
             if strictField and not AutoDrive.checkIsOnField(x, 0, z) then
@@ -1664,7 +1665,7 @@ function E.rowEndRoom(vehicle, last, lx, lz, dx, dz)
             end
         end
     end
-    return E.ROW_END_BACK
+    return most
 end
 
 -- vrai : le recul commence (état de recul de la tâche)
@@ -1797,6 +1798,8 @@ E.BACK_PACE = 9          -- km/h : allure de la machine comptée au moins (elle 
 E.BACK_WAIT = 1.5        -- fois la durée du rang restant, plus 30 s : attente dans la ligne au plus
 E.BACK_START = 5000      -- ms pour redémarrer après l'arrêt demandé
 E.BACK_HOLD_MAX = 120000 -- ms d'arrêt de la machine demandés au plus
+E.BACK_NO_WAY = 30000    -- ms de calcul au plus, machine arrêtée pour la benne : sans trajet elle repart
+E.BACK_STILL = 1000      -- ms sans bouger : la machine est arrêtée pour de bon, sa place de vidage est lue sous le bras
 
 -- côté du bras (1 = à gauche de la machine), bout du bras et gabarit de la benne
 function E.backSides(self, mx, mz, mdx, mdz)
@@ -1866,8 +1869,9 @@ function E.backCome(self, why)
     self.fpBackHold = g_time or 0
     self.approachWaitedAt = g_time or 0
     AutoDrive:holdCPCombine(self.combine)
-    self:approachEnd(false)
-    self.approachFailedAt = nil
+    -- trajet calculé une fois la machine arrêtée : tant qu'elle roule, le calcul vise la place 23 m derrière elle
+    self.approach = {phase = "stopping", t0 = g_time or 0}
+    self.state = E.STATE_APPROACH
 end
 
 -- en route vers la ligne, relu toutes les MEET_CHECK ms : why = les deux passages se gênent, la machine s'arrête
@@ -1899,11 +1903,13 @@ function E.backHold(self, dt)
     end
     local now = g_time or 0
     local coming = self.state == E.STATE_DRIVING or self.state == E.STATE_PATHPLANNING or self.state == E.STATE_APPROACH
+    self.fpBackNoWay = self.state == E.STATE_PATHPLANNING and (self.fpBackNoWay or 0) + dt or 0
+    coming = coming and self.fpBackNoWay <= E.BACK_NO_WAY -- pas de trajet trouvé : la machine continue son rang
     if coming and now - self.fpBackHold <= E.BACK_HOLD_MAX then
         AutoDrive:holdCPCombine(self.combine)
         return
     end
-    meetLog(self, "%s : fin de l'arret demande apres %.0f s (%s)", nameOf(self.combine), (now - self.fpBackHold) / 1000, coming and "trop long" or "je suis arrivee")
+    meetLog(self, "%s : fin de l'arret demande apres %.0f s (%s)", nameOf(self.combine), (now - self.fpBackHold) / 1000, coming and "trop long" or self.fpBackNoWay > E.BACK_NO_WAY and "pas de trajet" or "je suis arrivee")
     self.fpBackHold = nil
 end
 
@@ -1919,6 +1925,18 @@ end
 local baseUpdateApproachBack = E.updateApproach
 function E:updateApproach(dt)
     local a = self.approach
+    if a ~= nil and a.phase == "stopping" then
+        local v, still = self.vehicle, self.combine.ad.noMovementTimer
+        v.ad.specialDrivingModule:stopVehicle()
+        v.ad.specialDrivingModule:update(dt)
+        local late = (g_time or 0) - a.t0 > E.BACK_HALT_MAX
+        if late or (still ~= nil and (still.elapsedTime or 0) > E.BACK_STILL) then
+            meetLog(self, "%s %s : trajet calcule vers son bras", nameOf(self.combine), late and "ne s'arrete pas" or "arretee")
+            self:approachEnd(false)
+            self.approachFailedAt = nil
+        end
+        return
+    end
     if a ~= nil and a.phase == "halt" then
         local v = self.vehicle
         v.ad.specialDrivingModule:stopVehicle()
@@ -1968,7 +1986,7 @@ end
 
 local baseGetI18nInfoBack = E.getI18nInfo
 function E:getI18nInfo()
-    if self.state == E.STATE_APPROACH and self.approach ~= nil and self.approach.phase == "halt" then
+    if self.state == E.STATE_APPROACH and self.approach ~= nil and (self.approach.phase == "halt" or self.approach.phase == "stopping") then
         return "$l10n_AD_task_approach_wait; " .. AbstractTask.getHarvesterI18n(self.combine)
     end
     return baseGetI18nInfoBack(self)
@@ -2151,3 +2169,212 @@ function E:getI18nInfo()
     return baseGetI18nInfoStand(self)
 end
 -- [FP-FIN benne-deja-dans-la-ligne]
+
+-- [FP-DEBUT benne-rejoint-au-passage]
+-- ============================================================================================================
+-- Arracheuses conduites par notre plan. Vu le 25/12 de 19:08 à 19:18 (Ventor 4150, rangs de 80 à 115 m, 30 à 47 s) :
+-- 1. benne garée devant, dans le sens du rang, côté goulotte : quand la machine arrivait à sa hauteur, elle calculait une
+--    boucle de 148 m pour revenir derrière, le rang était fini avant. Elle attend maintenant que la place sous le bras
+--    passe devant elle, et la poursuite prend la main (comme au départ direct, CatchCombinePipeTask:setUp).
+-- 2. fin de ce rang : la machine reste au bout de sa ligne tant qu'elle vide dans cette benne (JOIN_HOLD au plus).
+-- 3. benne qui suivait la machine sans pouvoir être remplie : dès le demi-tour, elle va se garer près du rang suivant
+--    au lieu de reculer et d'attendre un nouvel appel (rang suivant perdu).
+-- 4. benne arrivée au bout de son trajet loin du bras d'une machine arrêtée : nouveau calcul vers le bras (FAR_TRIES).
+-- Lignes [AD-Route].
+-- ============================================================================================================
+T.JOIN_ANGLE = 35       -- degrés entre la benne et la machine au plus (départ direct)
+T.JOIN_WIDE = 12        -- m d'écart à la voie sous le bras au plus
+T.JOIN_LEAD = 5         -- m : la place sous le bras est au moins à ça devant la benne (et au moins à l'écart de voie)
+T.JOIN_GONE = 25        -- m : place partie plus loin que ça devant : trajet calculé
+T.JOIN_LEFT = 12        -- m de rang restant au moins pour partir
+T.JOIN_STILL = 8000     -- ms : machine arrêtée plus longtemps que ça : trajet calculé vers elle
+T.JOIN_CHECK = 100      -- ms entre deux lectures
+T.JOIN_END = 8          -- m du bout du rang : la machine s'arrête si elle vide
+T.JOIN_HOLD = 60000     -- ms d'arrêt au bout du rang au plus
+T.JOIN_START = 12000    -- ms : benne en place et rien ne tombe, la machine repart
+E.FAR_PLACE = 12        -- m de la place sous le bras : la benne n'est pas arrivée
+E.FAR_TRIES = 2
+
+local function rollsInRow(c)
+    local S = ADFpHarvestSignals
+    return isRootMachine(c) and S ~= nil and S.taskOf ~= nil and S.taskOf(c) ~= nil and not S.rootTurn(c)
+end
+
+-- "attend" : la place sous le bras est encore derrière la benne ; "part" : elle est devant elle ; nil : pas ce cas
+function T.joinRead(self)
+    local c, mode = self.combine, unloadMode(self)
+    if mode == nil or c == nil or c.components == nil or not rollsInRow(c) or mode.getPipeChaseWayPoint == nil then
+        return nil
+    end
+    local s = self:readSituation()
+    local still = c.ad.noMovementTimer ~= nil and c.ad.noMovementTimer.elapsedTime or 0
+    if not s.sameField or still > T.JOIN_STILL or math.abs(s.heading) > T.JOIN_ANGLE or not ADFpHarvestSignals.rollingAllowed(c) then
+        return nil
+    end
+    local left = E.meetRow(c, s.mx, s.mz, s.mdx, s.mdz)
+    if left == nil then
+        return nil
+    end
+    local p = mode:getPipeChaseWayPoint(0, mode:getDynamicSideChaseOffsetZ_fromDischargeNode(true))
+    local along = (p.x - s.x) * s.mdx + (p.z - s.z) * s.mdz -- m jusqu'à la place, dans le sens de la machine
+    local across = (p.x - s.mx) * s.mdz - (p.z - s.mz) * s.mdx
+    local mine = (s.x - s.mx) * s.mdz - (s.z - s.mz) * s.mdx
+    local wide = math.abs(mine - across)
+    if mine * across <= 0 or math.abs(mine) < math.abs(across) - 1 or wide > T.JOIN_WIDE or along > T.JOIN_GONE then
+        return nil
+    end
+    if along < math.max(T.JOIN_LEAD, wide) then
+        return "attend", s, left
+    end
+    return left >= T.JOIN_LEFT and "part" or nil, s, left, along, wide
+end
+
+local baseStartJoin = T.startNewPathFinding
+function T:startNewPathFinding()
+    local ok, what, s, left = pcall(T.joinRead, self)
+    if ok and what ~= nil and not self.fpJoinBlocked then
+        self.approach = {phase = "wait", t0 = g_time or 0, join = true}
+        self.state = T.STATE_APPROACH
+        meetLog(self, "deja en place dans le sens de %s, cote goulotte (elle est a %.0f m, encore %.0f m de rang) : je pars quand son bras passe devant moi", nameOf(self.combine), s.dist, left)
+        return false
+    end
+    return baseStartJoin(self)
+end
+
+local baseUpdateApproachJoin = T.updateApproach
+function T:updateApproach(dt)
+    local a = self.approach
+    if a == nil or a.phase ~= "wait" or self.fpJoinBlocked or self:isInCombinePath() then
+        return baseUpdateApproachJoin(self, dt)
+    end
+    a.joinMs = (a.joinMs or T.JOIN_CHECK) + dt
+    if a.joinMs >= T.JOIN_CHECK then
+        a.joinMs = 0
+        local ok, what, s, left, along, wide = pcall(T.joinRead, self)
+        a.joinSaid = ok and what or nil
+        if a.joinSaid == "part" then
+            local mode = unloadMode(self)
+            local pos, side = mode:getPipeChasePosition()
+            local clear, why = side ~= AutoDrive.CHASEPOS_REAR, "place de cote prise"
+            if clear then
+                clear, why = FollowCombineTask.isChaseLineClear(self.vehicle, self.combine, pos, side)
+            end
+            if clear then
+                meetLog(self, "le bras de %s est a %.0f m devant moi, ecart a la voie %.1f m, encore %.0f m de rang : je la rejoins en roulant", nameOf(self.combine), along, wide, left)
+                self.vehicle.ad.fpRowJoin = self.combine
+                self.approach = nil
+                self.state = T.STATE_FINISHED
+                return
+            end
+            self.fpJoinBlocked = true -- pour ce rang seulement (remis à zéro à la fin de la manoeuvre suivante)
+            meetLog(self, "je ne peux pas rejoindre %s d'ici (%s) : trajet calcule ; benne en %.1f,%.1f, place en %.1f,%.1f, zones du calculateur %d, zones apprises %d, essai au prochain rang",
+                nameOf(self.combine), tostring(why), s.x, s.z, pos ~= nil and pos.x or 0, pos ~= nil and pos.z or 0,
+                #(self.vehicle.ad.pathFinderModule.blockedZones or {}), #(PathFinderModule.learnedZones or {}))
+        end
+    end
+    if a.joinSaid == "attend" and (g_time or 0) - a.t0 <= T.APPROACH_WAIT_MAX then
+        self.vehicle.ad.specialDrivingModule:stopVehicle()
+        self.vehicle.ad.specialDrivingModule:update(dt)
+        return
+    end
+    return baseUpdateApproachJoin(self, dt)
+end
+
+if FollowCombineTask ~= nil then
+    local F = FollowCombineTask
+
+    local baseSetUpJoin = F.setUp
+    function F:setUp(...)
+        self.fpRowJoined = self.vehicle.ad.fpRowJoin ~= nil and self.vehicle.ad.fpRowJoin == self.combine or nil
+        self.vehicle.ad.fpRowJoin = nil
+        return baseSetUpJoin(self, ...)
+    end
+
+    -- au bout du rang, benne sous le bras : la machine attend la fin du vidage avant son demi-tour
+    local function holdAtRowEnd(self, dt)
+        local c = self.combine
+        if self.filled or (self.combineFillPercent or 0) <= 1 or (self.fpRowHeld or 0) > T.JOIN_HOLD or not rollsInRow(c) then
+            return
+        end
+        local mx, mz, mdx, mdz = poseOf(c)
+        local left = E.meetRow(c, mx, mz, mdx, mdz)
+        if left == nil or left > T.JOIN_END or self.chasePos == nil then
+            return
+        end
+        if self.pipeHold == nil then
+            local x, z = poseOf(self.vehicle)
+            local there = self.chaseSide ~= AutoDrive.CHASEPOS_REAR and MathUtil.vector2Length(self.chasePos.x - x, self.chasePos.z - z) < 3
+            self.fpRowIdle = (self.fpRowIdle or 0) + dt
+            if not there or self.fpRowIdle > T.JOIN_START then
+                return
+            end
+        end
+        if self.fpRowHeld == nil then
+            meetLog(self, "bout du rang de %s, tremie %.0f %% : elle reste la le temps de vider", nameOf(c), self.combineFillPercent or 0)
+        end
+        self.fpRowHeld = (self.fpRowHeld or 0) + dt
+        AutoDrive:holdCPCombine(c)
+    end
+
+    -- machine en demi-tour, rien vidé : se garer près du rang suivant ; vrai : la tâche a changé
+    local function parkAtTurn(self)
+        local v, c, mode = self.vehicle, self.combine, unloadMode(self)
+        local waits = self.state == F.STATE_REVERSING or self.state == F.STATE_WAIT_BEFORE_FINISH or self.state == F.STATE_WAIT_FOR_TURN
+        if not waits or self.filled or self.fpFilledHere or self.fpRowEnd ~= nil or mode == nil or mode.state ~= mode.STATE_ACTIVE_UNLOAD_COMBINE
+            or not isRootMachine(c) or ADFpHarvestSignals == nil or not ADFpHarvestSignals.rootTurn(c)
+            or AutoDrive.getDistanceBetween(v, c) <= T.TURN_WAIT_FAR then
+            return false
+        end
+        meetLog(self, "%s en demi-tour, rien vide dans ce rang : je vais me garer pres du suivant", nameOf(c))
+        self:clearTurnFlags()
+        mode.state = mode.STATE_DRIVE_TO_COMBINE
+        v.ad.taskModule:addTask(T:new(v, c))
+        v.ad.taskModule:setCurrentTaskFinished(ADTaskModule.DONT_PROPAGATE)
+        return true
+    end
+
+    local baseUpdateJoin = F.update
+    function F:update(dt)
+        if self.combine ~= nil and self.combine.components ~= nil then
+            self.fpFilledHere = self.fpFilledHere or self.pipeHold ~= nil
+            local ok, gone = pcall(parkAtTurn, self)
+            if ok and gone then
+                return
+            end
+            local okHold, why = true, gone
+            if self.fpRowJoined then
+                okHold, why = pcall(holdAtRowEnd, self, dt)
+            end
+            if not (ok and okHold) and not self.fpJoinError then
+                self.fpJoinError = true
+                meetLog(self, "bout de rang pas lu : %s", tostring(why or gone))
+            end
+        end
+        return baseUpdateJoin(self, dt)
+    end
+end
+
+-- machine arrêtée, fin du trajet loin du bras : la benne n'est pas arrivée
+local baseUpdateFar = E.update
+function E:update(dt)
+    local v, c = self.vehicle, self.combine
+    if self.state == E.STATE_DRIVING and not self.routeIsPartial and (self.fpFarN or 0) < E.FAR_TRIES and isRootMachine(c) and c.components ~= nil
+        and v.ad.drivePathModule:isTargetReached() and (c.getLastSpeed == nil or c:getLastSpeed() <= 0.5) then
+        local mode = unloadMode(self)
+        local place, side = nil, nil
+        if mode ~= nil then
+            place, side = mode:getPipeChasePosition(true)
+        end
+        local x, z = poseOf(v)
+        local gap = place ~= nil and side ~= AutoDrive.CHASEPOS_REAR and MathUtil.vector2Length(place.x - x, place.z - z) or 0
+        if gap > E.FAR_PLACE then
+            self.fpFarN = (self.fpFarN or 0) + 1
+            meetLog(self, "au bout du trajet, mais a %.0f m de la place sous le bras de %s : nouveau calcul (%d/%d)", gap, nameOf(c), self.fpFarN, E.FAR_TRIES)
+            self:approachEnd(false)
+            self.approachFailedAt = nil
+            return
+        end
+    end
+    return baseUpdateFar(self, dt)
+end
+-- [FP-FIN benne-rejoint-au-passage]

@@ -98,6 +98,9 @@ function T:updateObstacle(dt)
     if ob ~= nil and ob.fixedNow and self.state == "obstacle" then
         ob.fixedNow = nil
         self.io:hold(dt)
+        if self.angleDirect ~= nil and self:angleDirect() then -- [FP arracheuse-angle-recul-place]
+            return
+        end
         if ob.again then
             -- déjà contourné une fois et revu : recul s'il reste à faire, sinon arrêt et nouvel essai plus tard
             ob.tries = max(ob.tries or 0, T.MAX_TRIES - 1)

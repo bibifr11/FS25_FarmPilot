@@ -94,7 +94,7 @@ function DriveToDestinationTask:isZoneBusyHold(dt)
                     local spot = ADFieldPark.parked ~= nil and ADFieldPark.parked[other] or nil
                     -- in the entrance zone, not on the field, and not parked in a field spot: still in the way
                     if od < DriveToDestinationTask.ZONE_RADIUS and not AutoDrive.checkIsOnField(ox, oy, oz)
-                        and (spot == nil or spot.roadside) then
+                        and (spot == nil or (spot.roadside and not spot.verge and not spot.tertiary)) then -- [FP benne-bord-du-chemin] rangée hors du chemin : ne gêne pas
                         busy = other
                         break
                     end
@@ -152,7 +152,7 @@ function DriveToDestinationTask:isFieldFullStop(dt)
     end
     local x, y, z = getWorldTranslation(self.vehicle.components[1].node)
     local distance = MathUtil.vector2Length(wp.x - x, wp.z - z)
-    if distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE or distance < DriveToDestinationTask.FIELD_FULL_STOP_MIN
+    if (distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE and not self:isAtVergeLeave()) or distance < DriveToDestinationTask.FIELD_FULL_STOP_MIN
         or AutoDrive.checkIsOnField(x, y, z) then
         return false
     end
@@ -160,6 +160,17 @@ function DriveToDestinationTask:isFieldFullStop(dt)
     if harvester == nil or ADFieldPark.countInField(self.vehicle, harvester) < ADFieldPark.FIELD_CAPACITY then
         return false
     end
+    -- [FP benne-bord-du-chemin] sur le bas-côté ou un chemin tertiaire, jamais arrêtée sur le chemin
+    local going = self:startVergeMove(true)
+    if going == "attend" then
+        self.fieldFullCheck = DriveToDestinationTask.FIELD_FULL_CHECK
+        self.vehicle.ad.specialDrivingModule:stopVehicle()
+        self.vehicle.ad.specialDrivingModule:update(dt)
+        return true
+    elseif going then
+        return true
+    end
+    self.vehicle.ad.noPlaceAhead = {time = g_time or 0, onRoad = true, full = true}
     print(string.format("[AD-File] %s: champ complet (%d bennes), je m'arrete sur la route a %.0f m avant l'entree", tostring(self.vehicle:getName()), ADFieldPark.FIELD_CAPACITY, distance))
     self.vehicle.ad.specialDrivingModule:stopVehicle()
     self.vehicle.ad.specialDrivingModule:update(dt)
@@ -220,13 +231,15 @@ function DriveToDestinationTask:isNoPlaceStop(dt)
     local distance = MathUtil.vector2Length(wp.x - x, wp.z - z)
     if self.noPlaceStopAt ~= nil then
         -- no place reachable: it stops on the road once within FIELD_FULL_STOP_DISTANCE m of the field point
-        if distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE then
+        if distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE and not self:isAtVergeLeave() then
             return false
         end
         return self:stopNoPlace(dt, distance)
     end
     if self.noPlaceSearch == nil then
-        if distance > DriveToDestinationTask.NO_PLACE_SEARCH_DISTANCE then
+        -- [FP benne-bord-du-chemin] plus tôt quand elle quitterait le chemin plus tôt
+        local leave = self:getVergeLeaveDistance()
+        if distance > DriveToDestinationTask.NO_PLACE_SEARCH_DISTANCE and (leave == nil or leave > DriveToDestinationTask.VERGE_SEARCH_AHEAD) then
             return false
         end
         self.noPlaceDone = true
@@ -253,7 +266,7 @@ function DriveToDestinationTask:isNoPlaceStop(dt)
     end
     local spots = ADFieldPark.searchStep(self.noPlaceSearch)
     if spots == nil then
-        if distance <= DriveToDestinationTask.FIELD_FULL_STOP_MIN then
+        if distance <= DriveToDestinationTask.FIELD_FULL_STOP_MIN or self:isAtVergeLeave() then
             -- the search is not done yet: wait here, before the entrance
             self.vehicle.ad.specialDrivingModule:stopVehicle()
             self.vehicle.ad.specialDrivingModule:update(dt)
@@ -281,22 +294,33 @@ function DriveToDestinationTask:isNoPlaceStop(dt)
     end
     self.noPlaceStopAt = {spots = #spots > 0 and not search.waitSense and #spots or 0}
     self.noPlaceDone = false
-    if distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE then
+    if distance > DriveToDestinationTask.FIELD_FULL_STOP_DISTANCE and not self:isAtVergeLeave() then
         return false
     end
     return self:stopNoPlace(dt, distance)
 end
 
 function DriveToDestinationTask:stopNoPlace(dt, distance)
+    -- [FP benne-bord-du-chemin] sur le bas-côté ou un chemin tertiaire, jamais arrêtée sur le chemin
+    local going = self:startVergeMove(false)
+    if going == "attend" then
+        self.vehicle.ad.specialDrivingModule:stopVehicle()
+        self.vehicle.ad.specialDrivingModule:update(dt)
+        return true
+    end
     local found = self.noPlaceStopAt.spots
     self.noPlaceStopAt = nil
+    if going then
+        self.noPlaceDone = true
+        return true
+    end
     self.noPlaceDone = true
     if found > 0 then
         print(string.format("[AD-File] %s: %d place(s) dans le champ mais aucun trajet propre depuis l'entree, je m'arrete sur le chemin a %.0f m avant", tostring(self.vehicle:getName()), found, distance))
     else
         print(string.format("[AD-File] %s: aucune place dans le champ pour l'instant, je m'arrete sur le chemin a %.0f m avant l'entree", tostring(self.vehicle:getName()), distance))
     end
-    self.vehicle.ad.noPlaceAhead = {origin = self.noPlaceOrigin, time = g_time or 0}
+    self.vehicle.ad.noPlaceAhead = {origin = self.noPlaceOrigin, time = g_time or 0, onRoad = true}
     self.vehicle.ad.specialDrivingModule:stopVehicle()
     self.vehicle.ad.specialDrivingModule:update(dt)
     self:finished()

@@ -17,9 +17,12 @@
 -- - dégagement des machines de champ : quand la tâche de champ s'arrête sur un obstacle, mètres roulables en
 --   avant et en recul pour cinq braquages (FPClearSense.roll avec le gabarit réel) ;
 -- - véhicule dans un champ sans tâche de champ (benne) : radar (FieldWorkTaskRadar.tick) et culture sous les roues
---   (FPFieldSense.wheelCount).
+--   (FPFieldSense.wheelCount) ;
+-- - parties d'une machine de champ (24/12) : coupe, avant, ventre, arrière et bras de vidange, chacun à sa largeur
+--   mesurée par tranches de 50 cm dans l'état du moment ; objets fixes au plus près de chaque partie et de chaque côté
+--   (partsNear), et ce que chaque partie touchera en roulant tout droit, décalée ou non (partsSweep).
 -- Rien n'est conduit ici : les autres parties lisent (shape, boxOf, slip, headroom, entryPassage, lastClearance,
--- clearanceStart ; GM:shape, GM:slip, GM:clearance).
+-- clearanceStart, parts, partsNear, partsSweep, partsPath ; les mêmes sur la tâche de champ : GM:parts, GM:partsPath...).
 --
 -- Branché par : enveloppe posée au chargement sur ADTaskModule:update (tout véhicule qui a une tâche en cours).
 -- Chargé par register.lua après FieldSense.lua.
@@ -97,6 +100,43 @@ V.CLEAR_AFTER = 1000    -- ms d'arrêt avant de mesurer (un arrêt bref ne compt
 V.CLEAR_MIN_MS = 10000  -- ms au moins entre deux mesures lancées d'office
 V.CLEAR_REDO = 30000    -- ms : refait si la machine est toujours arrêtée
 V.CLEAR_REDOS = 2       -- fois au plus par arrêt
+-- parties de la machine
+V.PART_STEP = 0.5       -- m : épaisseur des tranches
+V.PART_LOW = 0.3        -- m au-dessus du sol : bas des tranches
+V.PART_SPLIT = 2.2      -- m au-dessus du sol : bas et haut mesurés à part (un ventre haut passe au-dessus d'un piquet)
+V.PART_PRECISION = 0.03 -- m : bords cherchés à cette précision
+V.PART_FRAME = 16       -- boîtes testées par regard
+V.PART_STAGE = 3        -- mesure lancée après la 2e mesure du gabarit de l'état (mouvement fini)
+V.PART_FIRST = 60       -- boîtes testées par regard tant que l'état du moment n'a jamais été mesuré
+V.PART_BENT = 2000      -- ms d'attente au plus de l'alignement pour cette première mesure (refaite une fois aligné)
+V.PASS_AHEAD = 15       -- m : passage du ventre regardé devant lui (derrière lui en recul)
+V.PASS_STEP = 1.5       -- m : tronçons de ce passage, tournés comme le chemin de la machine
+V.PASS_WIDER = 0.1      -- m : ventre plus large que la coupe d'autant = passage regardé de ce côté
+V.PASS_TURN = 1.2       -- rad : au-delà, la courbe n'est plus suivie
+V.PASS_LOG = 100        -- lignes au plus par véhicule
+V.BACK_MS = 200           -- ms entre deux lectures de la place derrière la machine
+V.BACK_STEP = 0.25        -- m : la machine est posée tous les BACK_STEP m de son chemin en recul
+V.BACK_END = 2.0          -- m en long comptés comme le bout arrière
+V.BACK_LOG = 200          -- lignes au plus par véhicule
+V.PART_REDO = 120000    -- ms : mesure d'un même état refaite à ce rythme
+V.PART_KEEP = 12        -- états gardés par machine
+V.PART_ARM_MOVE = 0.4   -- m : le bras a bougé
+V.PART_ARM_HALF = 1.5   -- m en long de chaque côté du bras : tranches où il est cherché
+V.PART_OVER = 0.3       -- m au-delà du reste de la machine : ce qui dépasse est le bras
+V.PART_BELLY = 0.35     -- m sous le bord le plus large : tranches du ventre
+V.PART_FACE = 0.10      -- m d'une tranche à l'autre : face avant ou arrière du morceau plus large
+V.PART_FOOT = 0.4       -- m au-dessus du sol : un objet plus bas ne compte pas
+V.PART_DEEP = 1.2       -- m regardés à l'intérieur du bord
+V.PART_DOUBT = 0.15     -- m à l'intérieur du bord : largeur mesurée douteuse
+V.PART_TOUCH = 0.05     -- m : au contact
+V.PART_FACE_RANGE = 0.6 -- m regardés devant et derrière ce qui dépasse
+V.PART_WATCH = 0.6      -- m : objets écrits au journal
+V.PART_WATCH_MS = 500   -- ms entre deux lectures
+V.PART_GONE_MS = 1500   -- ms sans le voir : objet passé
+V.PART_OTHER = 1.5      -- m : plus loin que cela du précédent, c'est un autre objet
+V.PART_SWEEP = 6        -- m regardés en avant et en recul à l'arrêt sur un obstacle
+V.PART_LOG = 300        -- lignes au plus par véhicule
+V.PART_RED = 0.3        -- m : partie dessinée en rouge quand un objet est plus près
 
 local sqrt, abs, floor, max, min = math.sqrt, math.abs, math.floor, math.max, math.min
 local atan2 = math.atan2 or math.atan
@@ -339,7 +379,7 @@ end
 V.own = {}
 function V.own:onBox(id)
     if id ~= nil and id ~= 0 and ownNode(self.rec, id) then
-        self.found = true
+        self.found, self.id = true, id
         return false
     end
     return true
@@ -655,7 +695,7 @@ function V.shapeTick(root, s, now)
         if alive(u.node) then
             local rec = recOf(u.v, u.node)
             if check then
-                local sig = stateSig(u.v)
+                local sig = stateSig(u.v) .. V.armSig(rec)
                 if sig ~= rec.sig then
                     -- l'état change : mesure en cours abandonnée, nouvelles mesures à SHAPE_AFTER
                     rec.sig, rec.sigAt, rec.job, rec.stage = sig, now, nil, 1
@@ -674,7 +714,9 @@ function V.shapeTick(root, s, now)
                 end
             elseif rec.nextAt ~= nil and now >= rec.nextAt and not busy then
                 local ok = straight(u.v, u.node)
-                if ok or now - rec.nextAt >= V.SHAPE_BENT_MS then
+                -- [FP Capteur-parties-rapide] machine de champ dans un état jamais mesuré : pas d'attente longue
+                local first = s.fieldTask and (rec.res == nil or rec.res.sig ~= rec.sig)
+                if ok or now - rec.nextAt >= (first and V.PART_BENT or V.SHAPE_BENT_MS) then
                     busy = true
                     scanStart(rec, not ok)
                 end
@@ -1295,6 +1337,1211 @@ function V.lastClearance(vehicle)
 end
 
 -- ------------------------------------------------------------------------------------------------------------
+-- Parties de la machine : coupe, avant, ventre, arrière, bras
+-- ------------------------------------------------------------------------------------------------------------
+-- Une seule boîte pour toute la machine ne dit pas où elle est large. Ici la machine est coupée en tranches de
+-- PART_STEP m ; pour chaque tranche, bord gauche et bord droit de ses propres collisions, en bas (sous PART_SPLIT m) et
+-- en haut. Les tranches sont rangées en parties, chacune avec sa largeur dans l'état du moment (déplié, replié, bras
+-- sorti ou levé). Une mesure est gardée par état : l'état retrouvé, elle est lue tout de suite.
+--   cellule = { z0, z1, e (bord, m signés, + gauche), y0, y1 } ; face = { z, i (bord du morceau étroit voisin), e, c (axe
+--   de la machine à cet endroit), y0, y1 }
+
+-- bout et pied du bras de vidange dans le repère de la machine : x, y, z du bout, z du pied ; nil sans bras lisible
+local function armOf(v, node)
+    if type(v.spec_pipe) ~= "table" or AutoDrive == nil or AutoDrive.getDischargeNode == nil or worldToLocal == nil then
+        return nil
+    end
+    local tip = safe(AutoDrive.getDischargeNode, v)
+    if not alive(tip) then
+        return nil
+    end
+    local x, y, z = worldToLocal(node, getWorldTranslation(tip))
+    local foot
+    local first = type(v.spec_pipe.nodes) == "table" and v.spec_pipe.nodes[1] or nil
+    if type(first) == "table" and alive(first.node) then
+        foot = first.node
+    else
+        -- bras sans nœuds déclarés : dernier parent nommé unloadingArm + chiffres
+        local n = tip
+        for _ = 1, 30 do
+            if n == nil or n == 0 then
+                break
+            end
+            local name = getName ~= nil and safe(getName, n) or nil
+            if type(name) == "string" and string.find(name, "^unloadingArm%d+$") ~= nil then
+                foot = n
+            end
+            n = getParent ~= nil and safe(getParent, n) or nil
+        end
+    end
+    local fz = z
+    if foot ~= nil then
+        local _, _, lz = worldToLocal(node, getWorldTranslation(foot))
+        fz = lz
+    end
+    return x, y, z, fz
+end
+
+-- position du bras, au demi-mètre, pour l'état de la machine (un bras levé par FarmPilot ne change aucun état du jeu)
+local function armSig(rec)
+    local x, y = armOf(rec.v, rec.node)
+    if x == nil then
+        return ""
+    end
+    if rec.armX == nil or abs(x - rec.armX) > V.PART_ARM_MOVE or abs(y - rec.armY) > V.PART_ARM_MOVE then
+        rec.armX, rec.armY = x, y
+    end
+    return string.format("a%d,%d", floor(rec.armX * 2 + 0.5), floor(rec.armY * 2 + 0.5))
+end
+V.armSig = armSig
+
+-- mesure complète, une partie des boîtes à chaque regard.
+-- (24/12, 1.8.0.4 : aucune ligne « parties de » au journal) le jeu n'a pas de coroutine : le calcul s'arrête (erreur
+-- PART_PAUSE) quand ses boîtes du moment sont prises ; au regard suivant il est refait depuis le début, les réponses déjà
+-- lues sont gardées (j.memo, j.ids) et ne coûtent rien
+V.PART_PAUSE = { pause = true }
+local function partScan(rec, j)
+    local res = j.res
+    j.k = 0
+    local function own(x0, x1, y0, y1, z0, z1)
+        j.k = j.k + 1
+        local found = j.memo[j.k]
+        if found == nil then
+            if j.budget <= 0 then
+                error(V.PART_PAUSE, 0)
+            end
+            j.budget = j.budget - 1
+            found = ownIn(rec, j, x0, x1, y0, y1, z0, z1)
+            j.memo[j.k] = found
+            if found then
+                j.ids[j.k] = V.own.id
+            end
+        elseif found then
+            V.own.id = j.ids[j.k]
+        end
+        return found
+    end
+    local X0, X1 = res.xR - 0.05, res.xL + 0.05
+    local zB, zF = res.zB - 0.02, res.zF + 0.02
+    local n = max(1, math.ceil((zF - zB) / V.PART_STEP - 0.05))
+    local step = (zF - zB) / n
+    local top = max(res.top + 0.1, V.PART_SPLIT + 0.1)
+    local layers = { { j.g + V.PART_LOW, j.g + V.PART_SPLIT }, { j.g + V.PART_SPLIT, j.g + top } }
+    -- bord d'une tranche : bord de la tranche voisine essayé d'abord, puis recherche par moitiés. Rendu par excès
+    local function edge(side, l, z0, z1, hint)
+        local y0, y1 = layers[l][1], layers[l][2]
+        local function beyond(e)
+            if side > 0 then
+                return own(e, X1, y0, y1, z0, z1)
+            end
+            return own(X0, e, y0, y1, z0, z1)
+        end
+        local lo, hi = X0 + 0.02, X1 -- du côté gauche : dernier bord touché, premier bord libre
+        if side < 0 then
+            lo, hi = X1 - 0.02, X0
+        end
+        if hint ~= nil then
+            local inner, outer = hint - side * V.PART_PRECISION * 2, hint + side * V.PART_PRECISION * 0.5
+            if (outer - hi) * side >= 0 or not beyond(outer) then
+                hi = (outer - hi) * side < 0 and outer or hi
+                if (inner - lo) * side > 0 and beyond(inner) then
+                    return hint
+                elseif (inner - lo) * side > 0 then
+                    hi = inner
+                end
+            else
+                lo = outer
+            end
+        end
+        while abs(hi - lo) > V.PART_PRECISION do
+            local mid = (lo + hi) / 2
+            if beyond(mid) then
+                lo = mid
+            else
+                hi = mid
+            end
+        end
+        return hi
+    end
+    -- bords par tranche, de l'arrière vers l'avant : E[couche][côté][i]
+    local E = { { [1] = {}, [-1] = {} }, { [1] = {}, [-1] = {} } }
+    local Z0, Z1 = {}, {}
+    for i = 1, n do
+        Z0[i], Z1[i] = zB + (i - 1) * step, zB + i * step
+        for l = 1, 2 do
+            if own(X0, X1, layers[l][1], layers[l][2], Z0[i], Z1[i]) then
+                for side = -1, 1, 2 do
+                    E[l][side][i] = edge(side, l, Z0[i], Z1[i], E[l][side][i - 1])
+                end
+            end
+        end
+    end
+    -- bras de vidange : tranches autour de lui dont le haut dépasse, de son côté, le reste de la machine à cet endroit
+    -- (son bas, ou le haut de l'autre côté)
+    if j.arm == nil then
+        local tx, ty, tz, tf = armOf(rec.v, rec.node)
+        j.arm = { x = tx, y = ty, z = tz, f = tf } -- lu une fois : le même du début à la fin de la mesure
+    end
+    local ax, ay, az, fz = j.arm.x, j.arm.y, j.arm.z, j.arm.f
+    local arm
+    if ax ~= nil then
+        local side = ax >= 0 and 1 or -1
+        local a, b = min(az, fz) - V.PART_ARM_HALF, max(az, fz) + V.PART_ARM_HALF
+        for i = 1, n do
+            local zc = (Z0[i] + Z1[i]) / 2
+            local e = E[2][side][i]
+            if zc >= a and zc <= b and e ~= nil then
+                local body = max(0, side * (E[1][side][i] or 0), -side * (E[2][-side][i] or 0))
+                if side * e > body + V.PART_OVER then
+                    arm = arm or { side = side, i0 = i, i1 = i, e = e, body = body, cells = {} }
+                    arm.i1 = i
+                    arm.e = side > 0 and max(arm.e, e) or min(arm.e, e)
+                    arm.body = max(arm.body, body)
+                    arm.cells[i] = e
+                    E[2][side][i] = side * body
+                end
+            end
+        end
+    end
+    -- bord de la machine par tranche et par côté, toutes hauteurs
+    local function body(i, side)
+        local a, b = E[1][side][i], E[2][side][i]
+        if a == nil or b == nil then
+            return a or b
+        end
+        return side > 0 and max(a, b) or min(a, b)
+    end
+    -- coupe : autour des repères de travail ; tout ce qui est devant leur arrière quand ils sont à l'avant
+    local part = {}
+    local m = res.mark
+    if m ~= nil and m.f ~= nil then
+        local front = (m.f + m.b) / 2 > (zF + zB) / 2
+        for i = 1, n do
+            local zc = (Z0[i] + Z1[i]) / 2
+            if (front and zc >= m.b - V.PART_STEP / 2) or (not front and zc >= m.b - V.PART_STEP and zc <= m.f + V.PART_STEP) then
+                part[i] = "coupe"
+            end
+        end
+    end
+    -- ventre : de chaque côté, les tranches qui se touchent autour du bord le plus large (hors coupe)
+    local bi0, bi1
+    local belly = {}
+    for side = -1, 1, 2 do
+        local best, bestE
+        for i = 1, n do
+            local e = part[i] == nil and body(i, side) or nil
+            if e ~= nil and (bestE == nil or side * e > side * bestE + 0.01) then
+                best, bestE = i, e
+            end
+        end
+        if best ~= nil then
+            local a, b = best, best
+            local function wide(i)
+                local e = i >= 1 and i <= n and part[i] == nil and body(i, side) or nil
+                return e ~= nil and side * e >= side * bestE - V.PART_BELLY
+            end
+            while wide(a - 1) or wide(a - 2) do a = a - 1 end
+            while wide(b + 1) or wide(b + 2) do b = b + 1 end
+            belly[side] = { e = bestE, zB = Z0[a], zF = Z1[b] }
+            bi0, bi1 = min(bi0 or a, a), max(bi1 or b, b)
+        end
+    end
+    for i = 1, n do
+        if part[i] == nil and bi0 ~= nil then
+            part[i] = i < bi0 and "arriere" or (i > bi1 and "avant" or "ventre")
+        end
+    end
+    -- faces : là où la machine s'élargit d'une tranche à l'autre ; le bord avant ou arrière exact du morceau large y est
+    -- cherché, et la cellule raccourcie d'autant
+    local C0, C1 = {}, {} -- C0[couche][côté][i], C1 : bouts exacts des cellules
+    local faces = {}
+    for l = 1, 2 do
+        C0[l], C1[l] = { [1] = {}, [-1] = {} }, { [1] = {}, [-1] = {} }
+        for side = -1, 1, 2 do
+            for i = 1, n do
+                local e = E[l][side][i]
+                C0[l][side][i], C1[l][side][i] = Z0[i], Z1[i]
+                if e ~= nil then
+                    local axis = (E[l][1][i] + E[l][-1][i]) / 2
+                    for dir = -1, 1, 2 do
+                        local other = E[l][side][i + dir]
+                        local inner = other ~= nil and other or axis
+                        if other == nil or side * e > side * other + V.PART_FACE then
+                            local a, b = inner + side * 0.05, e
+                            local x0, x1 = min(a, b), max(a, b)
+                            -- dir > 0 : bout avant ; lo = encore de la machine au-delà, hi = plus rien au-delà
+                            local lo, hi = dir > 0 and Z0[i] or Z1[i], dir > 0 and Z1[i] or Z0[i]
+                            if x1 - x0 > 0.02 then
+                                while abs(hi - lo) > V.PART_PRECISION do
+                                    local mid = (lo + hi) / 2
+                                    if own(x0, x1, layers[l][1], layers[l][2], min(mid, dir > 0 and Z1[i] or Z0[i]), max(mid, dir > 0 and Z1[i] or Z0[i])) then
+                                        lo = mid
+                                    else
+                                        hi = mid
+                                    end
+                                end
+                            else
+                                hi = dir > 0 and Z1[i] or Z0[i]
+                            end
+                            if dir > 0 then
+                                C1[l][side][i] = hi
+                            else
+                                C0[l][side][i] = hi
+                            end
+                            faces[#faces + 1] = { l = l, part = part[i], side = side, dir = dir, z = hi, i = inner, e = e, c = axis }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    -- dessous et dessus d'un morceau
+    local function heights(x0, x1, z0, z1)
+        local yb, yt = j.g - V.SHAPE_DOWN, j.g + top
+        local lo, hi = yb, yt -- dessus : lo touché au-dessus, hi libre au-dessus
+        while hi - lo > V.PART_PRECISION * 2 do
+            local mid = (lo + hi) / 2
+            if own(x0, x1, mid, yt, z0, z1) then lo = mid else hi = mid end
+        end
+        local up = hi
+        lo, hi = yb, yt -- dessous : lo libre en dessous, hi touché en dessous
+        while hi - lo > V.PART_PRECISION * 2 do
+            local mid = (lo + hi) / 2
+            if own(x0, x1, yb, mid, z0, z1) then hi = mid else lo = mid end
+        end
+        return lo - j.g, up - j.g
+    end
+    -- parties
+    local prof = { at = g_time or 0, sig = j.sig, bent = j.bent, step = step, n = n, parts = {}, faces = {}, g = j.g, mark = m,
+        arm = ax ~= nil and { x = ax, y = ay, z = az } or nil }
+    local byName = {}
+    for _, name in ipairs({ "coupe", "avant", "ventre", "arriere" }) do
+        local p
+        for i = 1, n do
+            local eL, eR = body(i, 1), body(i, -1)
+            if part[i] == name and eL ~= nil and eR ~= nil then
+                p = p or { name = name, zB = Z0[i], zF = Z1[i], xL = eL, xR = eR, cells = { [1] = {}, [-1] = {} } }
+                p.zF, p.xL, p.xR = Z1[i], max(p.xL, eL), min(p.xR, eR)
+                -- bords au ras du sol à part : un objet bas passe sous ce qui est large en haut
+                if E[1][1][i] ~= nil then
+                    p.lowL, p.lowR = max(p.lowL or -1e9, E[1][1][i]), min(p.lowR or 1e9, E[1][-1][i])
+                end
+                for side = -1, 1, 2 do
+                    for l = 1, 2 do
+                        local e = E[l][side][i]
+                        if e ~= nil and C1[l][side][i] - C0[l][side][i] > 0.01 then
+                            local c = p.cells[side]
+                            c[#c + 1] = { z0 = C0[l][side][i], z1 = C1[l][side][i], e = e, l = l }
+                        end
+                    end
+                end
+            end
+        end
+        if p ~= nil then
+            p.y0, p.y1 = heights(p.xR, p.xL, p.zB, p.zF)
+            if name == "ventre" then
+                -- bouts exacts du morceau large, de chaque côté
+                local zF, zB
+                for side = -1, 1, 2 do
+                    local b = belly[side]
+                    if b ~= nil then
+                        local f, r
+                        for _, c in ipairs(p.cells[side]) do
+                            if side * c.e >= side * b.e - V.PART_BELLY then
+                                f, r = max(f or c.z1, c.z1), min(r or c.z0, c.z0)
+                            end
+                        end
+                        b.zF, b.zB = f or b.zF, r or b.zB
+                        zF, zB = max(zF or b.zF, b.zF), min(zB or b.zB, b.zB)
+                    end
+                end
+                p.left, p.right = belly[1], belly[-1]
+                p.zF, p.zB = zF or p.zF, zB or p.zB
+            end
+            prof.parts[#prof.parts + 1] = p
+            byName[name] = p
+        end
+    end
+    local function yRange(l, p)
+        if l == 1 then
+            return V.PART_FOOT, V.PART_SPLIT
+        end
+        return V.PART_SPLIT, max(V.PART_SPLIT + 0.2, min(top, p ~= nil and p.y1 or top))
+    end
+    for _, p in ipairs(prof.parts) do
+        for side = -1, 1, 2 do
+            for _, c in ipairs(p.cells[side]) do
+                c.y0, c.y1 = yRange(c.l, p)
+            end
+        end
+    end
+    for _, f in ipairs(faces) do
+        if byName[f.part] ~= nil then
+            f.y0, f.y1 = yRange(f.l, byName[f.part])
+            prof.faces[#prof.faces + 1] = f
+        end
+    end
+    if arm ~= nil then
+        local side = arm.side
+        local inner = side * arm.body
+        local p = { name = "bras", zB = Z0[arm.i0], zF = Z1[arm.i1], xL = side > 0 and arm.e or inner, xR = side > 0 and inner or arm.e,
+            cells = { [1] = {}, [-1] = {} }, armSide = side }
+        p.y0, p.y1 = heights(min(inner + side * 0.05, arm.e), max(inner + side * 0.05, arm.e), p.zB, p.zF)
+        for i, e in pairs(arm.cells) do
+            local c = p.cells[side]
+            c[#c + 1] = { z0 = Z0[i], z1 = Z1[i], e = e, y0 = p.y0, y1 = p.y1, l = 2 }
+        end
+        prof.faces[#prof.faces + 1] = { l = 2, part = "bras", side = side, dir = 1, z = p.zF, i = inner, e = arm.e, c = 0, y0 = p.y0, y1 = p.y1 }
+        prof.faces[#prof.faces + 1] = { l = 2, part = "bras", side = side, dir = -1, z = p.zB, i = inner, e = arm.e, c = 0, y0 = p.y0, y1 = p.y1 }
+        prof.parts[#prof.parts + 1] = p
+    end
+    -- nom des formes qui font la largeur du ventre (à lire si la largeur étonne)
+    local pb = byName.ventre
+    if pb ~= nil then
+        prof.shapes = {}
+        for side = -1, 1, 2 do
+            local e = side > 0 and pb.xL or pb.xR
+            if own(min(e, e - side * 0.12), max(e, e - side * 0.12), j.g + V.PART_LOW, j.g + top, pb.zB, pb.zF) then
+                prof.shapes[side] = tostring(getName ~= nil and V.own.id ~= nil and safe(getName, V.own.id) or "?")
+            end
+        end
+    end
+    prof.tests = j.tests
+    return prof
+end
+
+local function sideText(e, side)
+    return string.format("%.2f", side * e)
+end
+
+local PART_LABEL = { coupe = "coupe", avant = "avant", ventre = "ventre", arriere = "arrière", bras = "bras de vidange" }
+
+-- nom d'une partie et de son côté, pour le journal
+local function partLabel(name, side)
+    if name == "ventre" or name == "avant" then
+        return PART_LABEL[name] .. (side > 0 and " gauche" or " droit")
+    end
+    return PART_LABEL[name] .. (side > 0 and " à gauche" or " à droite")
+end
+
+local function profChanged(a, b)
+    if a == nil or #a.parts ~= #b.parts then
+        return true
+    end
+    for i, p in ipairs(b.parts) do
+        local q = a.parts[i]
+        if q.name ~= p.name or abs(q.xL - p.xL) >= V.SHAPE_LOG or abs(q.xR - p.xR) >= V.SHAPE_LOG or abs(q.zF - p.zF) > V.PART_STEP + 0.05
+            or abs(q.zB - p.zB) > V.PART_STEP + 0.05 or abs(q.y0 - p.y0) >= 0.3 then
+            return true
+        end
+    end
+    return false
+end
+
+local function profLog(rec, prof)
+    local t = {}
+    for _, p in ipairs(prof.parts) do
+        if p.name == "bras" then
+            t[#t + 1] = string.format("bras de vidange %s m %s (de %.1f à %.1f m, entre %.2f et %.2f m de haut)", sideText(p.armSide > 0 and p.xL or p.xR, p.armSide),
+                p.armSide > 0 and "à gauche" or "à droite", p.zB, p.zF, p.y0, p.y1)
+        else
+            local low = p.lowL ~= nil and (p.lowL < p.xL - 0.1 or p.lowR > p.xR + 0.1) and string.format(", %.2f et %.2f sous %.1f m de haut", p.lowL, -p.lowR, V.PART_SPLIT) or ""
+            t[#t + 1] = string.format("%s %.2f m à gauche et %.2f m à droite (de %.1f à %.1f m%s ; %.2f à %.2f m de haut)", PART_LABEL[p.name], p.xL, -p.xR, p.zB, p.zF, low, p.y0, p.y1)
+        end
+    end
+    log("parties de %s : %s ; mètres en long depuis le nœud racine, + vers l'avant ; %d tranches de %.2f m, %d boîtes%s%s", rec.name, table.concat(t, " ; "), prof.n, prof.step,
+        prof.tests, prof.bent and ", éléments pas alignés" or "",
+        prof.shapes ~= nil and string.format(" ; formes au bord du ventre : %s à gauche, %s à droite", tostring(prof.shapes[1] or "?"), tostring(prof.shapes[-1] or "?")) or "")
+end
+
+-- mesure des parties, machines de champ seulement : après la mesure du gabarit du même état, une machine à la fois
+function V.partTick(root, s, now)
+    if CollisionFlag == nil or overlapBox == nil or localToWorld == nil then
+        return
+    end
+    local units = unitsOf(root, now)
+    if units == nil then
+        return
+    end
+    for _, u in ipairs(units) do
+        local rec = u.v.fpShape
+        if rec ~= nil and rec.res ~= nil and rec.res.source == "collisions" and alive(rec.node) then
+            local j = rec.partJob
+            if j ~= nil and j.sig ~= rec.sig then
+                rec.partJob, j = nil, nil -- l'état a changé pendant la mesure
+            end
+            if j ~= nil then
+                local ok = straight(u.v, u.node)
+                if not ok and not j.bent then
+                    j.bentAt = j.bentAt or now
+                    if now - j.bentAt >= (j.first and V.PART_BENT or V.SHAPE_BENT_MS) then
+                        j.bent = true
+                    end
+                end
+                if ok or j.bent then
+                    j.rx, j.ry, j.rz = getWorldRotation(rec.node)
+                    j.budget = j.first and V.PART_FIRST or V.PART_FRAME
+                    local fine, prof = pcall(partScan, rec, j)
+                    if not fine and prof ~= V.PART_PAUSE then
+                        rec.partJob = nil
+                        error(prof, 0)
+                    end
+                    if fine then
+                        rec.partJob = nil
+                        prof.early, prof.bent = j.early, j.bent
+                        rec.profs = rec.profs or {}
+                        rec.profOrder = rec.profOrder or {}
+                        if rec.profs[j.sig] == nil then
+                            rec.profOrder[#rec.profOrder + 1] = j.sig
+                            if #rec.profOrder > V.PART_KEEP then
+                                rec.profs[table.remove(rec.profOrder, 1)] = nil
+                            end
+                        end
+                        rec.profs[j.sig], rec.prof = prof, prof
+                        if profChanged(rec.profSaid, prof) then
+                            rec.profSaid = prof
+                            profLog(rec, prof)
+                        end
+                    end
+                end
+                return
+            end
+            local known = rec.profs ~= nil and rec.profs[rec.sig] or nil
+            if known ~= nil then
+                rec.prof = known
+            end
+            -- [FP-DEBUT Capteur-parties-rapide]
+            -- (24/12, 1.8.0.5 : bras relevé à 18:57:24, parties mesurées à 18:57:49 ; attente de la 2e mesure du gabarit, 16
+            -- boîtes par regard, puis pause pendant le recul d'entrée) état jamais mesuré : mesure dès le premier gabarit,
+            -- plus vite ; refaite au calme une fois le mouvement fini, ou une fois la machine droite
+            local settled = (rec.stage or 1) >= V.PART_STAGE
+            local want
+            if known == nil then
+                want = (rec.stage or 1) >= 2
+            else
+                want = settled and (known.early or now - known.at >= V.PART_REDO
+                    or (known.bent and now - known.at >= V.PART_BENT and straight(u.v, u.node)))
+            end
+            -- [FP-FIN Capteur-parties-rapide]
+            if rec.job == nil and rec.res.sig == rec.sig and want then
+                local x, y, z = getWorldTranslation(rec.node)
+                rec.partJob = { first = known == nil, early = not settled, sig = rec.sig, res = rec.res, g = groundY(x, z) - y, tests = 0, budget = 0, memo = {}, ids = {} }
+                return
+            end
+        end
+    end
+end
+
+-- mesure de l'état du moment ; vrai en second si c'est celle d'un autre état (celui du moment n'est pas encore mesuré)
+local function profOf(v)
+    local rec = type(v) == "table" and v.fpShape or nil
+    if rec == nil then
+        return nil
+    end
+    local now = rec.profs ~= nil and rec.sig ~= nil and rec.profs[rec.sig] or nil
+    if now ~= nil then
+        return now, false, rec
+    end
+    return rec.prof, true, rec
+end
+
+-- Lecture. Parties d'une machine dans l'état du moment, repère de son nœud racine : liste de { name (« coupe »,
+-- « avant », « ventre », « arriere », « bras »), zF, zB (m en long, + avant), xL, xR (m en travers, + gauche ; pour le
+-- bras, seulement ce qui dépasse), y0, y1 (m au-dessus du sol), lowL, lowR (bords sous PART_SPLIT m de haut), left,
+-- right (ventre : { e, zB, zF } de chaque côté), stale (vrai : mesure d'un autre état) } ; nil si jamais mesuré.
+-- Une partie absente n'est pas dans la liste
+function V.parts(vehicle)
+    local prof, stale = profOf(vehicle)
+    if prof == nil then
+        return nil
+    end
+    local list = { at = prof.at, stale = stale }
+    for _, p in ipairs(prof.parts) do
+        list[#list + 1] = { name = p.name, zF = p.zF, zB = p.zB, xL = p.xL, xR = p.xR, y0 = p.y0, y1 = p.y1, lowL = p.lowL, lowR = p.lowR,
+            left = p.left, right = p.right, stale = stale }
+    end
+    return list
+end
+
+-- objets fixes seulement : ni engins, ni joueurs, ni animaux
+V.near = {}
+function V.near:onBox(id)
+    if id ~= nil and id ~= 0 then
+        local yes, name, kind = counts(self.own, id)
+        if yes and (kind == nil or kind == "fixe") then
+            self.found, self.name, self.id = true, name, id
+            return false
+        end
+    end
+    return true
+end
+
+local function fixedMask()
+    local f = CollisionFlag
+    return (f.DEFAULT or 0) + (f.STATIC_OBJECT or 0) + (f.TREE or 0) + (f.BUILDING or 0)
+end
+
+-- un objet fixe dans cette boîte du repère d'une machine ?
+local function fixedIn(q, x0, x1, y0, y1, z0, z1)
+    if x1 < x0 then
+        x0, x1 = x1, x0
+    end
+    if z1 < z0 then
+        z0, z1 = z1, z0
+    end
+    local wx, wy, wz = localToWorld(q.node, (x0 + x1) / 2, q.g + (y0 + y1) / 2, (z0 + z1) / 2)
+    local r = V.near
+    r.own, r.found = q.own, false
+    q.tests = q.tests + 1
+    overlapBox(wx, wy, wz, q.rx, q.ry, q.rz, max(0.005, (x1 - x0) / 2), max(0.005, (y1 - y0) / 2), max(0.005, (z1 - z0) / 2), "onBox", r, fixedMask(), true, true, true, true)
+    if r.found then
+        q.name, q.id = r.name, r.id
+    end
+    return r.found
+end
+
+local function whatOf(q)
+    local tree = CollisionFlag.TREE ~= nil and CollisionFlag.getHasGroupFlagSet ~= nil and safe(CollisionFlag.getHasGroupFlagSet, q.id, CollisionFlag.TREE) == true
+    return (tree and "arbre " or "") .. tostring(q.name or "?")
+end
+
+-- premier objet le long d'une face : m avant de le toucher (dir > 0 vers l'avant), nil si rien sur reach m
+local function faceRun(q, f, dir, reach, shift)
+    local a, b = f.i + shift, f.e + shift
+    if not fixedIn(q, a, b, f.y0, f.y1, f.z, f.z + dir * reach) then
+        return nil
+    end
+    local what = whatOf(q)
+    local lo, hi = 0, reach
+    while hi - lo > V.PART_PRECISION do
+        local mid = (lo + hi) / 2
+        if fixedIn(q, a, b, f.y0, f.y1, f.z, f.z + dir * mid) then hi = mid else lo = mid end
+    end
+    return lo, what
+end
+
+-- bord intérieur des objets devant une face, sur reach m, cherché depuis l'axe de la machine : décalage (m, signé) qui
+-- dégage cette face, et ce bord
+local function faceNeed(q, f, dir, reach, shift)
+    local a, b = f.c + shift, f.e + shift
+    local lo, hi = a, b -- lo : rien entre a et lo ; hi : touché entre a et hi
+    while abs(hi - lo) > V.PART_PRECISION do
+        local mid = (lo + hi) / 2
+        if fixedIn(q, a, mid, f.y0, f.y1, f.z, f.z + dir * reach) then hi = mid else lo = mid end
+    end
+    return lo - b, lo
+end
+
+-- objet le plus proche sur le côté d'une partie : m entre son bord et l'objet (moins de 0 : dans sa largeur), x, z
+local function sideNear(q, p, side, range)
+    local cells = p.cells[side]
+    if #cells == 0 then
+        return nil
+    end
+    -- d'abord toute la partie d'un coup
+    local eMin, eMax, y0, y1, z0, z1
+    for _, c in ipairs(cells) do
+        eMin, eMax = min(eMin or side * c.e, side * c.e), max(eMax or side * c.e, side * c.e)
+        y0, y1 = min(y0 or c.y0, c.y0), max(y1 or c.y1, c.y1)
+        z0, z1 = min(z0 or c.z0, c.z0), max(z1 or c.z1, c.z1)
+    end
+    if not fixedIn(q, side * max(0, eMin - V.PART_DEEP), side * (eMax + range), y0, y1, z0, z1) then
+        return nil
+    end
+    local best, bx, bz, what = range, nil, nil, nil
+    for _, c in ipairs(cells) do
+        local from = c.e - side * min(V.PART_DEEP, max(0, side * c.e))
+        if fixedIn(q, from, c.e + side * best, c.y0, c.y1, c.z0, c.z1) then
+            what = whatOf(q)
+            local lo, hi = from, c.e + side * best
+            while abs(hi - lo) > V.PART_PRECISION do
+                local mid = (lo + hi) / 2
+                if fixedIn(q, from, mid, c.y0, c.y1, c.z0, c.z1) then hi = mid else lo = mid end
+            end
+            best, bx, bz = side * (lo - c.e), lo, (c.z0 + c.z1) / 2
+        end
+    end
+    if bx == nil then
+        return nil
+    end
+    return best, bx, bz, what
+end
+
+local function queryOf(vehicle, u, head)
+    local prof, stale, rec = profOf(u.v)
+    if prof == nil or not alive(rec.node) or overlapBox == nil or getWorldRotation == nil then
+        return nil
+    end
+    local q = { node = rec.node, own = head, g = prof.g, tests = 0, prof = prof, stale = stale, v = u.v }
+    q.rx, q.ry, q.rz = getWorldRotation(rec.node)
+    return q
+end
+
+local function unitQueries(vehicle)
+    local head = headOf(vehicle)
+    local list = {}
+    for _, u in ipairs(unitsOf(vehicle, g_time or 0) or {}) do
+        local q = queryOf(vehicle, u, head)
+        if q ~= nil then
+            list[#list + 1] = q
+        end
+    end
+    return list
+end
+
+-- Lecture, mesurée sur place à l'appel (machine arrêtée ou en marche). Objet fixe le plus proche de chaque partie et de
+-- chaque côté, à moins de range m : liste de { part, side (1 gauche, -1 droite), dist (m ; 0 ou moins = touche), face
+-- (« cote » : à côté de la partie ; « avant », « arriere » : devant ou derrière le morceau qui dépasse, à moins de
+-- PART_FACE_RANGE m, dist est alors en long), need (m de décalage de la machine pour ne plus le toucher, + gauche), x, z
+-- (monde), what, vehicle, stale } ; liste vide : rien ; nil : parties pas encore mesurées
+function V.partsNear(vehicle, range)
+    range = range or 1.0
+    local list = unitQueries(vehicle)
+    if #list == 0 then
+        return nil
+    end
+    local out = {}
+    for _, q in ipairs(list) do
+        local best = {}
+        local function keep(e)
+            local k = e.part .. e.side
+            if best[k] == nil then
+                out[#out + 1] = e
+                best[k] = #out
+            elseif e.dist < out[best[k]].dist then
+                out[best[k]] = e
+            end
+        end
+        local function add(part, side, dist, face, need, x, z, what)
+            local wx, _, wz = localToWorld(q.node, x, 0, z)
+            keep({ part = part, side = side, dist = dist, face = face, need = need, x = wx, z = wz, what = what, vehicle = q.v, stale = q.stale })
+        end
+        for _, p in ipairs(q.prof.parts) do
+            for side = -1, 1, 2 do
+                local d, x, z, what = sideNear(q, p, side, range)
+                if d ~= nil then
+                    add(p.name, side, d, "cote", d < 0 and side * d or 0, x, z, what)
+                end
+            end
+        end
+        local reach = min(range, V.PART_FACE_RANGE)
+        for _, f in ipairs(q.prof.faces) do
+            local run, what = faceRun(q, f, f.dir, reach, 0)
+            if run ~= nil then
+                local need, x = faceNeed(q, f, f.dir, reach, 0)
+                add(f.part, f.side, run, f.dir > 0 and "avant" or "arriere", need, x, f.z + f.dir * run, what)
+            end
+        end
+    end
+    return out
+end
+
+-- Lecture, mesurée sur place à l'appel. Ce que chaque partie touchera si la machine se décale de shift m (+ gauche) et
+-- roule tout droit de ahead m (moins de 0 : en recul) : liste de { part, side, run (m avant de toucher ; 0 = dès le
+-- décalage), need (m de décalage en plus pour que la partie passe, + gauche), x, z (monde), what, vehicle, stale } ;
+-- liste vide : tout passe ; nil : parties pas encore mesurées
+function V.partsSweep(vehicle, ahead, shift)
+    ahead, shift = ahead or 5, shift or 0
+    local list = unitQueries(vehicle)
+    if #list == 0 then
+        return nil
+    end
+    local dir, reach = ahead < 0 and -1 or 1, abs(ahead)
+    local out = {}
+    for _, q in ipairs(list) do
+        local best = {}
+        local function add(part, side, run, need, x, z, what)
+            local k = part .. side
+            local wx, _, wz = localToWorld(q.node, x, 0, z)
+            local e = best[k]
+            if e == nil then
+                e = { part = part, side = side, run = run, need = need, x = wx, z = wz, what = what, vehicle = q.v, stale = q.stale }
+                best[k] = e
+                out[#out + 1] = e
+                return
+            end
+            if run < e.run then
+                e.run, e.x, e.z, e.what = run, wx, wz, what
+            end
+            if abs(need) > abs(e.need) then
+                e.need = need
+            end
+        end
+        -- le décalage lui-même : place à côté de chaque partie, du côté où elle va
+        if abs(shift) > 0.01 then
+            local side = shift > 0 and 1 or -1
+            for _, p in ipairs(q.prof.parts) do
+                local d, x, z, what = sideNear(q, p, side, abs(shift))
+                if d ~= nil and d < abs(shift) then
+                    add(p.name, side, 0, -side * (abs(shift) - d), x, z, what)
+                end
+            end
+        end
+        if reach > 0.01 then
+            for _, f in ipairs(q.prof.faces) do
+                if f.dir == dir then
+                    local run, what = faceRun(q, f, dir, reach, shift)
+                    if run ~= nil then
+                        local need, x = faceNeed(q, f, dir, reach, shift)
+                        add(f.part, f.side, run, need, x, f.z + dir * run, what)
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.run < b.run end)
+    return out
+end
+
+local function sweepText(vehicle, ahead)
+    local list = V.partsSweep(vehicle, ahead, 0)
+    if list == nil then
+        return "pas mesuré"
+    end
+    if #list == 0 then
+        return string.format("rien sur %.0f m", abs(ahead))
+    end
+    local t = {}
+    for _, e in ipairs(list) do
+        t[#t + 1] = string.format("%s touche %s dans %.2f m (passe avec %.2f m de décalage à %s)", partLabel(e.part, e.side), e.what, e.run, abs(e.need), e.need > 0 and "gauche" or "droite")
+    end
+    return table.concat(t, ", ")
+end
+
+-- [FP-DEBUT Capteur-passage-ventre]
+-- (24/12, Ventor 4150 : ventre de 6,10 m derrière une coupe de 3,50 m, rien ne montrait la place qu'il va prendre)
+-- passage du ventre : de chaque côté où la machine est plus large que sa coupe, la bande que ce bord va balayer sur
+-- PASS_AHEAD m, devant lui en marche avant, derrière lui en recul, sur le chemin donné par le braquage du moment ;
+-- objets fixes cherchés dedans. Mesure et dessin seulement
+
+-- chemin de la machine : pose du point de conduite, rotation k (1/m, + gauche) et glissement u par mètre avancé
+local function passPath(io)
+    local k, u = nil, nil
+    if io.steerTwist ~= nil then
+        k, u = io:steerTwist()
+    end
+    if k == nil then
+        k, u = io.steerCurvature ~= nil and io:steerCurvature() or 0, 0
+    end
+    local x, z, hx, hz = io:tractorPose()
+    return { x = x, z = z, hx = hx, hz = hz, k = k, u = u }
+end
+
+-- point de la machine (a m devant le point de conduite, b m à sa gauche) après s m avancés (moins de 0 : reculés) :
+-- x, z (monde), rotation faite (rad, + gauche)
+local function passAt(g, a, b, s)
+    local t = g.k * s
+    local c, sn = math.cos(t), math.sin(t)
+    local A, B = s, g.k * s * s / 2
+    if abs(g.k) > 1e-4 then
+        A, B = sn / g.k, (1 - c) / g.k
+    end
+    local f, l = A - g.u * B + a * c - b * sn, B + g.u * A + a * sn + b * c
+    return g.x + g.hx * f + g.hz * l, g.z + g.hz * f - g.hx * l, t
+end
+
+-- bord de la machine d'un côté, coupe et bras à part : e (m, signé), z (bout avant ou arrière du morceau le plus large,
+-- repère du nœud racine), low (bord sous PART_SPLIT m de haut), y1 (dessus) ; nil si pas plus large que la coupe
+local function passEdge(prof, side, dir)
+    local cut, best = nil, nil
+    local list = {}
+    for _, p in ipairs(prof.parts) do
+        local own = p.name == "ventre" and (side > 0 and p.left or p.right) or nil
+        local e = side > 0 and p.xL or p.xR
+        if p.name == "coupe" then
+            cut = side * e
+        elseif p.name ~= "bras" then
+            list[#list + 1] = { e = side * e, zF = own ~= nil and own.zF or p.zF, zB = own ~= nil and own.zB or p.zB, low = p.lowL ~= nil and side * (side > 0 and p.lowL or p.lowR) or nil, y1 = p.y1 }
+            best = max(best or -1e9, side * e)
+        end
+    end
+    if cut == nil or best == nil or best <= cut + V.PASS_WIDER then
+        return nil
+    end
+    local r = { e = side * best, y1 = V.PART_SPLIT }
+    for _, p in ipairs(list) do
+        if p.e >= best - V.PASS_WIDER then
+            r.z = dir > 0 and max(r.z or p.zF, p.zF) or dir < 0 and min(r.z or p.zB, p.zB)
+            r.low = max(r.low or 0, p.low or 0)
+            r.y1 = max(r.y1, p.y1)
+        end
+    end
+    r.low = side * r.low
+    return r
+end
+
+function V.passTick(root, s, now, io)
+    if now - (s.passAt or -1e9) < V.PART_WATCH_MS then
+        return
+    end
+    s.passAt = now
+    local prof, stale, rec = profOf(root)
+    if prof == nil or not alive(rec.node) or io.tractorPose == nil then
+        s.pass = nil
+        return
+    end
+    local v = io.speed ~= nil and io:speed() or 0
+    if abs(v) > 0.3 then
+        s.passDir = v < 0 and -1 or 1
+    end
+    local dir = s.passDir or 1
+    local g = passPath(io)
+    local nx, _, nz = getWorldTranslation(rec.node)
+    local a0, b0 = (nx - g.x) * g.hx + (nz - g.z) * g.hz, (nx - g.x) * g.hz - (nz - g.z) * g.hx
+    local yaw = math.atan2(g.hx, g.hz)
+    local q = { node = rec.node, own = headOf(root), tests = 0 }
+    local r = V.near
+    local pass = { at = now, dir = dir, stale = stale, a0 = a0, b0 = b0 }
+    for side = -1, 1, 2 do
+        local edge = passEdge(prof, side, dir)
+        if edge ~= nil then
+            local n = math.ceil(V.PASS_AHEAD / V.PASS_STEP)
+            for i = 1, n do
+                local d = (i - 1) * V.PASS_STEP
+                if edge.run ~= nil or abs(g.k) * d > V.PASS_TURN then
+                    break
+                end
+                for l = 1, 2 do
+                    local w = l == 1 and edge.low or edge.e
+                    local y0, y1 = l == 1 and V.PART_FOOT or V.PART_SPLIT, l == 1 and V.PART_SPLIT or edge.y1
+                    if edge.run == nil and side * w > 0.1 and y1 - y0 > 0.1 then
+                        local x, z, t = passAt(g, a0 + edge.z + dir * V.PASS_STEP / 2, b0 + w / 2, dir * d)
+                        r.own, r.found = q.own, false
+                        overlapBox(x, groundY(x, z) + (y0 + y1) / 2, z, 0, yaw + t, 0, abs(w) / 2, (y1 - y0) / 2, V.PASS_STEP / 2, "onBox", r, fixedMask(), true, true, true, true)
+                        if r.found then
+                            q.name, q.id = r.name, r.id
+                            edge.run, edge.what = d, whatOf(q)
+                            edge.x, edge.zw = x, z
+                        end
+                    end
+                end
+            end
+            pass[side] = edge
+            local said = s.passSaid ~= nil and s.passSaid[side] or nil
+            if edge.run ~= nil and (said == nil or said.what ~= edge.what or now - said.at > 5000) and (s.passN or 0) < V.PASS_LOG then
+                s.passN = (s.passN or 0) + 1
+                log("%s : passage du ventre à %s : %s entre %.1f et %.1f m %s lui, sur son chemin (bord à %.2f m de l'axe, courbe %.3f/m)", driverName(root), side > 0 and "gauche" or "droite",
+                    edge.what, edge.run, edge.run + V.PASS_STEP, dir > 0 and "devant" or "derrière", side * edge.e, g.k)
+            end
+            if edge.run ~= nil then
+                s.passSaid = s.passSaid or {}
+                s.passSaid[side] = { what = edge.what, at = now }
+            end
+        end
+    end
+    s.pass = pass
+end
+
+-- Lecture. Passage du ventre : { at, dir (1 devant, -1 derrière), stale, [1] (gauche), [-1] (droite) = { e (m, bord), z,
+-- run (m entre ce bord et le premier objet, à PASS_STEP m près ; nil = libre), what } } ; un côté absent n'est pas plus
+-- large que la coupe ; nil si pas mesuré
+function V.partsPath(vehicle)
+    local st = store(vehicle)
+    return st ~= nil and st.vs ~= nil and st.vs.pass or nil
+end
+
+-- [FP-DEBUT Capteur-recul-vraie-largeur]
+-- (24/12, 1.8.0.5, Ventor 4150, champ 56, point 450 : trémie contre un tronc, capteur de recul à 0,45 m puis plus rien :
+-- ses rayons vont à 1,90 m de l'axe, l'arrière dépasse de 3,02 m à gauche, le rayon frôlait le bord du tronc) place
+-- derrière la machine sur sa largeur mesurée : chaque morceau tourné vers l'arrière (bout de l'arrière, ventre là où il
+-- dépasse), depuis sa propre place, à sa hauteur, sur le chemin donné par le braquage du moment. Sans le bras de vidange
+-- (il a son capteur)
+local function backFaces(prof)
+    if prof.back ~= nil then
+        return prof.back
+    end
+    local all, list = {}, {}
+    for _, f in ipairs(prof.faces) do
+        if f.dir < 0 and f.part ~= "bras" then
+            all[#all + 1] = f
+        end
+    end
+    for _, f in ipairs(all) do
+        local hidden = false -- un morceau aussi large plus en arrière passe déjà là
+        for _, o in ipairs(all) do
+            if o.side == f.side and o.l == f.l and o.z < f.z - 0.01 and o.side * o.e >= f.side * f.e - 0.02 then
+                hidden = true
+                break
+            end
+        end
+        if not hidden then
+            list[#list + 1] = f
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.z ~= b.z then return a.z < b.z end
+        return a.side * 2 + a.l < b.side * 2 + b.l
+    end)
+    prof.back = list
+    return list
+end
+
+-- Lecture. Largeur mesurée du bout arrière : m à gauche et à droite de l'axe ; nil si pas mesuré
+function V.rearEdges(vehicle)
+    local prof = profOf(vehicle)
+    local list = prof ~= nil and backFaces(prof) or {}
+    if #list == 0 then
+        return nil
+    end
+    local l, r = 0, 0
+    for _, f in ipairs(list) do
+        if f.z <= list[1].z + V.BACK_END then
+            if f.side > 0 then l = max(l, f.e) else r = max(r, -f.e) end
+        end
+    end
+    return l, r
+end
+
+-- Lecture. Premier objet fixe derrière la machine, à moins de reach m à reculer : { run (m à reculer avant de toucher),
+-- part, side (1 gauche, -1 droite), e (m, bord du morceau), x, z (monde), what, stale } ; faux : rien ; nil : pas mesuré
+function V.backRun(vehicle, io, reach)
+    local st = store(vehicle)
+    local now = g_time or 0
+    if st == nil or io == nil or io.tractorPose == nil then
+        return nil
+    end
+    local c = st.back
+    if c ~= nil and now - c.t < V.BACK_MS and c.reach == reach then
+        return c.hit
+    end
+    local prof, stale, rec = profOf(vehicle)
+    if prof == nil or overlapBox == nil or not alive(rec.node) then
+        return nil
+    end
+    local faces = backFaces(prof)
+    if #faces == 0 then
+        return nil
+    end
+    c = { t = now, reach = reach, hit = false, n = c ~= nil and c.n or 0, said = c ~= nil and c.said or nil }
+    st.back = c
+    local g = passPath(io)
+    local nx, _, nz = getWorldTranslation(rec.node)
+    local a0, b0 = (nx - g.x) * g.hx + (nz - g.z) * g.hz, (nx - g.x) * g.hz - (nz - g.z) * g.hx
+    local yaw = atan2(g.hx, g.hz)
+    local r, own = V.near, headOf(vehicle)
+    -- machine reculée de d m sur son chemin : objet fixe dans le morceau f, entre xa et xb (m de l'axe), sur ses len
+    -- derniers mètres ?
+    local function hit(f, xa, xb, d, len)
+        local x, z, t = passAt(g, a0 + f.z + len / 2, b0 + (xa + xb) / 2, -d)
+        r.own, r.found = own, false
+        overlapBox(x, groundY(x, z) + (f.y0 + f.y1) / 2, z, 0, yaw + t, 0, max(0.005, abs(xb - xa) / 2), (f.y1 - f.y0) / 2, max(0.005, len / 2), "onBox", r, fixedMask(), true, true, true, true)
+        return r.found
+    end
+    -- d'abord toute la place d'un coup : le plus souvent il n'y a rien
+    local wide, y1, zF, zB, far = 0, 0, nil, nil, 0
+    for _, f in ipairs(faces) do
+        wide, y1 = max(wide, abs(f.e)), max(y1, f.y1)
+        zF, zB = max(zF or f.z, f.z), min(zB or f.z, f.z)
+        far = max(far, abs(a0 + f.z))
+    end
+    wide = wide + 0.2 + reach * (abs(g.u) + abs(g.k) * (far + reach))
+    if not hit({ z = zB - reach - 0.5, y0 = -1, y1 = y1 + 1 }, -wide, wide, 0, zF - zB + reach + 1) then
+        return c.hit
+    end
+    local best, bf, bx = reach, nil, nil
+    for _, f in ipairs(faces) do
+        local d = 0
+        while d < best - 0.01 do
+            local to = min(best, d + V.BACK_STEP)
+            if hit(f, f.i, f.e, to, to - d) then
+                local what = whatOf(r)
+                local lo, hi = d, to
+                while hi - lo > V.PART_PRECISION do
+                    local mid = (lo + hi) / 2
+                    if hit(f, f.i, f.e, mid, mid - d) then hi = mid else lo = mid end
+                end
+                -- bord de l'objet du côté de l'axe
+                local a, b = f.i, f.e
+                while abs(b - a) > V.PART_PRECISION do
+                    local mid = (a + b) / 2
+                    if hit(f, f.i, mid, hi, hi - d) then b = mid else a = mid end
+                end
+                best, bf, bx = lo, f, b
+                c.hit = { run = best, part = f.part, side = f.side, e = f.e, what = what, stale = stale }
+                break
+            end
+            d = to
+        end
+    end
+    if bf ~= nil then
+        local h = c.hit
+        h.x, h.z = passAt(g, a0 + bf.z, b0 + bx, -best)
+        local level = FieldWorkTaskGame ~= nil and FieldWorkTaskGame.progLevelOf ~= nil and FieldWorkTaskGame.progLevelOf(best, "AR") or floor(best)
+        if c.said ~= level and c.n < V.BACK_LOG then
+            c.n = c.n + 1
+            log("%s : recul : %s (%.2f m de l'axe) à %.2f m de %s en (%.1f, %.1f), courbe %.3f/m%s", driverName(vehicle), partLabel(bf.part, bf.side), abs(bf.e), best, h.what, h.x, h.z, g.k,
+                stale and ", largeur d'un autre état" or "")
+        end
+        c.said = level
+    else
+        c.said = nil
+    end
+    return c.hit
+end
+-- [FP-FIN Capteur-recul-vraie-largeur]
+
+-- les deux parois du passage, à chaque image : orange = libre, rouge à partir de l'objet
+local function passDraw(root, pass, io)
+    local GM = FieldWorkTaskGame
+    local line = DebugUtil ~= nil and DebugUtil.drawDebugLine or drawDebugLine
+    if pass == nil or io == nil or line == nil or (g_time or 0) - pass.at > V.PART_WATCH_MS * 3 then
+        return
+    end
+    local g = passPath(io)
+    for side = -1, 1, 2 do
+        local edge = pass[side]
+        if edge ~= nil then
+            local px, pz, py
+            for i = 0, math.ceil(V.PASS_AHEAD / V.PASS_STEP) do
+                local d = i * V.PASS_STEP
+                if abs(g.k) * d > V.PASS_TURN then
+                    break
+                end
+                local x, z = passAt(g, pass.a0 + edge.z, pass.b0 + edge.e, pass.dir * d)
+                local y = groundY(x, z)
+                local r, gr, b = GM.sensorColor("passage", edge.run ~= nil and d > edge.run)
+                line(x, y + V.PART_FOOT, z, x, y + V.PART_SPLIT, z, r, gr, b)
+                if px ~= nil then
+                    line(px, py + V.PART_FOOT, pz, x, y + V.PART_FOOT, z, r, gr, b)
+                    line(px, py + V.PART_SPLIT, pz, x, y + V.PART_SPLIT, z, r, gr, b)
+                end
+                px, py, pz = x, y, z
+            end
+            if px ~= nil then
+                GM.sensorLabel(root, "passage" .. side, px, py + V.PART_SPLIT + 0.3, pz, "Passage du ventre" .. (edge.run ~= nil and string.format(" : %s à %.0f m", edge.what, edge.run) or ""), "passage", edge.run ~= nil)
+            end
+        end
+    end
+end
+-- [FP-FIN Capteur-passage-ventre]
+
+-- [FP-DEBUT Capteur-parties-dessin]
+-- (24/12 : rien à l'écran ne montrait ces capteurs) case « Capteurs FarmPilot » cochée : chaque partie mesurée est dessinée à sa vraie
+-- largeur et à sa vraie hauteur, à chaque image ; blanc = libre, rouge = objet à moins de PART_RED m, gris = largeur
+-- mesurée dans un autre état (nouvelle mesure en cours). Dessin seulement, rien n'est mesuré ici
+local PART_TITLE = { coupe = "Coupe", avant = "Avant", ventre = "Ventre", arriere = "Arrière", bras = "Bras de vidange" }
+function V.partDraw(root, io)
+    if not debugOn() or DebugUtil == nil or DebugUtil.drawOverlapBox == nil or getWorldRotation == nil then
+        return
+    end
+    local now = g_time or 0
+    local st = store(root)
+    local seen = st ~= nil and st.vs ~= nil and st.vs.partSeen or {}
+    passDraw(root, st ~= nil and st.vs ~= nil and st.vs.pass or nil, io)
+    for _, u in ipairs(unitsOf(root, now) or {}) do
+        local prof, stale, rec = profOf(u.v)
+        if prof ~= nil and alive(rec.node) then
+            local rx, ry, rz = getWorldRotation(rec.node)
+            for _, p in ipairs(prof.parts) do
+                local red = false
+                for _, o in pairs(seen) do
+                    if o.part == p.name and o.vehicle == u.v and (o.dist or 9) <= V.PART_RED and now - (o.at or -1e9) <= V.PART_WATCH_MS * 2 then
+                        red = true
+                    end
+                end
+                -- [FP Capteurs-familles]
+                local GM = FieldWorkTaskGame
+                local r, g, b = GM.sensorColor(stale and "ancien" or "machine", red)
+                local function box(xR, xL, zB, zF)
+                    local x, y, z = localToWorld(rec.node, (xL + xR) / 2, prof.g + (p.y0 + p.y1) / 2, (zB + zF) / 2)
+                    DebugUtil.drawOverlapBox(x, y, z, rx, ry, rz, abs(xL - xR) / 2, max(0.05, (p.y1 - p.y0) / 2), max(0.05, (zF - zB) / 2), r, g, b)
+                end
+                local a, c = p.left, p.right
+                if a ~= nil and c ~= nil and (abs(a.zF - c.zF) > V.PART_STEP or abs(a.zB - c.zB) > V.PART_STEP) then
+                    box(0, p.xL, a.zB, a.zF) -- ventre pas de la même longueur des deux côtés : chaque côté à sa place
+                    box(p.xR, 0, c.zB, c.zF)
+                else
+                    box(p.xR, p.xL, p.zB, p.zF)
+                end
+                local x, y, z = localToWorld(rec.node, p.name == "bras" and (p.xL + p.xR) / 2 or 0, prof.g + p.y1 + 0.3, (p.zB + p.zF) / 2)
+                GM.sensorLabel(u.v, "partie " .. p.name, x, y, z, string.format("%s %.2f m%s", PART_TITLE[p.name] or p.name, abs(p.xL - p.xR), stale and " (mesure en cours)" or ""), stale and "ancien" or "machine", red)
+            end
+        end
+    end
+end
+-- [FP-FIN Capteur-parties-dessin]
+
+-- machine au champ : objets à moins de PART_WATCH m de chaque partie, une ligne quand un objet arrive, une quand il est
+-- passé, une au contact ; à l'arrêt sur un obstacle, ce qui bloque en avant et en recul
+function V.partWatch(root, s, now, kmh, task)
+    if now - (s.partAt or -1e9) < V.PART_WATCH_MS then
+        return
+    end
+    s.partAt = now
+    local near = V.partsNear(root, V.PART_WATCH)
+    if near == nil then
+        return
+    end
+    s.partSeen = s.partSeen or {}
+    s.partN = s.partN or 0
+    local function say(fmt, ...)
+        s.partN = s.partN + 1
+        if s.partN <= V.PART_LOG then
+            log(fmt, ...)
+        end
+    end
+    local function whole(e)
+        return e.face == "cote" and "" or (e.face == "avant" and ", juste devant elle" or ", juste derrière elle")
+    end
+    local function passed(o)
+        say("%s : %s a passé %s : au plus près %.2f m, en %.1f s", driverName(root), partLabel(o.part, o.side), tostring(o.what), o.min, (o.at - o.t0) / 1000)
+    end
+    for _, e in ipairs(near) do
+        local k = tostring(nameOf(e.vehicle)) .. e.part .. e.side
+        local o = s.partSeen[k]
+        if o ~= nil and (o.x - e.x) ^ 2 + (o.z - e.z) ^ 2 > V.PART_OTHER ^ 2 then
+            passed(o) -- un autre objet
+            o = nil
+        end
+        if o == nil then
+            o = { min = e.dist, t0 = now, side = e.side, part = e.part }
+            s.partSeen[k] = o
+            say("%s : %s à %.2f m de %s en (%.1f, %.1f)%s%s", driverName(root), partLabel(e.part, e.side), e.dist, e.what, e.x, e.z, whole(e), e.stale and ", largeur d'un autre état" or "")
+        end
+        o.at, o.min, o.what, o.x, o.z = now, min(o.min, e.dist), e.what, e.x, e.z
+        o.dist, o.vehicle = e.dist, e.vehicle -- pour le dessin
+        -- machine calée contre l'objet
+        if e.dist <= V.PART_TOUCH and kmh < 0.5 then
+            o.still = o.still or now
+            if not o.touched and now - o.still >= 1000 then
+                o.touched = true
+                say("%s : %s TOUCHE %s en (%.1f, %.1f)%s ; décalage pour passer : %.2f m à %s", driverName(root), partLabel(e.part, e.side), e.what, e.x, e.z, whole(e),
+                    abs(e.need), e.need > 0 and "gauche" or "droite")
+            end
+        else
+            o.still = nil
+        end
+        -- un objet fixe loin dans la largeur mesurée : cette largeur est fausse
+        if e.face == "cote" and e.dist < -V.PART_DOUBT then
+            o.deepAt = o.deepAt or now
+            if not o.deep and now - o.deepAt >= 1000 then
+                o.deep = true
+                say("%s : largeur douteuse : %s est à %.2f m à l'intérieur de %s", driverName(root), e.what, -e.dist, partLabel(e.part, e.side))
+            end
+        else
+            o.deepAt = nil
+        end
+    end
+    for k, o in pairs(s.partSeen) do
+        if now - o.at >= V.PART_GONE_MS then
+            s.partSeen[k] = nil
+            passed(o)
+        end
+    end
+    -- arrêt sur un obstacle
+    local state = type(task) == "table" and task.state or nil
+    if state ~= nil and V.CLEAR_STATES[state] == true then
+        s.partStop = s.partStop or now
+        if not s.partStopSaid and now - s.partStop >= V.CLEAR_AFTER and now - (s.partStopAt or -1e9) >= V.CLEAR_MIN_MS then
+            s.partStopSaid, s.partStopAt = true, now
+            say("%s : arrêt (%s), tout droit : en avant %s ; en recul %s", driverName(root), state, sweepText(root, V.PART_SWEEP), sweepText(root, -V.PART_SWEEP))
+        end
+    else
+        s.partStop, s.partStopSaid = nil, nil
+    end
+end
+
+-- ------------------------------------------------------------------------------------------------------------
 -- Branchement : un regard par véhicule qui a une tâche en cours
 -- ------------------------------------------------------------------------------------------------------------
 local function guard(s, name, fn, ...)
@@ -1305,7 +2552,7 @@ local function guard(s, name, fn, ...)
     if not ok then
         s.off = s.off or {}
         s.off[name] = true
-        print(string.format("[FP-Capteur] capteurs de l'ensemble : %s coupé pour ce véhicule (%s)", name, tostring(err)))
+        log("capteurs de l'ensemble : %s coupé pour ce véhicule, erreur (%s)", name, tostring(err)) -- au journal même capteurs non affichés
     end
 end
 
@@ -1351,8 +2598,14 @@ function V.tick(vehicle, task)
     end
     local onField = s.onField == true
     local fieldTask = type(task) == "table" and type(task.io) == "table" and task.io.vehicle == vehicle
+    s.fieldTask = fieldTask
     guard(s, "gabarit", V.shapeTick, vehicle, s, now)
     guard(s, "patinage", V.slipTick, vehicle, s, now, ds)
+    if fieldTask then
+        guard(s, "parties de la machine", V.partTick, vehicle, s, now)
+        guard(s, "objets près des parties", V.partWatch, vehicle, s, now, kmh, task)
+        guard(s, "passage du ventre", V.passTick, vehicle, s, now, task.io)
+    end
     guard(s, "entrée du champ", V.entryTick, vehicle, s, now, x, z, fx, fz, ds, kmh, onField)
     guard(s, "dégagement", V.clearTick, vehicle, s, now, task)
     if not onField then
@@ -1379,6 +2632,9 @@ if baseUpdate ~= nil then
         baseUpdate(self, dt, ...)
         if V.ON and self.activeTask ~= nil and self.vehicle ~= nil then
             local ok, err = pcall(V.tick, self.vehicle, self.activeTask)
+            if ok and type(self.activeTask) == "table" and type(self.activeTask.io) == "table" then
+                ok, err = pcall(V.partDraw, self.vehicle, self.activeTask.io) -- [FP Capteur-parties-dessin]
+            end
             if not ok and not self.fpSenseErrLogged then
                 self.fpSenseErrLogged = true
                 print(string.format("[FP-Capteur] capteurs de l'ensemble : erreur (%s)", tostring(err)))
@@ -1400,6 +2656,22 @@ if GM ~= nil then
 
     function GM:clearance()
         return V.lastClearance(self.vehicle)
+    end
+
+    function GM:parts()
+        return V.parts(self.vehicle)
+    end
+
+    function GM:partsNear(range)
+        return V.partsNear(self.vehicle, range)
+    end
+
+    function GM:partsPath()
+        return V.partsPath(self.vehicle)
+    end
+
+    function GM:partsSweep(ahead, shift)
+        return V.partsSweep(self.vehicle, ahead, shift)
     end
 end
 

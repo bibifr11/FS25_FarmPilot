@@ -333,7 +333,7 @@ local function collectFailed(mode, job, why)
             nameOf(t), tostring(why), ADHeaderFlow.COLLECT_RETRY_TIME / 1000, job.collectFails)
     end
     if job.collectFails == 1 then
-        AutonomousMode.message(t, ADMessagesManager.messageTypes.WARN, 15000, "AD_autonomous_headerNoWay")
+        AutonomousMode.message(t, ADMessagesManager.messageTypes.WARN, 15000, ADMachineTexts.key("AD_autonomous_headerNoWay", job.combine))
     end
     mode.headerStage = "intoFieldRetry"
     mode.headerTask = ADHeaderWaitTask:new(t, function() return job.cancelled or job.headerDropped end, ADHeaderFlow.COLLECT_RETRY_TIME)

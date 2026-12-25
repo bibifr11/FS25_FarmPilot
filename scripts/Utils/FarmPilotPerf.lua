@@ -457,15 +457,111 @@ function ADFarmPilotPerf.autoStep(a, t, ms, active)
     return false
 end
 
+-- [FP-DEBUT Perf-image-longue] version de test seulement : chaque image longue (gel) a sa ligne, avec la part de
+-- FarmPilot dedans (véhicule par véhicule et général), pour savoir si le gel vient de FarmPilot, d'un autre mod ou du jeu.
+-- Les images de plus de AUTO_GAP_MS ne comptent pas pour la mesure automatique, mais elles ont leur ligne ici.
+ADFarmPilotPerf.LONG_FRAME_MS = 250      -- image plus longue : une ligne « image longue »
+ADFarmPilotPerf.LONG_TOP = 3             -- véhicules nommés dans la ligne
+ADFarmPilotPerf.longFrame = { installed = false, vehicles = 0, global = 0, byVehicle = {}, what = {} }
+
+local function longFrameReset(lf)
+    lf.vehicles = 0
+    lf.global = 0
+    lf.byVehicle = {}
+    lf.what = {}
+end
+
+-- ce que fait le véhicule (tâche et état), lu après sa mise à jour
+local function vehicleTask(vehicle)
+    local ad = vehicle ~= nil and vehicle.ad or nil
+    if ad == nil or ad.taskModule == nil then
+        return "?"
+    end
+    local task = ad.taskModule.activeTask
+    if task == nil then
+        return "aucune tâche"
+    end
+    local name = "?"
+    if task.getI18nInfo ~= nil then
+        local ok, n = pcall(task.getI18nInfo, task)
+        if ok and n ~= nil then
+            name = tostring(n)
+        end
+    end
+    return string.format("%s, état %s", name, tostring(task.state))
+end
+
+-- enveloppes posées une fois (version de test) : AutoDrive:update (général) et AutoDrive:onUpdate / onUpdateTick (véhicules)
+function ADFarmPilotPerf.installLongFrame()
+    local lf = ADFarmPilotPerf.longFrame
+    if lf.installed or AutoDrive == nil then
+        return
+    end
+    lf.installed = true
+    local function wrapVehicle(name)
+        local base = AutoDrive[name]
+        if type(base) ~= "function" then
+            return
+        end
+        AutoDrive[name] = function(self, ...)
+            local t0 = ADFarmPilotPerf.now()
+            local a, b, c, d = base(self, ...)
+            local ms = ADFarmPilotPerf.now() - t0
+            lf.vehicles = lf.vehicles + ms
+            lf.byVehicle[self] = (lf.byVehicle[self] or 0) + ms
+            if ms >= ADFarmPilotPerf.LONG_FRAME_MS / 2 then
+                lf.what[self] = vehicleTask(self)
+            end
+            return a, b, c, d
+        end
+    end
+    wrapVehicle("onUpdate")
+    wrapVehicle("onUpdateTick")
+    local baseUpdate = AutoDrive.update
+    if type(baseUpdate) == "function" then
+        AutoDrive.update = function(self, ...)
+            local t0 = ADFarmPilotPerf.now()
+            local a, b, c, d = baseUpdate(self, ...)
+            lf.global = lf.global + (ADFarmPilotPerf.now() - t0)
+            return a, b, c, d
+        end
+    end
+end
+
+-- fin d'une image de ms ms (réelles) : ligne si elle est longue, puis remise à zéro
+function ADFarmPilotPerf.longFrameStep(ms)
+    local lf = ADFarmPilotPerf.longFrame
+    if ms ~= nil and ms >= ADFarmPilotPerf.LONG_FRAME_MS then
+        local fp = lf.vehicles + lf.global
+        local list = {}
+        for v, vms in pairs(lf.byVehicle) do
+            list[#list + 1] = { v = v, ms = vms }
+        end
+        table.sort(list, function(a, b) return a.ms > b.ms end)
+        local parts = {}
+        for i = 1, math.min(#list, ADFarmPilotPerf.LONG_TOP) do
+            local e = list[i]
+            local what = lf.what[e.v]
+            parts[#parts + 1] = string.format("%s %.0f ms%s", vehicleName(e.v), e.ms, what ~= nil and (" (" .. what .. ")") or "")
+        end
+        log("image longue : %.0f ms ; FarmPilot %.0f ms (véhicules %.0f, général %.0f) ; reste du jeu et autres mods %.0f ms ; plus lourds : %s",
+            ms, fp, lf.vehicles, lf.global, math.max(0, ms - fp), #parts > 0 and table.concat(parts, ", ") or "aucun")
+    end
+    longFrameReset(lf)
+end
+-- [FP-FIN Perf-image-longue]
+
 ADFarmPilotPerf.autoListener = {}
 function ADFarmPilotPerf.autoListener:update(dt)
     if ADTestLogs == nil or ADTestLogs.add == nil or g_currentMission == nil then
         return
     end
+    ADFarmPilotPerf.installLongFrame()
     local a = ADFarmPilotPerf.auto
     local t = ADFarmPilotPerf.now()
     local ms = a.last ~= nil and t - a.last or nil
     a.last = t
+    ADFarmPilotPerf.longFrameStep(ms)
     if ADFarmPilotPerf.autoStep(a, t, ms, ADFarmPilotPerf.active) then
         log("jeu sous %d images/s depuis %.0f s : mesure automatique de %d s", ADFarmPilotPerf.AUTO_FPS,
             ADFarmPilotPerf.AUTO_SLOW_MS / 1000, ADFarmPilotPerf.AUTO_SECONDS)

@@ -223,7 +223,7 @@ local function refuse(task, what, destId)
     print(string.format("[AD-Coupe] %s: %s refusee (%s) : une moissonneuse ne quitte jamais un champ avec la coupe montee (%s), arret sur place",
         nameOf(v), what, tostring(why), label(header)))
     log("%s : %s refusée (%s) : une moissonneuse ne quitte jamais un champ avec la coupe montée (« %s »), arrêt ici", nameOf(v), what, tostring(why), label(header))
-    AutonomousMode.message(v, ADMessagesManager.messageTypes.ERROR, 15000, "AD_autonomous_headerNeverLeave", label(header))
+    AutonomousMode.message(v, ADMessagesManager.messageTypes.ERROR, 15000, ADMachineTexts.key("AD_autonomous_headerNeverLeave", v), label(header))
     task.fpHeaderRefused = true
     return true
 end

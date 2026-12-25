@@ -3850,13 +3850,34 @@ O.ROOT_STEP = 1.0     -- m entre deux points
 O.ROOT_STRAIGHT_MIN = 6 -- [FP arracheuse-entree-droite] m droits au moins après le virage ou le S d'une bande
 O.ROOT_START_ADV = 6  -- [FP arracheuse-entree-droite] m d'avance sur le 1er tour au moins depuis le dernier recul
 O.ROOT_BANDS_MIN = 3  -- [FP arracheuse-bandes-pleines] bandes du côté du 1er tour en dessous desquelles l'autre côté est essayé
-O.ROOT_ACROSS_MIN = 45 -- [FP arracheuse-bandes-pleines] degrés au moins entre les bandes et l'axe des couloirs
+O.ROOT_ACROSS_MIN = 30 -- [FP arracheuse-bandes-pleines] degrés au moins entre les bandes et l'axe des couloirs [FP arracheuse-entree-zone] 45 -> 30
 O.ROOT_START_MAX = 50 -- [FP arracheuse-bandes-pleines] m d'avance au plus : 4 bandes = 12 m à rattraper au rayon réel
 O.ROOT_BAND_TOL = 1.0 -- [FP arracheuse-bandes-bord] m d'écart permis entre une bande droite et son rang (bord qui tourne)
+O.ROOT_BODY_OUT = 2.0  -- [FP ventor-recul-entree] m hors du contour au-delà desquels le corps de la machine est contrôlé au recul
+O.ROOT_BODY_MIN_BACK = 3  -- [FP ventor-recul-entree] m de recul hors du champ au moins pour partir de là vers le 2e couloir
+O.ROOT_BODY_STEP = 1.0 -- [FP ventor-recul-entree] m entre deux points contrôlés sur le corps
 O.ROOT_R_K = 1.75     -- [FP arracheuse-bandes-bord] rayon des liaisons d'entrée = rayon du plan x K (07/12 1.6.9.3 champ 56 : Varitron
                       -- plafonnée à 0,092-0,098/m en vrai, soit ~10-11 m, pour 6,2 m au plan : 1re bande à 5,7 m de la ligne)
+-- [FP-DEBUT arracheuse-entree-zone]
+-- (25/12) zone de l'entrée dégagée dans tous les champs, quelle que soit la machine : ROOT_ZONE_W m de large sur
+-- ROOT_DEPTH m, dans l'axe d'arrivée au marqueur. Trois cas, d'après la place et l'angle entre l'arrivée et le bord que
+-- suit le 1er tour (dans son sens) :
+--   1. arrivée le long du bord (moins de ROOT_ACROSS_MIN) : couloirs seuls, le dernier du côté où part le 1er tour, sans
+--      recul : il continue coupe baissée dans le 1er tour ;
+--   2. arrivée de travers, avec la place (ROOT_BANDS_MIN bandes au moins et la zone faite à ROOT_ZONE_MIN) : 2 couloirs
+--      puis les bandes, comme avant ;
+--   3. sinon : couloirs seuls, départ en courbe coupe baissée depuis le bout du dernier, sinon après un recul partiel.
+O.ROOT_ZONE_W = 9        -- m de large
+O.ROOT_ZONE_MIN = 0.9    -- part de la zone faite par les couloirs et les bandes pour les garder
+O.ROOT_LANE_LEN = 16.1   -- m d'un couloir seul : une benne attelée y tient (FieldWorkTaskStartScript.parkFree)
+O.ROOT_LANE_START = 50   -- m de courbe au plus jusqu'au 1er tour ; plus long : départ refusé
+O.ROOT_JOIN_CLEAR = 15   -- m sans angle après le point où le 1er tour est rejoint, si possible
+-- [FP-FIN arracheuse-entree-zone]
 
-function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) -- [FP script-debut-arracheuse] sideOnly : bandes du côté du départ seulement
+-- [FP arracheuse-entree-zone] zone = { start = le 1er tour part de l'entrée, ring = son numéro } : couloirs seuls permis (cas
+-- 1 et 3) ; écrits au retour : zone.mode, zone.join (point du 1er tour rejoint, nil = pas de départ d'ici), zone.clear (pas
+-- d'angle juste après) et zone.angle
+function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly, zone) -- [FP script-debut-arracheuse] sideOnly : bandes du côté du départ seulement
     local geo = G()
     if boundary == nil or entry == nil or (width or 0) < 1 then
         -- [FP-DEBUT arracheuse-plan-refait]
@@ -3988,6 +4009,47 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
         end
         return false
     end
+    -- [FP-DEBUT ventor-recul-entree] (24/12, Ventor 4150 champ 56 : coupe 10,2 m devant, arrière 7,5 m derrière,
+    -- passage d'entrée de 16 m : le recul qui ramène la coupe au bord mettait l'arrière dans la culture de l'autre champ,
+    -- et le recul des bandes butait sur un arbre) corps de la machine, du point de conduite p jusqu'à l'arrière q (dans
+    -- le sens du recul) : refusé dès qu'un morceau à plus de ROOT_BODY_OUT m hors du contour est sur un obstacle connu
+    -- ou sur un autre champ (champ du jeu ou culture debout)
+    local bodyRear = tonumber((bld.vehicle or {}).rear)
+    local function otherField(x, z)
+        if FPPlanBorder == nil then
+            return false
+        end
+        if FPPlanBorder.fieldAt ~= nil then
+            local okF, f = pcall(FPPlanBorder.fieldAt, x, z)
+            if okF and f ~= nil then
+                return true
+            end
+        end
+        if FPPlanBorder.hasCrop ~= nil then
+            local okC, c = pcall(FPPlanBorder.hasCrop, x, z)
+            if okC and c == true then
+                return true
+            end
+        end
+        return false
+    end
+    local function bodyBad(p, q)
+        if bodyRear == nil or bodyRear <= 0 then
+            return false
+        end
+        local L = math.sqrt((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2)
+        local n = math.max(1, math.ceil(L / O.ROOT_BODY_STEP))
+        for k = 0, n do
+            local x, z = p.x + (q.x - p.x) * k / n, p.z + (q.z - p.z) * k / n
+            if not geo.inside(boundary, x, z) and geo.distToPoly(boundary, x, z, true) > O.ROOT_BODY_OUT
+                and (blocked(x, z) or otherField(x, z)) then
+                return true, x, z
+            end
+        end
+        return false
+    end
+    local bodyStops = 0
+    -- [FP-FIN ventor-recul-entree]
     -- point à la profondeur d (le long de la normale) et au décalage s (le long du bord, côté sg)
     local function at(d, s)
         return { x = P0.x + nx * d + tx * sg * s, z = P0.z + nz * d + tz * sg * s, d = d, s = s } -- [FP arracheuse-entree-droite] s gardé
@@ -4055,15 +4117,28 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
         end
         -- [FP-FIN arracheuse-entree-cote]
         local full = true
+        local outU, bodyStop = 0, false -- [FP ventor-recul-entree] m reculés hors du champ, arrêt à cause du corps
         for u = 1, back do
             local p = at(-u, s)
             if blocked(p.x, p.z) then
                 full = false
                 break
             end
+            -- [FP ventor-recul-entree] arrière de la machine sur un autre champ ou un obstacle : recul arrêté ici
+            local bad, bx, bz = bodyBad(p, at(-u - (bodyRear or 0), s))
+            if bad then
+                full = false
+                bodyStop = true
+                bodyStops = bodyStops + 1
+                if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                    FPManeuver.log("entree arracheuse : recul du couloir arrete a %d m hors du champ : arriere de la machine (%.1f m) sur un autre champ ou un obstacle en (%.1f, %.1f)", u - 1, bodyRear, bx, bz)
+                end
+                break
+            end
             rev[#rev + 1] = p
+            outU = u
         end
-        return { fwd = fwd, rev = rev, s = s, full = full }
+        return { fwd = fwd, rev = rev, s = s, full = full, outU = outU, bodyStop = bodyStop }
     end
     -- [FP-DEBUT arracheuse-bandes-bord] repère des bandes : le bord que suit le 1er tour (son tracé, dans son sens), ou
     -- le même tracé à rebours pour le côté opposé ; sans tracé du tour : repère des couloirs (comme avant)
@@ -4121,8 +4196,11 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
     do
         -- [FP-DEBUT arracheuse-entree-cote] [FP arracheuse-recul-entree] d'abord : le S d'une largeur se fait en avant,
         -- depuis le bout du recul du 1er couloir, et se finit dans le champ arracheur baissé (jamais de recul en courbe)
-        if c2 == nil and c1.full == true then
-            local f = sCurve(-backOut, 0, 0, width, false, nS)
+        -- [FP ventor-recul-entree] recul du 1er couloir raccourci pour le corps de la machine : le S part de là où il
+        -- s'arrête (2e couloir gardé), au lieu d'abandonner le 2e couloir
+        local short = c1.bodyStop == true and c1.outU >= O.ROOT_BODY_MIN_BACK
+        if c2 == nil and (c1.full == true or short) then
+            local f = sCurve(short and -c1.outU or -backOut, 0, 0, width, false, nS)
             for _, p in ipairs(f) do
                 if (p.d < 0 and blocked(p.x, p.z)) or (p.d >= 0 and not geo.inside(boundary, p.x, p.z)) then
                     f = nil
@@ -4236,12 +4314,23 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
             if p.d < 0 and blocked(p.x, p.z) then
                 break
             end
+            -- [FP ventor-recul-entree] arrière de la machine sur un autre champ ou un obstacle : recul arrêté ici, la
+            -- passe suivante repart de là
+            local bad, bx, bz = bodyBad(p, bat(Fr, dd, ss - (bodyRear or 0)))
+            if bad then
+                bodyStops = bodyStops + 1
+                if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                    FPManeuver.log("entree arracheuse : recul de bande arrete : arriere de la machine (%.1f m) sur un autre champ ou un obstacle en (%.1f, %.1f)", bodyRear, bx, bz)
+                end
+                break
+            end
             rev[#rev + 1] = p
             sEnd = ss
             ss = ss - O.ROOT_STEP
         end
         local pEnd = bat(Fr, dd, sTool - toolAhead)
-        if sEnd ~= nil and sEnd - (sTool - toolAhead) < O.ROOT_STEP and not (pEnd.d < 0 and blocked(pEnd.x, pEnd.z)) then
+        if sEnd ~= nil and sEnd - (sTool - toolAhead) < O.ROOT_STEP and not (pEnd.d < 0 and blocked(pEnd.x, pEnd.z))
+            and not bodyBad(pEnd, bat(Fr, dd, sTool - toolAhead - (bodyRear or 0))) then -- [FP ventor-recul-entree]
             rev[#rev + 1] = pEnd
             sEnd = sTool - toolAhead
         end
@@ -4393,10 +4482,44 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
     if best == nil then
         return false
     end
+    -- [FP-DEBUT arracheuse-entree-zone]
+    local lanes = nil
+    if zone ~= nil and ringPath ~= nil and #ringPath >= 3 then
+        zone.mode, zone.join = 2, nil
+        local n = math.max(2, math.ceil(O.ROOT_ZONE_W / width - 0.05))
+        local F0 = bandFrame(pref)
+        zone.angle = math.deg(math.acos(math.max(-1, math.min(1, F0.tx * nx + F0.tz * nz)))) -- arrivée / bord du 1er tour, dans son sens
+        sg = 1 -- s signé : + du côté de (tx, tz)
+        local spots = O.rootZone(boundary, at, width, n)
+        local done = O.rootZoneDone(spots, best.passes, width)
+        if best.bands < O.ROOT_BANDS_MIN or done < O.ROOT_ZONE_MIN then
+            lanes = O.rootLanes({ boundary = boundary, ringPath = ringPath, at = at, blocked = blocked, bodyBad = bodyBad, width = width, n = n, R = R,
+                back = backOut, rear = bodyRear or 0, ahead = (type(bv.frontMarker) == "number" and bv.frontMarker > 0.5) and bv.frontMarker or 0,
+                heading = math.atan2(nz, nx), spots = spots, start = zone.start == true })
+            local laneDone = lanes ~= nil and O.rootZoneDone(spots, lanes.passes, width) or 0
+            if lanes ~= nil and laneDone <= done and (lanes.pts == nil or best.bands >= O.ROOT_BANDS_MIN or laneDone < done - 0.05) then
+                lanes = nil -- rien de plus dégagé : comme avant
+            end
+            if lanes ~= nil then
+                zone.mode = (zone.angle < O.ROOT_ACROSS_MIN and lanes.last == true) and 1 or 3
+                zone.join, zone.clear = lanes.join, lanes.clear
+            end
+            if FPManeuver ~= nil and FPManeuver.log ~= nil then
+                FPManeuver.log("entree arracheuse : zone de %.1f x %d m : %.0f %% faite avec %d bande(s), bord du 1er tour a %.0f deg de l'arrivee : %s", n * width, O.ROOT_DEPTH,
+                    done * 100, best.bands, zone.angle, lanes == nil and "couloirs et bandes gardes" or string.format("%d couloirs (%s), zone %.0f %%, %s", #lanes.passes,
+                        table.concat(lanes.order, " "), laneDone * 100, lanes.pts == nil and "pas de depart d'ici vers le 1er tour" or
+                        string.format("depart vers le 1er tour a %.0f m du bord, courbe de %.0f m", lanes.from, lanes.len)))
+            end
+        end
+    end
     sg = best.sg
+    if lanes ~= nil then
+        best = { passes = lanes.passes, c2 = true, bands = 0, sg = pref }
+    end
+    -- [FP-FIN arracheuse-entree-zone]
     local passes, c2, bands, lastRevEnd = best.passes, best.c2, best.bands, best.lastRevEnd
     -- [FP-FIN arracheuse-entree-cote]
-    if bands < 1 and FPManeuver ~= nil and FPManeuver.log ~= nil then
+    if bands < 1 and lanes == nil and FPManeuver ~= nil and FPManeuver.log ~= nil then -- [FP arracheuse-entree-zone] couloirs seuls : dit plus haut
         FPManeuver.log("entree arracheuse : aucune bande le long du bord ici (cote trop court), couloirs droits seuls")
     end
     -- 3. points du plan : avance (outil baissé dans le champ, levé au bout), recul droit
@@ -4420,7 +4543,9 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
                 lowered = true
             end
         end
-        bld:last().raise = true
+        if ps.go ~= true then -- [FP arracheuse-entree-zone] dernier couloir qui continue dans le 1er tour : coupe gardée baissée
+            bld:last().raise = true
+        end
         for _, p in ipairs(ps.rev) do
             local wp = bld:point(p.x, p.z, "turn", { reverse = true })
             wp.reverse = true
@@ -4431,9 +4556,26 @@ function O.entryRoot(bld, boundary, entry, width, radius, ringPath, sideOnly) --
         end
     end
     bld.pendingReverse = false
+    -- [FP-DEBUT arracheuse-entree-zone] départ du 1er tour : courbe coupe baissée depuis le dernier couloir
+    if lanes ~= nil then
+        if lanes.pts ~= nil then
+            bld.pass = bld.pass + 1
+            for k, p in ipairs(lanes.pts) do
+                local wp = bld:point(p.x, p.z, "headland", { ring = zone.ring or 1 })
+                wp.reverse = false
+                wp.rootEntry = true
+                if k == 1 then
+                    wp.entryStart = true
+                    wp.lower = lanes.last ~= true
+                end
+            end
+        end
+        return true
+    end
+    -- [FP-FIN arracheuse-entree-zone]
     if FPManeuver ~= nil and FPManeuver.log ~= nil then
-        FPManeuver.log("entree arracheuse : %d couloir(s) droit(s) de %.0f m puis %d bande(s) de %.1f m le long du bord a partir du rang 2, depuis (%.1f, %.1f), recul droit seulement (passage %d m, S %d m)",
-            c2 ~= nil and 2 or 1, O.ROOT_DEPTH, bands, width, P0.x, P0.z, back2, sLen)
+        FPManeuver.log("entree arracheuse : %d couloir(s) droit(s) de %.0f m puis %d bande(s) de %.1f m le long du bord a partir du rang 2, depuis (%.1f, %.1f), recul droit seulement (passage %d m, S %d m), %d recul(s) arretes avant l'arriere de la machine (%s m)",
+            c2 ~= nil and 2 or 1, O.ROOT_DEPTH, bands, width, P0.x, P0.z, back2, sLen, bodyStops, tostring(bodyRear)) -- [FP ventor-recul-entree]
     end
     -- [FP-DEBUT arracheuse-depart-cote-degage] (16/12, 1.7.0.6 champ 56 : bandes posées de l'autre côté, le 1er tour
     -- part sur la culture au lieu du côté dégagé) bandes du côté opposé au 1er tour : noté sur le 1er point, le choix
@@ -4463,44 +4605,332 @@ end
 O.ENTRY_START_MIN = 6   -- m d'avance sur le tour au moins
 O.ENTRY_START_MAX = 30  -- m d'avance au plus
 O.ENTRY_START_K = 1.6   -- longueur de courbe au plus = K x distance droite + 2 m (pas de boucle)
-function O.entryStart(bld, boundary, ringPath, P0, h0, radius, ringIndex, minAdv)
+
+-- [FP-DEBUT arracheuse-entree-zone]
+-- courbe de (P0, cap h0) jusqu'au tour, dans son sens, sans sortir du champ, de adv à maxAdv m plus loin sur le tour
+-- -> points, point du tour rejoint, longueur ; nil si aucune. free(q) : point du tour préféré (4e valeur : true si trouvé),
+-- sinon le premier qui se rejoint
+function O.startCurve(boundary, ringPath, P0, h0, radius, adv, maxAdv, maxLen, free)
     local geo = G()
-    local adv = minAdv or O.ENTRY_START_MIN -- [FP arracheuse-plan] arracheuse : reprise au bout des bandes déjà faites
-    local maxAdv = math.max(minAdv ~= nil and O.ROOT_START_MAX or O.ENTRY_START_MAX, adv) -- [FP arracheuse-plan] borne fixe (sans minAdv : 30 m comme avant) [FP arracheuse-bandes-pleines] arracheuse : 50 m
+    local other = nil
     while adv <= maxAdv do
         local q = geo.ahead(ringPath, P0.x, P0.z, adv)
         local q2 = geo.ahead(ringPath, P0.x, P0.z, adv + 1)
         local pts = geo.dubins(P0, h0, q, geo.heading(q, q2), radius, O.FAN_STEP)
-        local ok = pts ~= nil and #pts >= 2
-        local len, prev = 0, P0
-        if ok then
+        if pts ~= nil and #pts >= 2 then
+            local len, prev = 0, P0
             for _, p in ipairs(pts) do
                 len = len + geo.dist(prev, p)
                 prev = p
-                if not geo.inside(boundary, p.x, p.z) then
-                    ok = false
-                    break
+            end
+            local ok = len <= O.ENTRY_START_K * geo.dist(P0, q) + 2 and len <= (maxLen or len)
+            local good = ok and (free == nil or free(q))
+            if ok and (good or other == nil) then
+                for _, p in ipairs(pts) do
+                    if not geo.inside(boundary, p.x, p.z) then
+                        ok = false
+                        break
+                    end
+                end
+                if ok and good then
+                    return pts, q, len, true
+                elseif ok then
+                    other = { pts = pts, q = q, len = len }
                 end
             end
-        end
-        if ok and len <= O.ENTRY_START_K * geo.dist(P0, q) + 2 then
-            bld.pass = bld.pass + 1
-            bld.pendingReverse = false
-            for k, p in ipairs(pts) do
-                local wp = bld:point(p.x, p.z, "headland", { ring = ringIndex })
-                wp.reverse = false
-                if k == 1 then
-                    wp.lower = true
-                    wp.entryStart = true
-                end
-            end
-            bld.pass = bld.pass - 1
-            if FPManeuver ~= nil and FPManeuver.log ~= nil then
-                FPManeuver.log("depart du 1er tour depuis l'entree : courbe de %.0f m coupe baissee jusqu'au tour en (%.1f, %.1f)", len, q.x, q.z)
-            end
-            return q
         end
         adv = adv + 2
+    end
+    if other ~= nil then
+        return other.pts, other.q, other.len, false
+    end
+    return nil
+end
+
+-- le 1er tour peut commencer en q : pas d'angle (plus de FPPlanCourse.CORNER_DEG) dans les O.ROOT_JOIN_CLEAR m qui
+-- suivent, et la place d'arrondir les petits virages voisins au rayon radius (sinon point d'arrêt juste après la courbe)
+function O.joinFree(ringPath, q, radius)
+    local geo = G()
+    local n = #ringPath
+    local i = geo.project(ringPath, q.x, q.z)
+    local corner = FPPlanCourse ~= nil and FPPlanCourse.CORNER_DEG or 45
+    for _, way in ipairs({ 1, -1 }) do
+        local d, prev = 0, q
+        for k = 1, n do
+            local j = way > 0 and (i + k - 1) % n + 1 or (i - k) % n + 1
+            local b, c = ringPath[j], ringPath[way > 0 and j % n + 1 or (j - 2) % n + 1]
+            d = d + geo.dist(prev, b)
+            if d > O.ROOT_JOIN_CLEAR then
+                break
+            end
+            if geo.dist(prev, b) > 0.05 and geo.dist(b, c) > 0.05 then
+                local deg = math.abs(math.deg(geo.wrap(geo.heading(b, c) - geo.heading(prev, b))))
+                if (deg > corner and way > 0) or (deg > 3 and deg <= corner and k == 1 and d < 2 * radius * math.tan(math.rad(deg) / 2) + 0.1) then
+                    return false
+                end
+            end
+            prev = b
+        end
+    end
+    return true
+end
+
+-- zone de l'entrée : carrés de 1 m dans le champ pour chaque place possible des n couloirs autour de celui du marqueur
+-- (k couloirs du côté négatif) -> { { k, pts, full } }
+function O.rootZone(boundary, at, width, n)
+    local geo = G()
+    local spots = { most = 0 }
+    for k = 0, n - 1 do
+        local s0, pts = -(k + 0.5) * width, {}
+        for a = 0, O.ROOT_DEPTH - 1 do
+            for b = 0, math.floor(n * width) - 1 do
+                local p = at(a + 0.5, s0 + b + 0.5)
+                if geo.inside(boundary, p.x, p.z) then
+                    pts[#pts + 1] = p
+                end
+            end
+        end
+        spots[#spots + 1] = { k = k, pts = pts }
+        spots.most = math.max(spots.most, #pts)
+    end
+    return spots
+end
+
+-- part de la zone passée sous la coupe en avant (la place la mieux faite)
+function O.rootZoneDone(spots, passes, width)
+    local segs = {}
+    for _, ps in ipairs(passes or {}) do
+        for i = 2, #ps.fwd do
+            local a, b = ps.fwd[i - 1], ps.fwd[i]
+            if a.d >= 0 and b.d >= 0 then
+                segs[#segs + 1] = { ax = a.x, az = a.z, dx = b.x - a.x, dz = b.z - a.z }
+            end
+        end
+    end
+    local half2, best = (width / 2 + 0.15) ^ 2, 0
+    for _, z in ipairs(spots) do
+        if #z.pts > 0 and #z.pts >= 0.8 * spots.most then
+            local n = 0
+            for _, p in ipairs(z.pts) do
+                for _, g in ipairs(segs) do
+                    local px, pz = p.x - g.ax, p.z - g.az
+                    local l2 = g.dx * g.dx + g.dz * g.dz
+                    local t = l2 > 1e-9 and math.max(0, math.min(1, (px * g.dx + pz * g.dz) / l2)) or 0
+                    if (px - t * g.dx) ^ 2 + (pz - t * g.dz) ^ 2 <= half2 then
+                        n = n + 1
+                        break
+                    end
+                end
+            end
+            best = math.max(best, n / #z.pts)
+        end
+    end
+    return best
+end
+
+-- n couloirs droits côte à côte, chacun en avant coupe baissée puis recul droit jusque dans le passage ; le suivant y
+-- glisse en S. Le 1er dans l'axe du marqueur, le dernier du côté d'où le 1er tour se rejoint le mieux. c = { boundary,
+-- ringPath, at(d, s), blocked, bodyBad, width, n, R, back, rear, ahead, heading, spots, start }
+-- -> { passes, order, pts, join, len, from, last, clear } : pts = courbe de départ (nil = aucune), join = point du tour,
+-- from = profondeur du départ, last = départ du bout du dernier couloir, sans recul, clear = pas d'angle juste après ;
+-- nil si les couloirs ne tiennent pas
+function O.rootLanes(c)
+    local geo, at, w = G(), c.at, c.width
+    -- points en avant : d = 1 depuis la dernière entrée dans le champ (coupe baissée), -1 avant (passage) ; nil si un
+    -- point du passage est sur un obstacle connu
+    local function mark(fwd)
+        local inField = true
+        for i = #fwd, 1, -1 do
+            local p = fwd[i]
+            p.depth = p.d
+            inField = inField and geo.inside(c.boundary, p.x, p.z)
+            p.d = inField and 1 or -1
+            if not inField and c.blocked(p.x, p.z) then
+                return nil
+            end
+        end
+        return fwd
+    end
+    -- couloir au décalage s, depuis le bout du recul du précédent ; nil s'il ne tient pas
+    local function lane(prev, s)
+        local fwd, u0 = {}, 0
+        if prev ~= nil then
+            local ds = s - prev.s
+            local len = math.max(8, math.ceil(math.pi * math.sqrt(math.abs(ds) * c.R / 2)) + 1)
+            for j = 1, len do
+                fwd[#fwd + 1] = at(-prev.outU + j, prev.s + ds * (1 - math.cos(math.pi * j / len)) / 2)
+            end
+            u0 = len - prev.outU + 1
+        else
+            -- bord de biais : du premier point dans le champ
+            while u0 < O.ROOT_DEPTH and not geo.inside(c.boundary, at(u0, s).x, at(u0, s).z) do
+                u0 = u0 + 0.5
+            end
+        end
+        local uEnd = math.max(O.ROOT_LANE_LEN, u0 + O.ROOT_STRAIGHT_MIN)
+        local u = u0
+        while true do
+            local p = at(math.min(u, uEnd), s)
+            if u > 0 and not geo.inside(c.boundary, p.x, p.z) then
+                break
+            end
+            fwd[#fwd + 1] = p
+            if u >= uEnd then
+                break
+            end
+            u = u + O.ROOT_STEP
+        end
+        if #fwd < 3 or mark(fwd) == nil or fwd[#fwd].d < 0 or fwd[#fwd].depth < O.ROOT_DEPTH / 2 then
+            return nil
+        end
+        local out = { fwd = fwd, s = s, deep = fwd[#fwd].depth, outU = 0, rev = {} }
+        for v = math.ceil(out.deep) - 1, 0, -1 do
+            out.rev[#out.rev + 1] = at(v, s)
+        end
+        for v = 1, c.back do
+            local p = at(-v, s)
+            if c.blocked(p.x, p.z) or c.bodyBad(p, at(-v - c.rear, s)) then
+                break
+            end
+            out.rev[#out.rev + 1] = p
+            out.outU = v
+        end
+        return out
+    end
+    -- ordres possibles : du marqueur vers un côté puis vers l'autre, le dernier au bord de la zone
+    local function tryOrder(order)
+        local passes, prev = {}, nil
+        for _, k in ipairs(order) do
+            local l = lane(prev, k * w)
+            if l == nil or (prev ~= nil and prev.outU < O.ROOT_BODY_MIN_BACK) then
+                return nil
+            end
+            passes[#passes + 1] = l
+            prev = l
+        end
+        return passes
+    end
+    local sets = {}
+    for _, z in ipairs(c.spots) do
+        if #z.pts >= 0.97 * c.spots.most then
+            sets[#sets + 1] = z.k
+        end
+    end
+    local mid = math.floor(c.n / 2)
+    table.sort(sets, function(a, b)
+        local da, db = math.abs(a - mid), math.abs(b - mid)
+        return da < db or (da == db and a < b)
+    end)
+    local plans = {} -- d'abord les ordres simples, puis (again) ceux qui repassent dans le 1er couloir pour partir de là
+    local again = {}
+    for _, k in ipairs(sets) do
+        local lo, hi = -k, c.n - 1 - k
+        for _, side in ipairs({ 1, -1 }) do
+            local a, b = side > 0 and lo or hi, side > 0 and hi or lo -- a : fait d'abord, b : le dernier
+            if b ~= 0 then
+                local order = { 0 }
+                for j = 1, math.abs(a) do
+                    order[#order + 1] = -side * j
+                end
+                for j = 1, math.abs(b) do
+                    order[#order + 1] = side * j
+                end
+                plans[#plans + 1] = order
+            else
+                local order = { 0 }
+                for j = 1, math.abs(a) do
+                    order[#order + 1] = -side * j
+                end
+                order[#order + 1] = 0
+                again[#again + 1] = order
+            end
+        end
+    end
+    local first = nil
+    local function free(q)
+        return O.joinFree(c.ringPath, q, c.R / (O.ROOT_R_K or 1))
+    end
+    local curves = {} -- départs déjà calculés, par décalage du couloir et profondeur
+    local function depart(orders, from, built, clear)
+        local best = nil
+        for i, order in ipairs(orders) do
+            if built[i] == nil then
+                built[i] = tryOrder(order) or false
+            end
+            local l = built[i] and built[i][#order] or nil
+            -- recul partiel : le tracteur recule jusqu'à ce que la coupe soit au point voulu, au plus jusqu'où le passage
+            -- le permet
+            local d = l ~= nil and (from == 1 and l.deep or math.max(0.5, l.deep * from, c.ahead - l.outU)) or nil
+            if l ~= nil and (from == 1 or d < 0.75 * l.deep) then
+                local key = string.format("%.2f/%.2f", l.s, d)
+                if curves[key] == nil then
+                    local P = at(d, l.s)
+                    local pts, q, len, good
+                    if geo.inside(c.boundary, P.x, P.z) then
+                        pts, q, len, good = O.startCurve(c.boundary, c.ringPath, P, c.heading, c.R, O.ROOT_START_ADV, O.ROOT_START_MAX, O.ROOT_LANE_START, free)
+                    end
+                    curves[key] = pts ~= nil and { pts = pts, q = q, len = len, good = good } or false
+                end
+                local e = curves[key]
+                if e and (e.good or not clear) and (best == nil or e.len < best.len - 0.01) then
+                    best = { passes = built[i], order = order, pts = e.pts, join = e.q, len = e.len, from = d, last = from == 1, clear = e.good }
+                end
+            end
+        end
+        return best
+    end
+    local builtP, builtA = {}, {}
+    for i, order in ipairs(plans) do
+        builtP[i] = tryOrder(order) or false
+        first = first or (builtP[i] and { passes = builtP[i], order = order }) or nil
+    end
+    -- essais, du meilleur au moins bon : ordres simples puis « again », tour rejoint loin d'un angle puis n'importe où ;
+    -- départ du bout du dernier couloir, de son milieu, puis du bord du champ
+    for k = 0, c.start and 11 or -1 do
+        local from = 1 - (k % 3) / 2
+        local simple = k % 6 < 3
+        local best = depart(simple and plans or again, from, simple and builtP or builtA, k < 6)
+        if best ~= nil then
+            local l = best.passes[#best.passes]
+            if best.last then
+                l.rev, l.go = {}, true
+            else
+                local rev, stop = {}, best.from - c.ahead
+                for v = math.ceil(l.deep) - 1, math.ceil(stop), -1 do
+                    rev[#rev + 1] = at(v, l.s)
+                end
+                if #rev == 0 or rev[#rev].d > stop + 0.01 then
+                    rev[#rev + 1] = at(stop, l.s)
+                end
+                l.rev = rev
+            end
+            return best
+        end
+    end
+    return first
+end
+-- [FP-FIN arracheuse-entree-zone]
+
+function O.entryStart(bld, boundary, ringPath, P0, h0, radius, ringIndex, minAdv)
+    local adv = minAdv or O.ENTRY_START_MIN -- [FP arracheuse-plan] arracheuse : reprise au bout des bandes déjà faites
+    local maxAdv = math.max(minAdv ~= nil and O.ROOT_START_MAX or O.ENTRY_START_MAX, adv) -- [FP arracheuse-plan] borne fixe (sans minAdv : 30 m comme avant) [FP arracheuse-bandes-pleines] arracheuse : 50 m
+    local pts, q, len = O.startCurve(boundary, ringPath, P0, h0, radius, adv, maxAdv) -- [FP arracheuse-entree-zone] même calcul, partagé
+    if pts ~= nil then
+        bld.pass = bld.pass + 1
+        bld.pendingReverse = false
+        for k, p in ipairs(pts) do
+            local wp = bld:point(p.x, p.z, "headland", { ring = ringIndex })
+            wp.reverse = false
+            if k == 1 then
+                wp.lower = true
+                wp.entryStart = true
+            end
+        end
+        bld.pass = bld.pass - 1
+        if FPManeuver ~= nil and FPManeuver.log ~= nil then
+            FPManeuver.log("depart du 1er tour depuis l'entree : courbe de %.0f m coupe baissee jusqu'au tour en (%.1f, %.1f)", len, q.x, q.z)
+        end
+        return q
     end
     if FPManeuver ~= nil and FPManeuver.log ~= nil then
         FPManeuver.log("depart du 1er tour depuis l'entree impossible (courbe hors du champ) : liaison habituelle")

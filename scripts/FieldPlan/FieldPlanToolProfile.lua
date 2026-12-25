@@ -36,6 +36,7 @@ FPToolProfile = {}
 FPToolProfile.WIDTH_STEP = 0.1            -- m, pas de la largeur
 FPToolProfile.MIN_WIDTH = 0.5             -- m, en dessous : largeur introuvable
 FPToolProfile.DEFAULT_TRACTOR_RADIUS = 6.5 -- m, quand le jeu ne donne pas le rayon du tracteur
+FPToolProfile.LONG_FRONT = 9.6 -- [FP ventor-recul-entree] m : coupe au moins aussi loin devant le point de conduite
 FPToolProfile.DEFAULT_HARVESTER_LENGTH = 9 -- m, moissonneuse sans longueur connue (barre choisie pas encore attelée)
 FPToolProfile.RADIUS_MARGIN = 1.25        -- rayon retenu = rayon de l'attelage x marge (24/11 : 1.1 -> 1.25, attelage lourd qui braque moins que le jeu ne le dit)
 FPToolProfile.RADIUS_EXTRA = 0.5          -- m ajoutés après la marge (arrondi du suivi) (24/11 : 0.3 -> 0.5)
@@ -1026,6 +1027,12 @@ function FPToolProfile.read(vehicle)
         hitch = hitch,
         notes = notes -- en plus du contrat : remarques pour le journal et fpOutil
     }
+    -- [FP ventor-recul-entree] machine automotrice dont la coupe est très loin devant (LONG_FRONT m et plus, Ventor 4150 :
+    -- 10,2 m ; Varitron 470 : 6,2 m, inchangée) : arrière de la machine derrière son point de conduite (demi-longueur),
+    -- pour arrêter les reculs du dégagement d'entrée avant qu'il touche un autre champ
+    if hitchObject == vehicle and (front + back) / 2 >= FPToolProfile.LONG_FRONT and type(vehicle.size) == "table" and tonumber(vehicle.size.length) ~= nil then
+        profile.bodyRear = round(tonumber(vehicle.size.length) / 2, 0.1)
+    end
     if FPPlanGrass ~= nil then FPPlanGrass.adjustProfile(profile, { measures = measures, work = work, ref = ref, vehicle = vehicle, chains = chains, localXZ = localXZ }) end -- (17/11) herbe : faucheuses combinées, côté de l'andain (FieldPlanGrass.lua)
     trace("outil %s : %s (%s), largeur %.1f m (%s), decalage %.1f, rayon %.1f m (%s), attelage %s h=%.1f L=%.1f, avant %.1f arriere %.1f, baisse %.1f s",
         profile.toolId, profile.kind, why or "?", profile.width, best.source, profile.offsetX, profile.turnRadius, radiusDetail,

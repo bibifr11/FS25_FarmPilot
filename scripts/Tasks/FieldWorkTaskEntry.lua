@@ -202,6 +202,430 @@ function T:directJoin(ax, az, pose, zones, why, back)
     return baseDirectJoin(self, ax, az, pose, zones, why, back)
 end
 
+-- ------------------------------------------------------------------------------------------------------------
+-- Du dégagement de l'entrée au premier tour
+-- ------------------------------------------------------------------------------------------------------------
+-- [FP-DEBUT ventor-premier-tour]
+-- (24/12, Ventor 4150 champ 56, 1.8.0.3 16:42 et 1.8.0.4 17:50 : le dernier recul du dégagement vise un point hors du
+-- champ, sur le chemin, dans l'axe de la dernière passe ; arrêtée 4 m avant par un arbre, coupe à 9 m du début du 1er
+-- tour : « aucune manoeuvre », point visé dans un obstacle, calcul de chemin jusqu'à 60 s par essai, 3 min 20 la 1re
+-- fois) arracheuse à coupe loin devant : le dernier recul du dégagement est remplacé par un recul en courbe qui finit dans
+-- l'axe du 1er tour, coupe au premier point pas encore coupé ; elle y pose la coupe et part. Déjà sortie, ou reprise
+-- depuis le chemin : elle avance d'abord tout droit, juste ce qu'il faut pour ce recul. Arrêtée par un objet pendant le
+-- recul : déjà dans l'axe, la coupe est posée là ; sinon nouvel essai d'ici, l'objet évité. Rien de possible : comme avant.
+T.FIRST_RADII = { 2.0, 1.6, 1.3, 1.1 } -- x le rayon de braquage : rayons du recul, du plus large au plus serré
+T.FIRST_STRAIGHT = { 6, 3 }  -- m tout droit dans l'axe du tour au bout du recul
+T.FIRST_STEP = 3             -- m entre deux départs de recul essayés en avançant
+T.FIRST_AHEAD = 45           -- m avancés au plus avant le recul
+T.FIRST_FAR = 60             -- m : début du tour plus loin que ça : chemin habituel
+T.FIRST_RUN = 25             -- m de tour déjà coupés au plus : au-delà, reprise habituelle
+T.FIRST_TURN = math.rad(120) -- virage total au plus dans le recul
+T.FIRST_CLEAR = 0.4          -- m laissés entre la machine et un objet fixe connu
+T.FIRST_RADAR = 45           -- m : objets fixes connus regardés autour de la machine
+T.FIRST_TRIES = 4            -- essais au plus par départ de tour
+T.FIRST_WAIT = 2500          -- ms arrêtée par un objet pendant ce recul avant de décider
+T.FIRST_ON = 0.6             -- m de côté : coupe dans l'axe du tour...
+T.FIRST_ON_ANGLE = math.rad(8) -- ... et cap à moins de ça
+T.FIRST_LEFT = 8             -- m de tour laissés au plus quand un objet arrête le recul
+
+-- premier morceau du 1er tour, juste après le dégagement de l'entrée, encore à faire : j (morceau j - 1 -> j), j0 (son
+-- vrai début, coupé ou non) ; nil si le plan n'a pas de dégagement ou si le tour est déjà commencé plus loin
+function T:firstRing()
+    local wps, an = self.wps, self.an
+    if wps == nil or an == nil or not self:longFront() then
+        return nil
+    end
+    local E = 0
+    while wps[E + 1] ~= nil and wps[E + 1].rootEntry == true do
+        E = E + 1
+    end
+    if E < 2 then
+        return nil
+    end
+    local j0
+    for k = E + 2, min(#wps, E + 12) do
+        local a, b = wps[k - 1], wps[k]
+        if an.down[k - 1] and a.ring ~= nil and not a.reverse and not b.reverse and not b.liveTurn
+            and (b.x - a.x) ^ 2 + (b.z - a.z) ^ 2 >= 1 then
+            j0 = k
+            break
+        end
+    end
+    if j0 == nil then
+        return nil
+    end
+    local SS = FieldWorkTaskStartScript
+    if SS == nil or SS.firstUncut == nil or PathFinderModule == nil or PathFinderModule.getMapCropAt == nil then
+        return j0, j0
+    end
+    local u = SS.firstUncut(wps, E + 1)
+    if u == nil then
+        return nil
+    end
+    local j, run = j0, 0
+    while j <= u do
+        local a, b = wps[j - 1], wps[j]
+        run = run + sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        if run > T.FIRST_RUN or wps[j + 1] == nil or not an.down[j] or wps[j + 1].reverse or wps[j + 1].liveTurn then
+            return nil
+        end
+        j = j + 1
+    end
+    return j, j0
+end
+
+-- morceau du 1er tour où est la coupe, machine dans son axe, pas plus de T.FIRST_LEFT m après le début à faire ; m passés
+function T:firstRingOn(j)
+    local wps = self.wps
+    local ox, oz = self.io:toolPose()
+    local _, _, hx, hz = self.io:tractorPose()
+    local done = 0
+    for k = j, #wps do
+        local a, b = wps[k - 1], wps[k]
+        if b.reverse or b.liveTurn or not self.an.down[k - 1] or done > T.FIRST_LEFT then
+            return nil
+        end
+        local dx, dz = F.norm(b.x - a.x, b.z - a.z)
+        local l = sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        local lx, lz = F.left(dx, dz)
+        local along = (ox - a.x) * dx + (oz - a.z) * dz
+        if along <= l and along >= -0.5 then
+            local side = math.abs((ox - a.x) * lx + (oz - a.z) * lz)
+            if side <= T.FIRST_ON and math.abs(F.angle(dx, dz, hx, hz)) <= T.FIRST_ON_ANGLE and done + max(0, along) <= T.FIRST_LEFT then
+                return k, done + max(0, along)
+            end
+            return nil
+        end
+        done = done + l
+    end
+    return nil
+end
+
+-- machine en morceaux { z0, z1, l, r } (repère du point de conduite) : parties mesurées, sinon la fiche du jeu
+local function firstShape(task)
+    local FA = FieldWorkTaskFieldAvoid
+    local ok, list = pcall(function() return FA ~= nil and FA.parts ~= nil and FA.parts(task) or nil end)
+    if ok and type(list) == "table" and #list > 0 then
+        return list
+    end
+    local v = task.vehicle
+    local px, pz, hx, hz = task.io:tractorPose()
+    local size = type(v.size) == "table" and v.size or {}
+    local L, W, z = (tonumber(size.length) or 12) / 2, (tonumber(size.width) or 3.5) / 2, 0
+    if v.rootNode ~= nil then
+        local rx, _, rz = getWorldTranslation(v.rootNode)
+        z = (rx - px) * hx + (rz - pz) * hz
+    end
+    return { { z0 = z - L, z1 = max(z + L, -(task.geo.behind or 0) + 1), l = W, r = W } }
+end
+
+-- objets fixes connus : carte du radar et objets déjà rencontrés
+local function firstObjects(task, extra)
+    local out = {}
+    local px, pz = task.io:tractorPose()
+    if task.io.radarAround ~= nil then
+        for _, c in ipairs(task.io:radarAround(px, pz, T.FIRST_RADAR)) do
+            if c.kind == "fixe" then
+                out[#out + 1] = c
+            end
+        end
+    end
+    for _, z in ipairs(task.obstacleZones or {}) do
+        out[#out + 1] = z
+    end
+    if extra ~= nil and extra.x ~= nil then
+        out[#out + 1] = extra
+    end
+    return out
+end
+
+-- la machine tient-elle ici (point de conduite, cap), sans objet connu et sans autre champ sous elle ? crop : ni culture
+-- debout sous ses roues
+local function firstFree(task, shape, objs, x, z, hx, hz, crop)
+    local lx, lz = F.left(hx, hz)
+    local rear = 0
+    for _, p in ipairs(shape) do
+        rear = min(rear, p.z0)
+        for _, o in ipairs(objs) do
+            local a, b = (o.x - x) * hx + (o.z - z) * hz, (o.x - x) * lx + (o.z - z) * lz
+            if a >= p.z0 - T.FIRST_CLEAR and a <= p.z1 + T.FIRST_CLEAR and b <= p.l + T.FIRST_CLEAR and b >= -p.r - T.FIRST_CLEAR then
+                return false
+            end
+        end
+    end
+    local B, G = FPPlanBorder, FPPlanGeometry
+    if B ~= nil and B.hasCrop ~= nil then
+        local field = (task.plan ~= nil and task.plan.boundary) or task.io.boundary
+        for _, d in ipairs({ rear, 0 }) do
+            local qx, qz = x + hx * d, z + hz * d
+            local inside = field ~= nil and G ~= nil and G.inside(field, qx, qz)
+            if (not inside or crop) and B.hasCrop(qx, qz) == true then
+                return false
+            end
+            if not inside and B.isWater ~= nil and B.isWater(qx, qz) == true then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- recul en courbe jusqu'à l'axe du 1er tour, au besoin après une avance tout droit ; true si la machine part
+function T:firstRingStart(why, extra)
+    local j, j0 = self:firstRing()
+    local G = FPPlanGeometry
+    if j == nil or G == nil or G.dubins == nil or (self.firstTries or 0) >= T.FIRST_TRIES then
+        return false
+    end
+    local p = self:joinPose(j)
+    local x, z, hx, hz = self.io:tractorPose()
+    if (x - p.tx) ^ 2 + (z - p.tz) ^ 2 > T.FIRST_FAR ^ 2 then
+        return false
+    end
+    local shape, objs = firstShape(self), firstObjects(self, extra)
+    local R = (self.geo.profile ~= nil and tonumber(self.geo.profile.turnRadius)) or 8
+    local best
+    local ends = {}
+    for i, st in ipairs(T.FIRST_STRAIGHT) do -- bout du recul : libre dans l'axe du tour ?
+        ends[i] = true
+        for d = 0, st do
+            ends[i] = ends[i] and firstFree(self, shape, objs, p.tx + p.dx * d, p.tz + p.dz * d, p.dx, p.dz, false)
+        end
+    end
+    for pass = 1, 2 do -- d'abord sans rouler sur la culture debout
+        for s = 0, T.FIRST_AHEAD, T.FIRST_STEP do
+            local sx, sz = x + hx * s, z + hz * s
+            local ok = s == 0
+            for d = s - T.FIRST_STEP + 1, s do
+                ok = s == 0 or firstFree(self, shape, objs, x + hx * d, z + hz * d, hx, hz, pass == 1)
+                if not ok then
+                    break
+                end
+            end
+            if not ok then
+                break
+            end
+            for _, k in ipairs(T.FIRST_RADII) do
+                for i, st in ipairs(T.FIRST_STRAIGHT) do
+                    local ax, az = p.tx + p.dx * st, p.tz + p.dz * st
+                    local pts, len
+                    if ends[i] then
+                        pts, len = G.dubins({ x = ax, z = az }, math.atan2(p.dz, p.dx), { x = sx, z = sz }, math.atan2(hz, hx), R * k, 1)
+                    end
+                    if pts ~= nil and #pts > 1 then
+                        table.insert(pts, 1, { x = ax, z = az })
+                        if T.totalTurn(pts) <= T.FIRST_TURN then
+                            local free = true
+                            for m = 2, #pts do
+                                local ux, uz, ul = F.norm(pts[m].x - pts[m - 1].x, pts[m].z - pts[m - 1].z)
+                                if (ul == nil or ul > 0.01) and not firstFree(self, shape, objs, pts[m].x, pts[m].z, ux, uz, pass == 1 and m < #pts) then
+                                    free = false
+                                    break
+                                end
+                            end
+                            if free then
+                                best = { s = s, sx = sx, sz = sz, pts = pts, len = len + st, r = R * k }
+                                break
+                            end
+                        end
+                    end
+                end
+                if best ~= nil then
+                    break
+                end
+            end
+            if best ~= nil then
+                break
+            end
+        end
+        if best ~= nil then
+            break
+        end
+    end
+    self.firstTries = (self.firstTries or 0) + 1
+    if best == nil then
+        log("%s : %s : pas de recul possible jusqu'à l'axe du premier tour (point %d), chemin habituel", self:name(), tostring(why), j - 1)
+        if extra ~= nil then
+            self.firstTries = T.FIRST_TRIES -- même place, mêmes objets : pas de nouvel essai à chaque image
+        end
+        return false
+    end
+    if self.toolCmd == "down" then
+        self:toolUp("départ du premier tour", self.idx)
+    end
+    local rev = {}
+    for i = #best.pts, 1, -1 do
+        rev[#rev + 1] = best.pts[i]
+    end
+    rev[#rev + 1] = { x = p.tx, z = p.tz }
+    self.obs = nil
+    self:resetDriving()
+    self.idx, self.joinIdx, self.joinTarget = j, j, p
+    self.forceLower = j - 1
+    if best.s > 0.5 then
+        self:queueLeg(self:virtualLeg({ { x = x, z = z }, { x = best.sx, z = best.sz } }, false, "tractor", "avance avant le premier tour", F.TURN_SPEED, true))
+    end
+    local leg = self:virtualLeg(rev, true, "tractor", "recul au premier tour", F.REVERSE_SPEED, true)
+    leg.firstRing = j
+    leg.entryBack = true -- l'arrière sort par l'entrée, comme aux autres reculs du dégagement : sortie voulue
+    self:queueLeg(leg)
+    log("%s : %s : premier tour : %srecul en courbe de %.0f m (rayon %.1f m) jusque dans l'axe du tour, coupe posée au point %d (%d point(s) déjà coupé(s))",
+        self:name(), tostring(why), best.s > 0.5 and string.format("avance de %.0f m, puis ", best.s) or "", best.len, best.r, j - 1, j - j0)
+    self:setState("manoeuvre")
+    return true
+end
+
+-- objet qui arrête ce recul : coupe déjà dans l'axe du tour, elle part d'ici ; sinon nouvel essai d'ici ; true si elle repart
+function T:firstRingStopped(o)
+    local j = self.leg.firstRing
+    local k, left = self:firstRingOn(j)
+    if k == nil then
+        if o ~= nil and o.x ~= nil then
+            self:addObstacleZone(o)
+        end
+        return self:firstRingStart("recul au premier tour arrêté", o)
+    end
+    log("%s : recul au premier tour arrêté par un objet, coupe déjà dans l'axe : posée ici, %.1f m après le début", self:name(), left)
+    self.obs = nil
+    self:resetDriving()
+    self.idx = k
+    self.forceLower = k - 1
+    self:setState("rang")
+    return true
+end
+
+local baseFirstObstacle = T.updateObstacle
+function T:updateObstacle(dt)
+    local ob, leg = self.obs, self.leg
+    if ob ~= nil and leg ~= nil and leg.firstRing ~= nil and self.state == "obstacle" and (ob.o == nil or ob.o.vehicle == nil) then
+        if self.io:now() - ob.t0 >= T.FIRST_WAIT then
+            if self.io:obstacle(true) ~= nil and self:firstRingStopped(ob.o) then
+                return
+            end
+        elseif ob.fixedNow then -- objet déjà connu : même décision, pas de recul de dégagement
+            self.io:hold(dt)
+            return
+        end
+    end
+    return baseFirstObstacle(self, dt)
+end
+
+-- dernier recul du dégagement : dernier tronçon de points rootEntry avant le parcours
+local function lastEntryBack(task, leg)
+    if leg == nil or leg.virtual or not leg.reverse or leg.k1 == nil or not task:longFront() then
+        return false
+    end
+    local wps = task.wps
+    local w = wps[leg.k1]
+    if w == nil or w.rootEntry ~= true then
+        return false
+    end
+    for k = leg.k1 + 1, leg.k1 + 3 do
+        if wps[k] == nil or wps[k].rootEntry ~= true then
+            return true
+        end
+    end
+    return false
+end
+
+-- point visé dans le début du 1er tour (jonction après le dégagement, reprise), machine pas encore devant lui
+function T:firstRingJoin(j, why)
+    local f, f0 = self:firstRing()
+    if j == nil or f == nil or j < f0 - 3 or j > f + 1 or self:firstRingOn(f) ~= nil then
+        return false
+    end
+    local p = self:joinPose(f)
+    local x, z, hx, hz = self.io:tractorPose()
+    local lx, lz = F.left(p.dx, p.dz)
+    if math.abs((x - p.tx) * lx + (z - p.tz) * lz) <= T.FIRST_ON and math.abs(F.angle(p.dx, p.dz, hx, hz)) <= T.FIRST_ON_ANGLE
+        and (x - p.tx) * p.dx + (z - p.tz) * p.dz <= 0 then
+        return false -- déjà devant le tour, dans son axe : elle avance
+    end
+    return self:firstRingStart(why)
+end
+-- [FP-FIN ventor-premier-tour]
+
+-- [FP-DEBUT ventor-reprise-sur-place]
+-- (24/12 21h44, 1.8.0.6, Ventor 4150 champ 56 : 4 reprises au milieu du 5e tour, coupe à moins d'1 m de la ligne, machine à
+-- 10-11 degrés de biais ; point pris sous la cabine, 7 à 10 m derrière la coupe : boucle de 77 à 83 m dans la culture pour
+-- y ramener la coupe) arracheuse à coupe loin devant, reprise : morceau du même rang sous la coupe, jusqu'à HERE_SIDE m de
+-- côté et HERE_ANGLE de biais : coupe baissée sur place, elle repart tout droit et revient sur la ligne en travaillant,
+-- sans recul ni demi-tour
+T.RESUME_WHY = { ["reprise"] = true, ["reprise après pause"] = true, ["reprise sans plein"] = true }
+T.HERE_SIDE = 3.0             -- m de côté au plus
+T.HERE_ANGLE = math.rad(45)   -- biais au plus
+T.HERE_REACH = 60             -- m de rang regardés avant et après le point visé
+T.HERE_BEFORE = 10            -- m avant le début du rang (comme ROOT_GO_BEFORE)
+T.HERE_AFTER = 10             -- m après la fin du rang : rang fini, suite du plan
+
+-- morceau du rang de j sous la coupe : k (fin du morceau), m de côté, biais, m au-delà de la fin du rang ; nil sinon
+function T:rowUnderCut(j)
+    local wps, down = self.wps, self.an.down
+    local function len(k)
+        return math.sqrt((wps[k].x - wps[k - 1].x) ^ 2 + (wps[k].z - wps[k - 1].z) ^ 2)
+    end
+    local first, last, d = j, j, 0
+    while first > 2 and d < T.HERE_REACH and down[first - 2] and not wps[first - 1].reverse and not wps[first - 1].liveTurn do
+        first = first - 1
+        d = d + len(first)
+    end
+    d = 0
+    while last < #wps and d < T.HERE_REACH and down[last] and not wps[last + 1].reverse and not wps[last].liveTurn do
+        last = last + 1
+        d = d + len(last)
+    end
+    local rowStart = first <= 2 or not down[first - 2] or wps[first - 1].reverse or wps[first - 1].liveTurn
+    local rowEnd = last >= #wps or not down[last] or wps[last + 1].reverse or wps[last].liveTurn
+    local ox, oz, ux, uz = self.io:toolPose()
+    local _, _, hx, hz = self.io:tractorPose()
+    local best, bestCost, bestSide, bestAngle, bestPast
+    for k = first, last do
+        local a, b, sl = wps[k - 1], wps[k], len(k)
+        if sl > 0.01 then
+            local dx, dz = (b.x - a.x) / sl, (b.z - a.z) / sl
+            local lx, lz = F.left(dx, dz)
+            local along = (ox - a.x) * dx + (oz - a.z) * dz
+            local side = math.abs((ox - a.x) * lx + (oz - a.z) * lz)
+            local angle = math.max(math.abs(F.angle(dx, dz, hx, hz)), math.abs(F.angle(dx, dz, ux, uz)))
+            local short, past = math.max(0, -along), math.max(0, along - sl)
+            if k >= j - T.RESUME_BACK and k <= j + T.RESUME_AHEAD and side <= T.ON_LINE_LATERAL and angle <= T.ON_LINE_ANGLE and short <= 0.5 and past <= 0.5 then
+                return k, side, angle, past -- déjà dans l'axe : même morceau que startJoin (« outil déjà sur le morceau »)
+            end
+            if side <= T.HERE_SIDE and angle <= T.HERE_ANGLE
+                and short <= (rowStart and k == first and T.HERE_BEFORE or 0.5) and past <= (rowEnd and k == last and T.HERE_AFTER or 0.5) then
+                local cost = side + short + past
+                if best == nil or cost < bestCost then
+                    best, bestCost, bestSide, bestAngle, bestPast = k, cost, side, angle, past
+                end
+            end
+        end
+    end
+    return best, bestSide, bestAngle, bestPast
+end
+
+function T:resumeHere(j, why)
+    if T.RESUME_WHY[why] ~= true or j == nil or j < 2 or self.wps[j] == nil or not self:longFront()
+        or not self.an.down[j - 1] or self.wps[j].reverse then
+        return false
+    end
+    local k, side, angle, past = self:rowUnderCut(j)
+    if k == nil then
+        return false
+    end
+    self.obs, self.joinFails = nil, nil
+    self:resetDriving()
+    self.idx = k
+    if past <= 0.5 and self.toolCmd ~= "down" then
+        self.forceLower, self.hereLower = k - 1, k - 1
+    end
+    log("%s : %s sur place : coupe sur le morceau %d (%.1f m de côté, %.0f degrés de biais, point demandé %d) : %s, tout droit, sans recul ni demi-tour",
+        self:name(), tostring(why), k - 1, side, math.deg(angle), j - 1,
+        past > 0.5 and string.format("rang fini (coupe %.1f m après)", past) or "coupe baissée ici")
+    self:setState("rang")
+    return true
+end
+-- [FP-FIN ventor-reprise-sur-place]
+
 -- chaque jonction repart sans couloir : la ligne d'approche est choisie sur le champ et sa bordure seulement
 local baseStartJoin = T.startJoin
 function T:startJoin(...)
@@ -209,7 +633,13 @@ function T:startJoin(...)
         self.io.fpCorridors = nil
     end
     local j, _, why = ...
+    if self:resumeHere(j, why) then -- [FP ventor-reprise-sur-place]
+        return
+    end
     if self.rootKHereJoin ~= nil and self:rootKHereJoin(j, why) then -- [FP arracheuse-demi-tour-depuis-ici]
+        return
+    end
+    if self:firstRingJoin(j, why) then -- [FP ventor-premier-tour]
         return
     end
     return baseStartJoin(self, ...)
@@ -217,6 +647,9 @@ end
 
 local baseStartLeg = T.startLeg
 function T:startLeg(leg)
+    if lastEntryBack(self, leg) and self:firstRingStart("dernier recul du dégagement") then -- [FP ventor-premier-tour]
+        leg = table.remove(self.queue, 1)
+    end
     if leg ~= nil and not leg.virtual then
         -- premier tronçon du plan : la jonction est finie
         if self.io ~= nil then
@@ -230,6 +663,9 @@ end
 
 -- repli : true s'il est engagé
 function T:noPathFallback(p)
+    if self.rootWideHere ~= nil and self:rootWideHere(p.j or self.idx, "repli") then -- [FP ventor-depart-entree] coupe déjà à l'entrée : départ d'ici
+        return true
+    end
     local x, z = self.io:tractorPose()
     if not self:onFieldPlain(x, z) then
         local ex, ez, dist = self:entryPoint()

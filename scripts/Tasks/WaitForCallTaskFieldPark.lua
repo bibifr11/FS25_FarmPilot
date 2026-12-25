@@ -73,11 +73,23 @@ function WaitForCallTask:setUpFieldPark()
         local ahead = self.vehicle.ad.noPlaceAhead
         self.vehicle.ad.noPlaceAhead = nil
         if ahead ~= nil and (g_time or 0) - ahead.time < WaitForCallTask.NO_PLACE_AHEAD_VALID then
+            -- [FP benne-bord-du-chemin] rangée sur le bas-côté ou un chemin tertiaire ; sinon elle est sur le chemin
+            if ahead.spot ~= nil then
+                self:standOnVerge(ahead.spot, ahead.origin, ahead.full)
+                return
+            elseif ahead.onRoad then
+                self:markRoadBlocked()
+            end
+            if ahead.full then
+                return
+            end
             self.noPlaceOrigin = ahead.origin
             self.noPlaceRoadside = true
             self.noPlaceTimer = 0
             self.routeBackOffDone = true
             self.stoppedBeforeEntrance = true
+        elseif self.resumeVerge ~= nil then
+            self:resumeVerge()
         end
     end
 end
@@ -128,9 +140,12 @@ function WaitForCallTask:keepAwayFromTurn(dt)
     end
     local dx, dz = ADTrafficYieldModule.getDirection(v)
     local ahead = (hx - x) * dx + (hz - z) * dz > 0
-    if ahead and not self.turnAwayDone then
+    local dist = math.min(WaitForCallTask.TURN_BACK_MAX, WaitForCallTask.TURN_KEEP_AWAY - d)
+    if ahead and not self.turnAwayDone and ADMakeRoom ~= nil then
+        dist = ADMakeRoom.turnBack(self, v, hv, dist) -- [FP benne-libere-manoeuvre] arracheuse : nil = pas de recul ici
+    end
+    if ahead and not self.turnAwayDone and dist ~= nil then
         self.turnAwayDone = true
-        local dist = math.min(WaitForCallTask.TURN_BACK_MAX, WaitForCallTask.TURN_KEEP_AWAY - d)
         v.ad.trafficYieldModule:log("field park: %s en demi-tour à %.0f m devant : recul de %.0f m pour lui laisser la place", tostring(hv:getName()), d, dist)
         self:startTurnBackOff(dist)
         return false
@@ -149,7 +164,12 @@ function WaitForCallTask:updateFieldPark(dt)
         return
     end
     self.turnHoldLogged = nil
-    if self.state == WaitForCallTask.STATE_CHECK then
+    if self.state == WaitForCallTask.STATE_VERGE then -- [FP benne-bord-du-chemin] voir WaitForCallTaskVerge.lua
+        self:updateVergeFromHere()
+        if self.state ~= WaitForCallTask.STATE_DRIVING then
+            self:hold(dt)
+        end
+    elseif self.state == WaitForCallTask.STATE_CHECK then
         -- let the vehicle come to a stop before looking around
         if self.checkTimer:timer(true, 1000, dt) then
             local module = self.vehicle.ad.trafficYieldModule
@@ -211,6 +231,8 @@ function WaitForCallTask:updateFieldPark(dt)
                     self.roadsideTried = true
                     print(string.format("[AD-File] %s: pas de place atteignable dans le champ, attente sur le chemin avant l'entree", tostring(self.vehicle:getName())))
                     self:goRoadside(search.harvester)
+                elseif self:startVergeFromHere(search.harvester, true) then
+                    -- [FP benne-bord-du-chemin] toujours sur le chemin : un bas-côté ou un chemin tertiaire libre maintenant ?
                 else
                     self.vehicle.ad.trafficYieldModule:log("field park: still no place reachable in the field, waiting on the road")
                     self.state = WaitForCallTask.STATE_WAITING
@@ -291,7 +313,13 @@ function WaitForCallTask:updateFieldPark(dt)
         if backed >= self.backOffDistance or self.backOffTime > self.backOffTimeout
             or (self.backOffTargets ~= nil and target == nil) then
             self.vehicle.ad.trafficYieldModule:log("field park: backed off %.1f m%s", backed, self.backOffTargets ~= nil and " along the route" or "")
-            if self.backOffTargets ~= nil then
+            if self.tertiaryBackOff then
+                -- [FP benne-bord-du-chemin] sortie du chemin tertiaire : vers le point du champ
+                self.tertiaryBackOff = nil
+                self.backOffTargets = nil
+                self.vehicle.ad.specialDrivingModule:releaseVehicle()
+                self:leaveRoadside()
+            elseif self.backOffTargets ~= nil then
                 -- back on the road: the roadside places are looked for again from here
                 self.backOffTargets = nil
                 self.vehicle.ad.specialDrivingModule:releaseVehicle()
@@ -307,7 +335,7 @@ function WaitForCallTask:updateFieldPark(dt)
                 self.retryTime = 0
             end
             self:hold(dt)
-        elseif self.backOffTargets ~= nil and backed > WaitForCallTask.ROUTE_BACK_OFF_MIN
+        elseif self.backOffTargets ~= nil and not self.tertiaryBackOff and backed > WaitForCallTask.ROUTE_BACK_OFF_MIN
             and AutoDrive.checkIsOnField(x, getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z), z) then
             -- 27/10 20:35 (it backed into the field opposite): backing along the route with a
             -- trailer drifts; as soon as the train is on a field again (the one opposite the entrance), it stops there
@@ -342,6 +370,9 @@ function WaitForCallTask:updateFieldPark(dt)
             ADFieldPark.rememberSpot(self.vehicle, self.parkedSpot, self.plannedPath, self.planStart)
             self.moveUpTimer = 0
             self.state = WaitForCallTask.STATE_WAITING
+            if self.parkedSpot ~= nil and (self.parkedSpot.verge or self.parkedSpot.tertiary) then -- [FP benne-bord-du-chemin]
+                self:standOnVerge(self.parkedSpot, self.noPlaceOrigin, not self.noPlaceRoadside)
+            end
             self:hold(dt)
         else
             self.vehicle.ad.drivePathModule:update(dt)
@@ -483,6 +514,7 @@ function WaitForCallTask:planToNextSpot()
         self.retryTime = 0
         if self.waitAtOffFieldPoint ~= nil and self:waitAtOffFieldPoint("aucune place atteignable dans le champ") then return end -- voir WaitForCallTaskOffFieldPoint.lua
         local roadside = self.spots ~= nil and self.spots[1] ~= nil and self.spots[1].roadside
+        if (roadside or self.noPlaceRoadside) and self:startVergeFromHere() then return end -- [FP benne-bord-du-chemin] arrêtée sur le chemin : un bas-côté devant elle
         if self.spotIndex == 1 and not roadside and self.noPlaceRoadside then
             -- already backed off on the road for that reason: just wait and look again later, no more backing off
             return
@@ -504,7 +536,7 @@ function WaitForCallTask:planToNextSpot()
                     print(string.format("[AD-File] %s: aucune place dans le champ pour l'instant, attente au bord de la route avant l'entree", tostring(self.vehicle:getName())))
                 end
                 self:goRoadside(harvester)
-                if self.spots == nil or #self.spots == 0 then
+                if (self.spots == nil or #self.spots == 0) and self.state ~= WaitForCallTask.STATE_VERGE then
                     if not self:startRouteBackOff() then
                         self:startBackOff()
                     end
@@ -744,6 +776,7 @@ end
 -- Fin de la tâche (WaitForCallTask:abort, WaitForCallTask:finished)
 -- ------------------------------------------------------------------------------------------------------------
 function WaitForCallTask:abortFieldPark()
+    self:forgetRoadBlocked() -- [FP benne-bord-du-chemin]
     if ADFieldPark ~= nil then
         ADFieldPark.setParked(self.vehicle, nil)
     end
@@ -754,6 +787,7 @@ function WaitForCallTask:abortFieldPark()
 end
 
 function WaitForCallTask:finishedFieldPark()
+    self:forgetRoadBlocked() -- [FP benne-bord-du-chemin]
     if ADFieldPark ~= nil then
         ADFieldPark.setParked(self.vehicle, nil)
     end
@@ -772,7 +806,7 @@ end
 
 -- nil : le texte d'origine d'AutoDrive (attente de l'appel)
 function WaitForCallTask:getFieldParkI18nInfo()
-    if self.state == WaitForCallTask.STATE_CHECK then
+    if self.state == WaitForCallTask.STATE_CHECK or self.state == WaitForCallTask.STATE_VERGE then
         return "$l10n_AD_task_look_for_spot;"
     elseif self.state == WaitForCallTask.STATE_SEARCHING then
         return "$l10n_AD_task_search_spot;" .. string.format(" (%d s)", self:getStateSeconds())
@@ -788,7 +822,9 @@ function WaitForCallTask:getFieldParkI18nInfo()
     end
     -- waiting
     local spot = self.parkedSpot
-    if spot ~= nil and spot.roadside then
+    if ADFieldPark.isBlockingRoad ~= nil and ADFieldPark.isBlockingRoad(self.vehicle) then
+        return "$l10n_AD_task_wait_blocking;" -- [FP benne-bord-du-chemin]
+    elseif spot ~= nil and spot.roadside then
         return "$l10n_AD_task_wait_roadside;"
     elseif spot ~= nil and spot.aheadVehicle ~= nil then
         local name = spot.aheadVehicle.ad ~= nil and spot.aheadVehicle.ad.stateModule ~= nil and spot.aheadVehicle.ad.stateModule:getName() or "?"

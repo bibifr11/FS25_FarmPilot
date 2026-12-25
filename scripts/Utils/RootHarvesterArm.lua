@@ -82,6 +82,19 @@ ADRootArm.STRIP_SURE = 0.10     -- m : la bande qui passe sous le bras même san
 ADRootArm.INSIDE = 0.10         -- m : bout du bras dans la caisse (ADRootLane.INSIDE quand il est chargé)
 ADRootArm.DEFAULT_EDGE = 1.10   -- m : bord de caisse à cette distance de l'axe de la remorque quand il n'est pas mesuré
 ADRootArm.DEFAULT_BELOW = 0.45  -- m entre le bout du bras et son dessous quand les rayons ne touchent pas le bras
+-- [FP-DEBUT benne-bout-reel-du-bras]
+ADRootArm.END_MAX = 1.0         -- m du point de vidage du jeu vers la machine : le bout réel du bras est cherché jusque-là
+ADRootArm.END_BEYOND = 0.6      -- m au-delà du point de vidage : bras qui va jusque-là = le point de vidage est son bout
+ADRootArm.END_MIN = 0.15        -- m : écart plus petit : le point de vidage est compté comme le bout du bras
+ADRootArm.END_ALONG = 0.6       -- m de part et d'autre du point de vidage, le long de la machine
+ADRootArm.END_LOW = 0.8         -- m sous le point de vidage : le corps de la machine, plus bas, n'est pas compté
+ADRootArm.END_HIGH = 0.6        -- m au-dessus
+ADRootArm.END_SLAB = 0.08       -- m : tranche du bout du bras où sa hauteur est lue
+ADRootArm.END_WAIT = 500        -- ms entre deux mesures
+ADRootArm.END_SAME = 0.03       -- m : deux mesures de suite aussi proches : le bout est gardé pour la partie
+ADRootArm.END_TRIES = 20        -- mesures sans rien trouver, au plus
+ADRootArm.END_LESS = 0.10       -- m : bras trop bas pour cette benne même en haut de sa course : sa place s'écarte d'autant
+-- [FP-FIN benne-bout-reel-du-bras]
 ADRootArm.DEFAULT_TOP = 4.0     -- m : haut de l'attelage quand rien ne le donne
 ADRootArm.PLACE_STOP_MS = 1500  -- ms à l'arrêt sous le bras : benne en place
 ADRootArm.STOP_SPEED = 0.0002   -- m/ms
@@ -395,6 +408,162 @@ function ADRootArm.tipHeight(combine)
     return y - terrainAt(x, z), x, y, z
 end
 
+-- [FP-DEBUT benne-bout-reel-du-bras]
+-- Bout réel du bras. D'où ça vient (24/12, 1.8.0.6, Ventor 4150, vidage de 21:53) : le jeu fait tomber la récolte au
+-- point de vidage (AutoDrive.getDischargeNode), et la place de la benne se réglait sur lui. Sur la Ventor il est dans
+-- le vide, à 5,83 m de l'axe, alors que le bras s'arrête à 5,12 m (mesuré sur ses collisions, VehicleSense.lua) : la
+-- caisse, à 5,70 m, restait 58 cm après la buse. Sur la Varitron le bras (5,04 m) va plus loin que le point de vidage
+-- (4,78 m) : rien ne change.
+-- Le bout est cherché sur les collisions de la machine, du point de vidage vers elle, à la hauteur du bras ; il est
+-- gardé dans le repère du point de vidage (les deux bougent avec le dernier élément du bras) : juste dans toutes les
+-- positions du bras, essayées ou réelles.
+local function ownMask()
+    return (CollisionFlag.VEHICLE or 0) + (CollisionFlag.DYNAMIC_OBJECT or 0)
+end
+
+ADRootArm.touch = {}
+function ADRootArm.touch:onArm(id)
+    local node = id
+    for _ = 1, 12 do
+        if node == nil or node == 0 then
+            return true
+        end
+        local object = g_currentMission:getNodeObject(node)
+        if object ~= nil then
+            if object ~= self.combine and rootOf(object) ~= self.root then
+                return true
+            end
+            local game = FieldWorkTaskGame
+            if game ~= nil and game.isTriggerNode ~= nil and game.isTriggerNode(id) == true then
+                return true
+            end
+            self.found = true
+            return false
+        end
+        node = getParent(node)
+    end
+    return true
+end
+
+-- la machine a-t-elle quelque chose entre a0 et a1 m de son axe (côté side), y0 et y1, z0 et z1 (repère de root) ?
+function ADRootArm.armIn(combine, root, side, a0, a1, y0, y1, z0, z1)
+    local r = ADRootArm.touch
+    r.combine, r.root, r.found = combine, rootOf(combine), false
+    local x, y, z = localToWorld(root, side * (a0 + a1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    local rx, ry, rz = getWorldRotation(root)
+    overlapBox(x, y, z, rx, ry, rz, (a1 - a0) / 2, (y1 - y0) / 2, (z1 - z0) / 2, "onArm", r, ownMask(), true, true, true, true)
+    r.combine, r.root = nil, nil
+    return r.found
+end
+
+-- une mesure : de combien le bras s'arrête avant le point de vidage, et la hauteur de son bout ; nil : rien trouvé
+function ADRootArm.readEnd(combine, root, side, a, y, z)
+    local y0, y1, z0, z1 = y - ADRootArm.END_LOW, y + ADRootArm.END_HIGH, z - ADRootArm.END_ALONG, z + ADRootArm.END_ALONG
+    if ADRootArm.armIn(combine, root, side, a, a + ADRootArm.END_BEYOND, y0, y1, z0, z1) then
+        return 0, y
+    end
+    local free, hit = 0, ADRootArm.END_MAX
+    if not ADRootArm.armIn(combine, root, side, a - hit, a, y0, y1, z0, z1) then
+        return nil
+    end
+    for _ = 1, 8 do
+        local mid = (free + hit) / 2
+        if ADRootArm.armIn(combine, root, side, a - mid, a, y0, y1, z0, z1) then
+            hit = mid
+        else
+            free = mid
+        end
+    end
+    -- hauteur du bout : du bas au haut de ce qui est dans sa première tranche
+    local from, to = a - hit - ADRootArm.END_SLAB, a
+    local low, some = y0, y1
+    for _ = 1, 7 do
+        local mid = (low + some) / 2
+        if ADRootArm.armIn(combine, root, side, from, to, y0, mid, z0, z1) then
+            some = mid
+        else
+            low = mid
+        end
+    end
+    local high, any = y1, y0
+    for _ = 1, 7 do
+        local mid = (high + any) / 2
+        if ADRootArm.armIn(combine, root, side, from, to, mid, y1, z0, z1) then
+            any = mid
+        else
+            high = mid
+        end
+    end
+    return hit, (some + any) / 2
+end
+
+-- machine dépliée, bras sorti, benne appelée : mesuré jusqu'à deux réponses pareilles, puis gardé
+function ADRootArm.findEnd(combine, t)
+    local ad = combine.ad
+    local tip, root = AutoDrive.getDischargeNode(combine), AutoDrive.getPipeRoot(combine)
+    if tip == nil or root == nil or overlapBox == nil or CollisionFlag == nil or getWorldRotation == nil then
+        return
+    end
+    local e = ad.fpArmEnd
+    if e == nil or e.tip ~= tip then
+        e = { tip = tip, tries = 0 }
+        ad.fpArmEnd = e
+    end
+    if e.done or e.tries >= ADRootArm.END_TRIES or (e.t ~= nil and t >= e.t and t - e.t < ADRootArm.END_WAIT) then
+        return
+    end
+    e.t = t
+    local wx, wy, wz = getWorldTranslation(tip)
+    local x, y, z = worldToLocal(root, wx, wy, wz)
+    local side, a = x >= 0 and 1 or -1, math.abs(x)
+    if a < ADRootArm.END_MAX + 1 then
+        return -- bras dans l'axe : pas encore sorti
+    end
+    local back, height = ADRootArm.readEnd(combine, root, side, a, y, z)
+    if back == nil then
+        e.tries, e.ex = e.tries + 1, nil
+        if e.tries >= ADRootArm.END_TRIES then
+            log("%s : bout réel du bras pas trouvé à moins de %.1f m du point de vidage : la benne se place d'après le point de vidage du jeu",
+                vehicleName(combine), ADRootArm.END_MAX)
+        end
+        return
+    end
+    local px, py, pz = localToWorld(root, side * (a - back), height, z)
+    local ex, ey, ez = worldToLocal(tip, px, py, pz)
+    if e.ex ~= nil and math.abs(ex - e.ex) <= ADRootArm.END_SAME and math.abs(ey - e.ey) <= ADRootArm.END_SAME and math.abs(ez - e.ez) <= ADRootArm.END_SAME then
+        e.done, e.back = true, back
+        log("%s : bras mesuré jusqu'à son bout réel : %s%.2f m de l'axe de la machine, point de vidage du jeu à %.2f m : %s", vehicleName(combine),
+            back <= 0 and "au moins " or "", a - back, a,
+            back < ADRootArm.END_MIN and "la benne se place d'après le point de vidage" or string.format("la buse s'arrête %.0f cm avant, la benne se place d'après elle", back * 100))
+    end
+    e.ex, e.ey, e.ez = ex, ey, ez
+end
+
+-- m entre le point de vidage du jeu et le bout réel du bras, en travers de la machine, bras tel qu'il est ; 0 : le même
+function ADRootArm.endBack(combine)
+    local e = combine.ad ~= nil and combine.ad.fpArmEnd or nil
+    if e == nil or not e.done or e.back < ADRootArm.END_MIN or e.tip ~= AutoDrive.getDischargeNode(combine) then
+        return 0
+    end
+    local root = AutoDrive.getPipeRoot(combine)
+    local tx = localToLocal(e.tip, root, 0, 0, 0)
+    local ex = localToLocal(e.tip, root, e.ex, e.ey, e.ez)
+    return math.max(0, math.min(ADRootArm.END_MAX, tx >= 0 and tx - ex or ex - tx) - (e.less or 0))
+end
+
+-- Près de la machine le bras est plus bas : en haut de sa course et encore trop bas pour cette benne, elle ne pourrait pas
+-- s'engager. Sa place s'écarte alors de END_LESS à la fois, au plus jusqu'au point de vidage du jeu (la place d'avant)
+function ADRootArm.giveRoom(combine, st)
+    if st.phase ~= "arrive" or st.leaving or ADRootArm.endBack(combine) <= 0 then
+        return false
+    end
+    local e = combine.ad.fpArmEnd
+    e.less = (e.less or 0) + ADRootArm.END_LESS
+    st.tUnder = nil -- dessous du bras relu tout de suite, à la nouvelle place
+    return true
+end
+-- [FP-FIN benne-bout-reel-du-bras]
+
 -- De combien le bras descend, du bout vers la machine, sur ses BELOW_IN premiers mètres : d'après les axes de ses
 -- éléments, lus sur les noeuds. Sert entre deux mesures par rayons, et pour une position seulement essayée (que les
 -- rayons ne voient pas) : dessous du bras = bout du bras - (st.b0 + drop), st.b0 recalé à chaque mesure.
@@ -404,12 +573,13 @@ function ADRootArm.drop(combine, st)
     local out = tx >= 0 and 1 or -1
     local drop = 0
     local ps, py = 0, ty -- point d'avant : distance vers la machine depuis le bout du bras, hauteur
+    local far = ADRootArm.BELOW_IN + ADRootArm.endBack(combine) -- [FP benne-bout-reel-du-bras] depuis le bout réel
     for _, tool in ipairs(st.chain) do
         local x, y = localToLocal(tool.t.node, base, 0, 0, 0)
         local s = (tx - x) * out
         if s > ps then
-            if s >= ADRootArm.BELOW_IN then
-                drop = math.max(drop, ty - (py + (y - py) * (ADRootArm.BELOW_IN - ps) / (s - ps)))
+            if s >= far then
+                drop = math.max(drop, ty - (py + (y - py) * (far - ps) / (s - ps)))
                 break
             end
             drop = math.max(drop, ty - y)
@@ -439,7 +609,7 @@ function ADRootArm.measureBelow(combine, st)
     local low = nil
     -- de BELOW_IN vers la machine (la ridelle d'une benne décalée de STRIP_WIDE reste dans cette partie) à BELOW_OUT
     -- au-delà du bout
-    local first, last = -math.floor(ADRootArm.BELOW_IN / 0.1 + 0.5), math.floor(ADRootArm.BELOW_OUT / 0.1 + 0.5)
+    local first, last = -math.floor((ADRootArm.BELOW_IN + ADRootArm.endBack(combine)) / 0.1 + 0.5), math.floor(ADRootArm.BELOW_OUT / 0.1 + 0.5) -- [FP benne-bout-reel-du-bras]
     for i = first, last do
         for k = -2, 2 do
             local wx, _, wz = localToWorld(root, lx + out * i * 0.1, ly, lz + k * 0.25)
@@ -493,7 +663,7 @@ function ADRootArm.measureLive(combine, st)
             a = a + ADRootArm.SCAN_FINE
         end
     end
-    for _, a in ipairs({ math.abs(lx) - 0.6, math.abs(lx) + 0.3 }) do
+    for _, a in ipairs({ math.abs(lx) - ADRootArm.endBack(combine) - 0.6, math.abs(lx) + 0.3 }) do -- [FP benne-bout-reel-du-bras]
         local k = -ADRootArm.LIVE_ALONG
         while k <= ADRootArm.LIVE_ALONG + 0.0001 do
             down(a, k)
@@ -763,6 +933,9 @@ function ADRootArm.newUnloader(combine, st, unloader, t)
     st.phase, st.stopT, st.goneT, st.clear, st.why, st.lowering = "arrive", nil, nil, nil, nil, nil
     st.leaving, st.rising, st.holdHere, st.latchTop, st.calmT, st.top = nil, nil, nil, nil, nil, nil
     st.status, st.pending = nil, nil
+    if combine.ad.fpArmEnd ~= nil then
+        combine.ad.fpArmEnd.less = nil -- [FP benne-bout-reel-du-bras] une autre benne : sa place repart du bout réel
+    end
 end
 
 function ADRootArm.take(combine, unloader, t, dist)
@@ -832,6 +1005,11 @@ local function note(combine, st, t, status, top)
         log("%s : %s (dessous du bras %.2f m, bande de la benne %.2f m) : la benne %s ne s'engage pas sous le bras", name,
             tostring(st.why), st.under, top, benne)
     elseif status == "en position" then
+        local less = combine.ad ~= nil and combine.ad.fpArmEnd ~= nil and combine.ad.fpArmEnd.less or nil
+        if less ~= nil and st.lessSaid ~= less then
+            st.lessSaid = less
+            log("%s : bras trop bas près de la machine pour la benne %s : sa place est écartée de %.0f cm", name, benne, less * 100)
+        end
         log("%s : bras en position pour la benne %s%s : dessous à %.2f m du sol (voulu %.2f m ; haut de l'attelage %.2f m, bande sous le bras %s m%s)%s",
             name, benne, st.phase == "place" and " en place" or (st.leaving and " qui repart" or " qui arrive"), st.under, st.need, st.hAll, meters(st.hWide),
             st.phase == "place" and string.format(", autour du bras ici %.2f m", st.top) or "",
@@ -909,6 +1087,7 @@ function ADRootArm.hold(combine, st, dt, t)
         st.clear, st.why = false, "le bras monte"
     elseif atTop and st.solid and st.under < sure + ADRootArm.MIN_CLEAR then
         st.clear = false
+        ADRootArm.giveRoom(combine, st) -- [FP benne-bout-reel-du-bras]
         st.why = string.format(#st.tools == 0 and "bras %.2f m trop bas, et aucun de ses éléments n'est commandé (le lever à la main)"
             or (st.frozen and "bras %.2f m trop bas, un de ses éléments est tenu bloqué par le jeu" or "bras en haut de sa course, %.2f m trop bas"),
             sure + ADRootArm.MIN_CLEAR - st.under)
@@ -949,6 +1128,9 @@ function ADRootArm.update(combine, unloader, dt)
     local working = ADRootHarvester.isRoot(combine) and ADRootHarvester.isWorking(combine)
     local dist = unloader ~= nil and distanceBetween(unloader, combine) or math.huge
     local t = now()
+    if working and unloader ~= nil then
+        ADRootArm.findEnd(combine, t) -- [FP benne-bout-reel-du-bras]
+    end
     if st == nil then
         if not working or dist > ADRootArm.NEAR then
             return

@@ -629,10 +629,10 @@ function GM:pipeTapisBox(bar, root)
     local bx, by, bz = localToWorld(root, bar[4], bar[5], bar[6])
     local dx, dy, dz = bx - ax, by - ay, bz - az
     local len = sqrt(dx * dx + dz * dz)
-    if len < 0.5 then
+    local l3 = sqrt(len * len + dy * dy)
+    if l3 < 0.5 then -- [FP Capteur-bras-suit] longueur en pente : un bras relevé est presque vertical
         return nil
     end
-    local l3 = sqrt(len * len + dy * dy)
     return { cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = (az + bz) / 2, rx = -math.atan2(dy, len), ry = math.atan2(dx, dz),
         ux = dx / l3, uy = dy / l3, uz = dz / l3, hl = l3 / 2 }
 end
@@ -657,7 +657,9 @@ function GM:pipeBarHit(bar, root, color)
     self.pipeHitName = nil
     overlapBox(t.cx + t.ux * h, t.cy + t.uy * h, t.cz + t.uz * h, t.rx, t.ry, 0, hw, FieldWorkTaskPipe.BAR_HALF_Y, t.hl + h, "pipeCb", self, mask, true, true, true, true)
     local hit = self.pipeHitName ~= nil
-    self:pipeTapisDraw(t, hit and 1 or color[1], hit and 0 or color[2], hit and 0 or color[3])
+    if color ~= nil then
+        self:pipeTapisDraw(t, hit and 1 or color[1], hit and 0 or color[2], hit and 0 or color[3])
+    end
     return self.pipeHitName
 end
 -- [FP-FIN Capteur-boite-buse]
@@ -677,7 +679,10 @@ function GM:pipeAheadUpdate(bar, root, name)
             local bx, by, bz = localToWorld(root, b.lx, b.ly, b.lz)
             local fx, _, fz = localToWorld(root, 0, b.ly, 1)
             local ox, _, oz = localToWorld(root, 0, b.ly, 0)
-            DebugUtil.drawOverlapBox(bx, by, bz, 0, math.atan2(fx - ox, fz - oz), 0, b.ex, b.ey, b.ez, 1, b.hit and 0 or 0.6, 0)
+            local r, g, bl = GM.sensorColor("bras", b.hit) -- [FP Capteurs-familles]
+            DebugUtil.drawOverlapBox(bx, by, bz, 0, math.atan2(fx - ox, fz - oz), 0, b.ex, b.ey, b.ez, r, g, bl)
+            local tx, ty, tz = localToWorld(root, b.lx, b.ly + b.ey + 0.3, b.lz + b.ez)
+            GM.sensorLabel(self.vehicle, "zone bras", tx, ty, tz, "Zone du bras", "bras", b.hit)
         end
         return
     end
@@ -687,6 +692,10 @@ function GM:pipeAheadUpdate(bar, root, name)
     local ex, ez = bar[4], bar[6]
     local side = ex >= 0 and 1 or -1
     local xIn, xOut = min(ix * side, ex * side), max(ix * side, ex * side) + FPp.CROWN
+    local up = self.pipeRaised ~= nil and self:pipeRaised()
+    if up then
+        xIn = 0 -- [FP Capteur-bras-suit] bras relevé au-dessus de la machine : regardé depuis l'axe
+    end
     local zFront = max(iz, ez) + FPp.BAR_HALF + FPp.CROWN
     local lcx, lcz = side * (xIn + xOut) / 2, zFront + FPp.AHEAD / 2
     local cy = (bar[2] + bar[5]) / 2
@@ -701,7 +710,8 @@ function GM:pipeAheadUpdate(bar, root, name)
     self.pipeAheadBox = { lx = lcx, ly = cy, lz = lcz, ex = (xOut - xIn) / 2, ey = hy, ez = FPp.AHEAD / 2, hit = self.pipeHitName ~= nil }
     if debugOn() and DebugUtil ~= nil and DebugUtil.drawOverlapBox ~= nil then
         local hit = self.pipeHitName ~= nil
-        DebugUtil.drawOverlapBox(wx, wy, wz, 0, ry, 0, (xOut - xIn) / 2, hy, FPp.AHEAD / 2, hit and 1 or 1, hit and 0 or 0.6, 0)
+        local r, g, bl = GM.sensorColor("bras", hit) -- [FP Capteurs-familles]
+        DebugUtil.drawOverlapBox(wx, wy, wz, 0, ry, 0, (xOut - xIn) / 2, hy, FPp.AHEAD / 2, r, g, bl)
     end
     if self.pipeHitName == nil then
         return
@@ -756,8 +766,9 @@ function GM:pipeAheadUpdate(bar, root, name)
     local lead = (bwx - px) * phx + (bwz - pz) * phz
     if now - (self.pipeAheadLogAt or -1e9) >= 1000 then
         self.pipeAheadLogAt = now
-        print(string.format("[FP-Plan] %s : bras de vidange : %s vu à %.1f m devant le bras, bord intérieur à %.1f m de l'axe (bout du bras à %.1f m) : écart de %.1f m demandé",
-            name, tostring(self.pipeHitName), lz - (max(iz, ez) + FPp.BAR_HALF), lx, abs(ex), max(need, 0)))
+        print(string.format("[FP-Plan] %s : bras de vidange : %s vu à %.1f m devant le bras, bord intérieur à %.1f m de l'axe (bout du bras à %.1f m) : écart de %.1f m demandé%s",
+            name, tostring(self.pipeHitName), lz - (max(iz, ez) + FPp.BAR_HALF), lx, abs(ex), max(need, 0),
+            up and string.format(" (bras relevé, regardé de %.1f à %.1f m de haut)", cy - hy, cy + hy) or "")) -- [FP Capteur-bras-suit]
     end
     if need > 0 then
         -- [FP Ecart-mesure-ligne] bord intérieur de l'obstacle (monde) et portée du bras : l'écart est recalculé sur la
@@ -803,7 +814,8 @@ function GM:pipeSideScan(bar, root, name)
     local rays = self.pipeSideRays
     if rays ~= nil and debugOn() and drawDebugLine ~= nil then
         for _, r in ipairs(rays) do
-            drawDebugLine(r[1], r[2], r[3], r[7] and 1 or 0, r[7] and 0 or 1, 0, r[4], r[5], r[6], r[7] and 1 or 0, r[7] and 0 or 1, 0)
+            local cr, cg, cb = GM.sensorColor("bras", r[7]) -- [FP Capteurs-familles]
+            drawDebugLine(r[1], r[2], r[3], cr, cg, cb, r[4], r[5], r[6], cr, cg, cb)
         end
     end
     if now - (self.pipeSideAt or -1e9) < FPp.SIDE_MS or abs(self:speed()) < FPp.MIN_KMH or CollisionFlag == nil
@@ -827,6 +839,9 @@ function GM:pipeSideScan(bar, root, name)
     -- hauteur que le bras balaie ; plus bas (muret, clôture que le bras survole) ne compte pas
     local hyB = FPp.BAR_HALF_Y + abs(bar[5] - bar[2]) / 2
     local heights = { yBar - hyB, yBar, yBar + hyB }
+    if self.pipeRaised ~= nil and self:pipeRaised() then
+        heights = { yBar - hyB, yBar - hyB / 2, yBar, yBar + hyB / 2, yBar + hyB } -- [FP Capteur-bras-suit] bras relevé : plus haut, plus de rayons
+    end
     local x0 = 0.3
     local dx, _, dz = localDirectionToWorld(root, side, 0, 0)
     local dl = sqrt(dx * dx + dz * dz)
@@ -1061,7 +1076,7 @@ function GM:pipeContactUpdate()
         if debugOn() then -- [FP Capteur-boite-buse] boîte qui suit le tapis pendant qu'il bouge (dessin seul)
             local bm, rm = self:pipeBar()
             if bm ~= nil then
-                self:pipeTapisDraw(self:pipeTapisBox(bm, rm), 0, 1, 1)
+                self:pipeTapisDraw(self:pipeTapisBox(bm, rm), GM.sensorColor("machine")) -- [FP Capteurs-familles]
             end
         end
         return
@@ -1070,7 +1085,11 @@ function GM:pipeContactUpdate()
     if bar == nil then
         return
     end
-    local hit = self:pipeBarHit(bar, root, { 0, 1, 0 })
+    local hit = self:pipeBarHit(bar, root, GM.SENSOR_COLORS.machine) -- [FP Capteurs-familles]
+    if debugOn() then
+        local lx, ly, lz = localToWorld(root, bar[4], bar[5] + 0.5, bar[6])
+        GM.sensorLabel(self.vehicle, "bras", lx, ly, lz, string.format("Bras : %.1f m de haut", bar[5]), "machine", hit ~= nil)
+    end
     self:pipeSideScan(bar, root, name) -- [FP Capteur-distance-cote] aussi pendant l'écart et au retour sur la ligne
     if hit == nil then
         self:pipeAheadUpdate(bar, root, name) -- [FP Bras-vidange-ecart]
@@ -1078,7 +1097,9 @@ function GM:pipeContactUpdate()
     if debugOn() and now - (self.pipeLogAt or -1e9) >= FieldWorkTaskPipe.LOG_MS then
         self.pipeLogAt = now
         print(string.format("[FP-Capteur] %s : bras de vidange sorti, barre de %.1f m (+%.1f m couronne) : %s", name,
-            sqrt((bar[4] - bar[1]) ^ 2 + (bar[6] - bar[3]) ^ 2), FieldWorkTaskPipe.CROWN or 0, hit ~= nil and ("contact " .. tostring(hit)) or "rien"))
+            sqrt((bar[4] - bar[1]) ^ 2 + (bar[6] - bar[3]) ^ 2), FieldWorkTaskPipe.CROWN or 0, hit ~= nil and ("contact " .. tostring(hit)) or "rien")
+            .. string.format(" ; pied à %.1f m de l'axe et %.1f m de haut, bout à %.1f m et %.1f m%s", abs(bar[1]), bar[2], abs(bar[4]), bar[5],
+                self.pipeFold ~= nil and (self.pipeFoldArm ~= nil and ", bras relevé" or ", tapis replié (place dépliée lue)") or "")) -- [FP Capteur-bras-suit]
     end
     -- [FP Bras-vidange-ecart] (16/12, 1.7.1.1 : Varitron 470 « bras état 1 (visé 1, 1 états) » : le tapis n'a qu'un
     -- état dans le jeu, il ne se rentre pas) bras à un seul état : pas d'ordre de rentrer, seul l'écart le protège

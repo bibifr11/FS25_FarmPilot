@@ -257,7 +257,8 @@ local function makeSettings(fieldNum, profile, entry, opts, vehicle)
             id = id .. "#" .. i
         end
         vehicles[i] = {id = id, width = tonumber(widths[i]) or profile.width, offsetX = profile.offsetX or 0, hitch = profile.hitch,
-            frontMarker = profile.frontMarker, backMarker = profile.backMarker, canReverse = profile.canReverse ~= false, tractorRadius = profile.tractorRadius, tractorWidth = profile.tractorWidth }
+            frontMarker = profile.frontMarker, backMarker = profile.backMarker, canReverse = profile.canReverse ~= false, tractorRadius = profile.tractorRadius, tractorWidth = profile.tractorWidth,
+            bodyRear = profile.bodyRear } -- [FP ventor-recul-entree]
         toolIds[i] = id
     end
     local count = opts.headlands or FPPlanPreview.HEADLANDS_BY_KIND[profile.kind] or 2

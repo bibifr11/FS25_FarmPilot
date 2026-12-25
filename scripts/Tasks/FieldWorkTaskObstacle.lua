@@ -76,6 +76,8 @@ T.BACKOFF_ARC_ANGLE = math.rad(30) -- attelage visé au plus pendant un dégagem
 -- [FP-FIN Degagement-braque 1.6.5.5]
 T.BACKOFF_SAME = 5          -- m : obstacle revu à moins de ça du précédent = le même (plafond des reculs gardé)
 T.RETRY = 10000             -- ms entre deux essais quand rien ne passe
+T.BLOCK_TRIES = 3           -- [FP alerte-vraiment-bloque] essais de suite sans bouger avant le message d'obstacle
+T.BLOCK_MOVE = 1            -- [FP alerte-vraiment-bloque] m : en dessous, la machine n'a pas bougé
 T.MAX_TRIES = 2             -- essais (calcul, puis après recul) avant de rester sur place
 T.ALIGN_MAX = math.rad(10)  -- outil traîné plus en biais que ça : pas de manœuvre recalculée (chemin)
 
@@ -125,6 +127,16 @@ function T:onObstacle(o)
     if o == nil then
         return
     end
+-- [FP-DEBUT arracheuse-angle-recul-place]
+    -- objet derrière pendant un recul du nettoyage de l'angle : la suite part d'ici si le recul est assez long
+    if self.angleShortBack ~= nil and self:angleShortBack(string.format("objet derrière en (%.1f, %.1f)", o.x or 0, o.z or 0)) then
+        if math.abs(self.io:speed()) <= FieldWorkTask.STOPPED_KMH then
+            self.obs = nil
+            self:endLeg()
+        end
+        return
+    end
+-- [FP-FIN arracheuse-angle-recul-place]
     local inTurn = self:inManeuver() or (self.leg ~= nil and self.leg.virtual)
     self.obs = { o = o, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = inTurn, tries = 0, backedOff = false, idx = self.idx }
     -- obstacle à plus de BACKOFF_SAME m du dernier : reculs de dégagement recomptés (le même obstacle revu garde le plafond)
@@ -320,6 +332,9 @@ function T:onLiveTurn(b0, b1, name)
     self.obs = { o = nil, invalid = { b0 = b0, b1 = b1 }, live = true, t0 = self.io:now(), lastSeen = self.io:now(), inTurn = true, tries = 0,
         backedOff = false, idx = b0 }
     if self.cornerClean ~= nil and self:cornerClean(b0, b1) then -- [FP arracheuse-nettoyage-angle]
+        return
+    end
+    if self.innerLong ~= nil and self:innerLong() and self:innerLaunch(b0, b1, true) then -- [FP arracheuse-angle-rentrant-direct]
         return
     end
     if self.liveAngleAt ~= nil and self:liveAngleAt(b0) and self:liveAngleGo(b0, b1) then -- [FP angles-toutes-machines]
@@ -588,6 +603,10 @@ T.ANGLE_OVERLAP = 0.1   -- m : recouvrement entre passe 1 et passe 2
 T.ANGLE_STEP = 0.25     -- m : pas des points calculés
 T.ANGLE_AFTER = 2       -- m : droite après le virage avant de rejoindre le plan
 T.ANGLE_LEN_K = 2       -- [FP arracheuse-angle-longueur] (19/12) départ des passes : au moins ça x la longueur de la machine avant l'angle
+T.ANGLE_SHORT_LANE = 2  -- m : [FP arracheuse-angle-recul-place] recul raccourci : passe 2 sur sa ligne au moins à ça de l'angle
+T.ANGLE_SHORT_SIDE = 0.3 -- m : [FP arracheuse-angle-recul-place] coupe comptée sur la ligne du tour à moins de ça de côté
+T.ANGLE_SHORT_AGAIN = 2 -- m : [FP arracheuse-angle-recul-place] suite pas trouvée d'ici : nouvel essai après ça de recul
+T.ANGLE_REAR = 5        -- m au moins : [FP arracheuse-angle-recul-place] arrière de la machine derrière le point de conduite
 
 -- distance jusqu'au bord pour la coupe (coins avant de la coupe sur le champ, hors obstacles) depuis c, cap u
 function T:angleEdge(cx, cz, ux, uz, half)
@@ -803,86 +822,135 @@ function T:cornerClean(b0, b1)
     if fin1 >= T.ROOT_FINISH_MIN then
         p1[#p1 + 1] = P(e1 + fin1, 0)
     end
-    -- passe 2 : courbe de décalage depuis le départ des passes, puis droite au bord
-    local p2 = {}
-    s = -Lb
-    while s < -Lb + Ls do
-        local t = (s + Lb) / Ls
-        p2[#p2 + 1] = P(s, d * (1 - math.cos(math.pi * t)) / 2)
-        s = s + T.ANGLE_STEP
-    end
-    local c2 = P(-Lb + Ls, d)
+-- [FP-DEBUT arracheuse-angle-recul-place]
+    -- recul le plus court : passe 2 sur sa ligne ANGLE_SHORT_LANE m avant l'angle, reprise en entier avant l'angle
+    local turnA = math.acos(F.clamp(ux * vx + uz * vz, -1, 1))
+    local tanMin = R * math.tan(math.min(turnA, math.rad(170)) / 2) + 1 -- le virage de la reprise commence devant la coupe
+    local LbMin = math.min(Lb, math.max(Ls + T.ANGLE_SHORT_LANE, R + 1, tanMin))
+    -- passe 2 et reprise depuis un départ à Lb m avant l'angle ; lat : écart de la coupe à la ligne du tour au départ de
+    -- la reprise (recul de la passe 2 raccourci)
+    local function rest(Lb, lat)
+        local side0 = lat or 0
+        local back0 = side0 > 0 and math.pi * math.sqrt(side0 * R / 2) or 0 -- retour sur la ligne du tour, au rayon R au plus
+        local function latAt(s)
+            local t = back0 > 0 and (s + Lb) / back0 or 1
+            return t < 1 and side0 * (1 + math.cos(math.pi * t)) / 2 or 0
+        end
+        -- passe 2 : courbe de décalage depuis le départ des passes, puis droite au bord
+        local p2 = {}
+        s = -Lb
+        while s < -Lb + Ls do
+            local t = (s + Lb) / Ls
+            p2[#p2 + 1] = P(s, d * (1 - math.cos(math.pi * t)) / 2)
+            s = s + T.ANGLE_STEP
+        end
+        local c2 = P(-Lb + Ls, d)
 -- [FP-DEBUT arracheuse-angle-passe2-bout]
-    -- (20/12, Varitron champ 56, points 680 et 700 : « passe 2 bord -2.0 m ») le bord était mesuré au plus 20 m
-    -- (ANGLE_EDGE_MAX) depuis la fin de la courbe de décalage, à 22 m avant l'angle depuis le départ à 2 x la longueur :
-    -- la passe 2 s'arrêtait avant l'angle. Mesure depuis au plus 5 m avant l'angle, sur la passe 2 (même sondage)
-    local sM = math.max(-Lb + Ls, -5)
-    local cM = P(sM, d)
-    local edge2 = sM + self:angleEdge(cM.x, cM.z, ux, uz, half)
-    log("%s : nettoyage de l'angle : passe 2 bord mesuré depuis %.1f m avant l'angle : %.1f m", self:name(), -sM, edge2)
+        -- (20/12, Varitron champ 56, points 680 et 700 : « passe 2 bord -2.0 m ») le bord était mesuré au plus 20 m
+        -- (ANGLE_EDGE_MAX) depuis la fin de la courbe de décalage, à 22 m avant l'angle depuis le départ à 2 x la longueur :
+        -- la passe 2 s'arrêtait avant l'angle. Mesure depuis au plus 5 m avant l'angle, sur la passe 2 (même sondage)
+        local sM = math.max(-Lb + Ls, -5)
+        local cM = P(sM, d)
+        local edge2 = sM + self:angleEdge(cM.x, cM.z, ux, uz, half)
+        log("%s : nettoyage de l'angle : passe 2 bord mesuré depuis %.1f m avant l'angle : %.1f m", self:name(), -sM, edge2)
 -- [FP-FIN arracheuse-angle-passe2-bout]
-    local e2 = math.min(edge2, half)
-    while s < e2 do
-        p2[#p2 + 1] = P(s, d)
-        s = s + T.ANGLE_STEP
-    end
-    p2[#p2 + 1] = P(e2, d)
-    local fin2 = math.min(self:rootFinishFree(P(e2, d).x - ux * fm, P(e2, d).z - uz * fm, ux, uz, back + T.ROOT_FINISH_OVER), math.max(0, edge2 - e2))
-    if fin2 >= T.ROOT_FINISH_MIN then
-        p2[#p2 + 1] = P(e2 + fin2, d)
-    end
-    -- reprise : droite jusqu'à R avant l'angle, virage au rayon R vers le côté suivant, droite, puis le plan
-    local turn = math.acos(F.clamp(ux * vx + uz * vz, -1, 1)) -- angle de l'angle (rad)
-    local n = math.max(4, math.ceil(R * turn / T.ANGLE_STEP))
-    -- arc tangent aux deux côtés : centre à R de chaque côté
-    local tanL = R * math.tan(math.min(turn, math.rad(170)) / 2)
-    local sx, sz = b.x - ux * tanL, b.z - uz * tanL
+        local e2 = math.min(edge2, half)
+        while s < e2 do
+            p2[#p2 + 1] = P(s, d)
+            s = s + T.ANGLE_STEP
+        end
+        p2[#p2 + 1] = P(e2, d)
+        local fin2 = math.min(self:rootFinishFree(P(e2, d).x - ux * fm, P(e2, d).z - uz * fm, ux, uz, back + T.ROOT_FINISH_OVER), math.max(0, edge2 - e2))
+        if fin2 >= T.ROOT_FINISH_MIN then
+            p2[#p2 + 1] = P(e2 + fin2, d)
+        end
+        -- reprise : droite jusqu'à R avant l'angle, virage au rayon R vers le côté suivant, droite, puis le plan
+        local turn = math.acos(F.clamp(ux * vx + uz * vz, -1, 1)) -- angle de l'angle (rad)
+        local n = math.max(4, math.ceil(R * turn / T.ANGLE_STEP))
+        -- arc tangent aux deux côtés : centre à R de chaque côté
+        local tanL = R * math.tan(math.min(turn, math.rad(170)) / 2)
+        local sx, sz = b.x - ux * tanL, b.z - uz * tanL
 -- [FP-DEBUT arracheuse-angle-trace]
-    do
-        local q = P(-tanL, 0)
-        sx, sz = q.x, q.z
-    end
+        do
+            local q = P(-tanL, 0)
+            sx, sz = q.x, q.z
+        end
 -- [FP-FIN arracheuse-angle-trace]
-    local cx, cz = sx + ix * R, sz + iz * R
-    p3 = {}
-    s = -Lb
-    while s < -tanL do
-        p3[#p3 + 1] = P(s, 0)
-        s = s + T.ANGLE_STEP
-    end
-    local ex, ez = b.x + vx * tanL, b.z + vz * tanL
-    local a0 = math.atan2(sz - cz, sx - cx)
-    local da = math.atan2(ez - cz, ex - cx) - a0
-    da = (da + math.pi) % (2 * math.pi) - math.pi -- plus court, du début à la fin du virage
-    for k = 0, n do
-        local ang = a0 + da * k / n
-        p3[#p3 + 1] = { x = cx + R * math.cos(ang), z = cz + R * math.sin(ang) }
-    end
-    -- point du plan où reprendre : premier point du côté suivant au-delà de la fin du virage + ANGLE_AFTER
-    local join = nil
-    for k = ni, math.min(#self.wps, ni + 60) do
-        local w = self.wps[k]
-        if w.reverse or F.isManeuverPoint(w) then
-            break
+        local cx, cz = sx + ix * R, sz + iz * R
+        local p3 = {}
+        s = -Lb
+        while s < -tanL do
+            p3[#p3 + 1] = P(s, latAt(s))
+            s = s + T.ANGLE_STEP
         end
-        if (w.x - b.x) * vx + (w.z - b.z) * vz >= tanL + T.ANGLE_AFTER then
-            join = k
-            break
+        local ex, ez = b.x + vx * tanL, b.z + vz * tanL
+        local a0 = math.atan2(sz - cz, sx - cx)
+        local da = math.atan2(ez - cz, ex - cx) - a0
+        da = (da + math.pi) % (2 * math.pi) - math.pi -- plus court, du début à la fin du virage
+        for k = 0, n do
+            local ang = a0 + da * k / n
+            p3[#p3 + 1] = { x = cx + R * math.cos(ang), z = cz + R * math.sin(ang) }
         end
+        -- point du plan où reprendre : premier point du côté suivant au-delà de la fin du virage + ANGLE_AFTER
+        local join = nil
+        for k = ni, math.min(#self.wps, ni + 60) do
+            local w = self.wps[k]
+            if w.reverse or F.isManeuverPoint(w) then
+                break
+            end
+            if (w.x - b.x) * vx + (w.z - b.z) * vz >= tanL + T.ANGLE_AFTER then
+                join = k
+                break
+            end
+        end
+        if join == nil then
+            log("%s : nettoyage de l'angle : côté suivant trop court (moins de %.1f m), arrêt du plan comme avant", self:name(), tanL + T.ANGLE_AFTER)
+            return nil
+        end
+        local jw = self.wps[join]
+        local s3 = 0.5
+        while s3 < (jw.x - ex) * vx + (jw.z - ez) * vz do
+            p3[#p3 + 1] = { x = ex + vx * s3, z = ez + vz * s3 }
+            s3 = s3 + T.ANGLE_STEP
+        end
+-- [FP-DEBUT arracheuse-angle-rentrant-direct]
+        -- côté suivant court qui finit à un angle rentrant : la reprise passe les deux angles d'un seul virage en S
+        local innerS = nil
+        if side0 == 0 and self:innerLong() then
+            local sp, sj = self:innerReprise(ni, join, Lb, P, refAt)
+            if sp ~= nil then
+                p3, join = sp, sj
+                innerS = true
+            end
+        end
+-- [FP-FIN arracheuse-angle-rentrant-direct]
+        -- [FP-DEBUT ventor-angle-courbe]
+        -- (24/12, Ventor 4150 champ 56, point 835 : bord courbe avant l'angle, coupe 10 m devant ; le recul de la passe 2
+        -- finissait dans le prolongement du cap de l'angle, plusieurs mètres hors de la ligne : tracteur sorti du champ,
+        -- manœuvre abandonnée) départ de la passe 2 : tracteur sur la ligne du plan, derrière la coupe, comme au bout du
+        -- recul de la passe 1
+        local u2x, u2z = ux, uz
+        -- [FP arracheuse-angle-rentrant-direct] pareil pour toute arracheuse quand la reprise est en S (elle part de là)
+        if innerS or self.longFront ~= nil and self:longFront() then
+            local q = P(-(Lb + fm), 0)
+            local hx, hz = F.norm(p2[1].x - q.x, p2[1].z - q.z)
+            if hx ~= 0 or hz ~= 0 then
+                u2x, u2z = hx, hz
+            end
+            log("%s : nettoyage de l'angle : départ de la passe 2 à %.0f° du cap de l'angle (ligne courbe)", self:name(),
+                math.deg(math.abs(F.angle(ux, uz, u2x, u2z))))
+        end
+        local t2 = tractorTrack(p2, fm, u2x, u2z)
+        -- [FP-FIN ventor-angle-courbe]
+        return { p2 = p2, p3 = p3, t2 = t2, join = join, innerS = innerS, e2 = e2, fin2 = fin2, back0 = back0, tanL = tanL }
     end
-    if join == nil then
-        log("%s : nettoyage de l'angle : côté suivant trop court (moins de %.1f m), arrêt du plan comme avant", self:name(), tanL + T.ANGLE_AFTER)
+    local q0 = rest(Lb)
+    if q0 == nil then
         return false
     end
-    local jw = self.wps[join]
-    local s3 = 0.5
-    while s3 < (jw.x - ex) * vx + (jw.z - ez) * vz do
-        p3[#p3 + 1] = { x = ex + vx * s3, z = ez + vz * s3 }
-        s3 = s3 + T.ANGLE_STEP
-    end
+-- [FP-FIN arracheuse-angle-recul-place]
     -- tronçons (la coupe suit les lignes en avant ; recul du tracteur dans ses traces)
     local t1 = tractorTrack(p1, fm, ux, uz)
-    local t2 = tractorTrack(p2, fm, ux, uz)
 -- [FP-DEBUT arracheuse-angle-trace]
     -- recul passe 1 : dans les traces, le long de la ligne du plan jusqu'au départ des passes (tracteur)
     local r1 = reversed(t1)
@@ -895,7 +963,6 @@ function T:cornerClean(b0, b1)
         r1[#r1 + 1] = P(-(Lb + fm), 0)
     end
 -- [FP-FIN arracheuse-angle-trace]
-    local r2 = reversed(t2)
     local legs = {}
     local function fwd(pts, label)
         local l = self:virtualLeg(pts, false, "tool", label, F.TURN_SPEED, true)
@@ -906,33 +973,181 @@ function T:cornerClean(b0, b1)
         local l = self:virtualLeg(pts, true, "tractor", label, F.REVERSE_SPEED, true)
         l.angleDown = true -- outil rebaissé au bout du recul
         legs[#legs + 1] = l
+        return l
+    end
+    local function resume(q)
+        fwd(q.p3, "angle : reprise")
+-- [FP-DEBUT arracheuse-angle-sans-coupure]
+        -- (20/12, Varitron champ 56 : arrêt entre la manœuvre d'angle et la reprise du plan) tronçon de reprise sans arrêt
+        -- au bout (cusp) : la machine enchaîne sur le plan en roulant ; la vitesse du plan reprend au tronçon suivant
+        legs[#legs].cusp = false
+        legs[#legs].innerTurn = q.innerS -- [FP arracheuse-angle-rentrant-direct] garde-fou de FieldWorkTask.lua
+-- [FP-FIN arracheuse-angle-sans-coupure]
+    end
+    -- passe 2, son recul et la reprise, départ Lp m avant l'angle
+    local function second(q, Lp)
+        fwd(q.p2, "angle : passe 2")
+        local l = rev(reversed(q.t2), "angle : recul passe 2")
+-- [FP-DEBUT arracheuse-angle-recul-place]
+        -- recul arrêté Lc m avant l'angle : reprise d'ici, si la coupe a la place de revenir sur la ligne du tour
+        l.angleBack = { full = Lp, min = math.min(Lp, tanMin), name = "reprise", from = function(Lc, any)
+            local t = F.clamp((Lp - Lc) / Ls, 0, 1)
+            local lat = d * (1 - math.cos(math.pi * t)) / 2
+            if lat < T.ANGLE_SHORT_SIDE then
+                lat = 0
+            end
+            local r = rest(Lc, lat)
+            if r == nil or Lc - r.back0 < r.tanL or (q.innerS and not r.innerS and not any) then
+                return nil
+            end
+            legs = {}
+            resume(r)
+            return legs, r.join
+        end }
+-- [FP-FIN arracheuse-angle-recul-place]
+        resume(q)
     end
     fwd(p1, "angle : passe 1")
-    rev(r1, "angle : recul passe 1")
-    fwd(p2, "angle : passe 2")
-    rev(r2, "angle : recul passe 2")
-    fwd(p3, "angle : reprise")
--- [FP-DEBUT arracheuse-angle-sans-coupure]
-    -- (20/12, Varitron champ 56 : arrêt entre la manœuvre d'angle et la reprise du plan) tronçon de reprise sans arrêt
-    -- au bout (cusp) : la machine enchaîne sur le plan en roulant ; la vitesse du plan reprend au tronçon suivant
-    legs[#legs].cusp = false
--- [FP-FIN arracheuse-angle-sans-coupure]
+    local l1 = rev(r1, "angle : recul passe 1")
+-- [FP-DEBUT arracheuse-angle-recul-place]
+    -- recul arrêté Lc m avant l'angle (objet derrière, bord du champ) : passe 2 et reprise calculées d'ici
+    l1.angleBack = { full = Lb, min = LbMin, name = "passe 2", from = function(Lc, any)
+        local r = rest(Lc)
+        -- reprise en S prévue : pas de recul raccourci qui ne laisse plus la place du S (any : objet qui ne part pas)
+        if r == nil or (q0.innerS and not r.innerS and not any) then
+            return nil
+        end
+        legs = {}
+        second(r, Lc)
+        return legs, r.join
+    end, direct = function(Lc) -- objet qui reste là, trop près pour la passe 2 : reprise seule, d'ici
+        local r = Lc >= tanMin and rest(Lc) or nil
+        if r == nil then
+            return nil
+        end
+        legs = {}
+        resume(r)
+        return legs, r.join
+    end }
+-- [FP-FIN arracheuse-angle-recul-place]
+    second(q0, Lb)
     if self.toolCmd ~= "down" then
         self:toolDown("nettoyage de l'angle", b0 - 1)
     end
     self.leg = nil
     self.queue = legs
-    self.joinIdx = join
+    self.joinIdx = q0.join
     self.obs = nil
     self:setState("manoeuvre")
     log("%s : nettoyage de l'angle (point %d, %.0f°) : passe 1 %.1f m (bord %.1f m, ramasseuse +%.1f m), passe 2 décalée de %.1f m %.1f m (ramasseuse +%.1f m), départ des passes %.1f m avant l'angle, reprise au rayon %.1f m, suite du plan au point %d",
-        self:name(), b0 - 1, math.deg(turn), e1 - s0 + fin1, e1, fin1, d, e2 + Lb + fin2, fin2, Lb, R, join)
+        self:name(), b0 - 1, math.deg(turnA), e1 - s0 + fin1, e1, fin1, d, q0.e2 + Lb + q0.fin2, q0.fin2, Lb, R, q0.join)
     if ADTraces ~= nil and ADTraces.add ~= nil then
         ADTraces.add(string.format("[AD-DemiTour] %s : nettoyage de l'angle point %d : passe 1 bord %.1f m +%.1f, passe 2 bord %.1f m +%.1f, reprise R %.1f, suite %d",
-            self:name(), b0 - 1, e1, fin1, e2, fin2, R, join))
+            self:name(), b0 - 1, e1, fin1, q0.e2, q0.fin2, R, q0.join))
     end
     return true
 end
+
+-- [FP-DEBUT arracheuse-angle-recul-place]
+-- (25/12, Ventor 4150 champ 56, points 1822 et 1977 : benne ou objet derrière pendant le recul de la passe 1, 22 m puis
+-- 18 m déjà reculés sur 30 : 10 s d'attente, nettoyage abandonné, rang repris 27 m plus loin) longueur du recul selon la
+-- place derrière la machine : arrêté par un objet ou par le bord du champ, il s'arrête là et la suite (passe 2 ou reprise)
+-- est recalculée d'ici, dès qu'il reste assez de longueur pour que les passes soient sur leurs lignes avant l'angle
+-- (LbMin). Moins que ça : attente, comme avant. Renvoie true si la suite part d'ici.
+function T:angleShortBack(why)
+    local leg = self.leg
+    local ab = leg ~= nil and leg.reverse and leg.angleBack or nil
+    if ab == nil or leg.ref == nil then
+        return false
+    end
+    if ab.stop and not leg.shortBack then -- [FP arracheuse-coupe-au-travail] recul au début du rang : fini ici
+        leg.shortBack = true
+        leg.stopped = true
+        log("%s : %s : %s, recul arrêté %.1f m plus tôt que prévu", self:name(), tostring(leg.label), why,
+            math.max(0, leg.ref.sEnd - (leg.lastS or 0)))
+    end
+    if not leg.shortBack then
+        local left = math.max(0, leg.ref.sEnd - (leg.lastS or 0))
+        local Lc = ab.full - left
+        if Lc < ab.min then
+            if not leg.shortLog then
+                leg.shortLog = true
+                log("%s : %s : %s, %.1f m avant l'angle : trop court pour la suite (%.1f m au moins), attente", self:name(), tostring(leg.label),
+                    why, Lc, ab.min)
+            end
+            return false
+        end
+        if ab.failAt ~= nil and Lc < ab.failAt + T.ANGLE_SHORT_AGAIN then
+            return false
+        end
+        local legs, join = ab.from(Lc)
+        if legs == nil or #legs == 0 then
+            ab.failAt = Lc
+            return false
+        end
+        leg.shortBack = true
+        leg.stopped = true
+        self.queue = legs
+        self.joinIdx = join
+        log("%s : %s : %s, recul arrêté %.1f m avant l'angle (%.1f m prévus) : %s d'ici", self:name(), tostring(leg.label), why, Lc,
+            ab.full, ab.name)
+    end
+    return true
+end
+
+-- arrière de la machine (tracteur en px, pz, cap hx, hz) hors du champ, bordure permise comprise (Strict : contour)
+function T:angleRearOut(px, pz, hx, hz)
+    if self.io.onField == nil then
+        return false
+    end
+    local v = self.vehicle
+    local size = v ~= nil and v.size or nil
+    local rear = T.ANGLE_REAR
+    if size ~= nil and tonumber(size.length) ~= nil then
+        local ox, oz = self.io:toolPose()
+        local front = (ox - px) * hx + (oz - pz) * hz + self:rootCutAhead(ox, oz, hx, hz)
+        if v.rootNode ~= nil and getWorldTranslation ~= nil and tonumber(size.lengthOffset) ~= nil then
+            local rx, _, rz = getWorldTranslation(v.rootNode)
+            front = math.max(front, size.length / 2 + size.lengthOffset + (rx - px) * hx + (rz - pz) * hz)
+        end
+        rear = math.max(rear, size.length - front)
+    end
+    return not self.io:onField(px - hx * rear, pz - hz * rear)
+end
+
+-- objet qui ne part pas derrière un recul de la passe 1 trop court pour la passe 2 : reprise vers le côté suivant d'ici,
+-- coupe baissée, sans passe 2 (avant : manœuvre du catalogue conduite par le tracteur, côté suivant commencé 10 m trop loin)
+function T:angleDirect()
+    local leg = self.leg
+    local ab = leg ~= nil and leg.reverse and leg.angleBack or nil
+    if ab == nil or ab.stop or leg.ref == nil then
+        return false
+    end
+    local Lc = ab.full - math.max(0, leg.ref.sEnd - (leg.lastS or 0))
+    local legs, join = nil, nil
+    local what = ab.name
+    if Lc >= ab.min then
+        legs, join = ab.from(Lc, true)
+    end
+    if legs == nil then
+        what = "reprise sans passe 2"
+        if ab.direct ~= nil then
+            legs, join = ab.direct(Lc)
+        end
+    end
+    if legs == nil or #legs == 0 then
+        return false
+    end
+    log("%s : %s : objet toujours derrière, %.1f m avant l'angle : %s d'ici", self:name(), tostring(leg.label), Lc, what)
+    self.leg = nil
+    self.obs = nil
+    self.queue = legs
+    self.joinIdx = join
+    self:toolDown("nettoyage de l'angle", join)
+    self:setState("manoeuvre")
+    return true
+end
+-- [FP-FIN arracheuse-angle-recul-place]
 -- [FP-FIN arracheuse-nettoyage-angle]
 
 -- [FP-DEBUT arracheuse-angle-rentrant]
@@ -942,6 +1157,7 @@ end
 -- sinon de deux largeurs (ligne 3) si le virage ne tient pas dans le champ ; puis grand virage au rayon de braquage
 -- tangent à cette ligne et au côté suivant, et suite du plan sur ce côté. Sens du virage quelconque (gauche ou droite).
 -- Bord : contour du champ seul, obstacles connus. Sinon : comme avant (passe jusqu'à l'angle).
+-- Outil devant (innerLong) : départ, lancement et repli dans le bloc arracheuse-angle-rentrant-direct
 T.INNER_SEARCH = 400   -- points du plan regardés en arrière, au plus, pour le départ
 T.INNER_LANES = { 1, 2 } -- écart essayé, en largeurs, dans l'ordre
 
@@ -1027,7 +1243,7 @@ T.INNER_MAX_KINK = 35      -- ° : biais au départ, au plus, par rapport au cap
 T.INNER_MAX_ARC = 200      -- ° : virage, au plus (au-delà : boucle, refusée)
 
 -- trajet de la coupe depuis (Fx, Fz), cap (hx, hz), écart lane largeurs ; renvoie pts, join, infos ou nil, raison
-function T:innerCornerPath(g, Fx, Fz, hx, hz, lane)
+function T:innerCornerPath(g, Fx, Fz, hx, hz, lane, maxKink)
     local b, R = g.b, g.R
     local off = lane * g.d
     local sc = ((R - off) * g.cosT - R) / g.sinT
@@ -1053,7 +1269,7 @@ function T:innerCornerPath(g, Fx, Fz, hx, hz, lane)
     end
     local Lx, Lz = F.norm(Tx - Fx, Tz - Fz)
     local kink = math.deg(math.acos(F.clamp(Lx * hx + Lz * hz, -1, 1)))
-    if kink > T.INNER_MAX_KINK then
+    if kink > (maxKink or T.INNER_MAX_KINK) then
         return nil, string.format("biais trop fort au départ (%.0f°)", kink)
     end
     local th2 = math.atan2(t2z - cz, t2x - cx)
@@ -1105,6 +1321,9 @@ function T:innerCornerStart(b0, b1)
     end
     if self.liveAngleAt ~= nil and self:liveAngleAt(b0) then -- [FP angles-toutes-machines] FieldWorkTaskAngles.lua
         return self:liveAngleStart(b0, b1)
+    end
+    if self:innerLong() then -- [FP arracheuse-angle-rentrant-direct]
+        return self:innerStart(b0, b1)
     end
     local g = self:innerCornerGeom(b0, b1)
     if g == nil then
@@ -1174,10 +1393,648 @@ function T:innerPathFree(pts, track, half)
     return true
 end
 
+-- [FP-DEBUT arracheuse-angle-rentrant-direct]
+-- (24/12, Ventor 4150 champ 56, points 842, 872, 1068 et 1099 : biais refusé au lancement, « départ trop près du virage
+-- (8.0 m du centre, rayon 8.1 m) », puis boucle de 270° dans la culture) le départ était cherché avec le point de l'outil
+-- au point du plan et lancé depuis les repères avant, plus loin : ici même point (outil) pour la recherche et le
+-- lancement, avec INNER_MARGIN m de marge, et le passage du tracteur contrôlé dès la recherche.
+-- Ordre : biais d'1 largeur, puis de 2 (innerCornerPath) ; pas la place : virage direct vers le côté suivant, en avant
+-- (arc, droite, arc au rayon de braquage), jamais de boucle.
+-- Arracheuses et récolteuses de légumes, outil devant (innerLong).
+T.INNER_MARGIN = 1          -- m : la machine peut partir d'autant plus loin que le point de départ cherché
+T.INNER_LAUNCH_KINK = 45    -- ° : biais au départ, au plus, au lancement (recherche : INNER_MAX_KINK)
+T.INNER_TOL = 0.3           -- m : bord du champ, tolérance (hors Strict) sur la demi-largeur de l'outil
+T.INNER_NEAR = 60           -- m autour de l'angle : bords du champ regardés
+T.INNER_START_LESS = 0.3    -- m : machine déjà trop près d'un bord au départ (ligne courbe) : pas plus près que ceci en moins
+T.INNER_DIRECT_BACK = 40    -- m avant l'angle : départ du virage direct, au plus tôt
+T.INNER_DIRECT_EARLY = 16   -- m avant l'angle : fin du virage direct dans l'axe du côté suivant, au plus tôt
+T.INNER_DIRECT_END = 34     -- m après l'angle : fin du virage direct sur le côté suivant, au plus loin
+T.INNER_DIRECT_STEP = 1     -- m entre deux points contrôlés d'un virage direct (le double au premier contrôle)
+T.INNER_DIRECT_GRID = 2     -- m entre deux fins essayées sur le côté suivant
+T.INNER_DIRECT_TRIES = 500  -- virages directs contrôlés, au plus, du meilleur au moins bon
+T.INNER_DIRECT_ARC = 170    -- ° : chaque arc, au plus (au-delà : boucle)
+T.INNER_DIRECT_SUM = 270    -- ° : total des deux arcs, au plus
+T.INNER_WIDER = { 1, 1.25, 1.5, 2 } -- rayons essayés pour le virage direct (x le rayon de braquage)
+T.INNER_CRAB = { 3, 8 }     -- ° : outil porté devant, angle entre son chemin et le tracteur au plus : celui du virage au rayon de
+                            -- braquage tenu longtemps + ceci, essayés dans l'ordre (au-delà du 1er, il s'écarte un peu du chemin)
+T.INNER_LEAST = 1           -- m : rien de libre, virage gardé si le tracteur reste à la demi-largeur de travail moins ceci du bord
+T.INNER_S_AFTER = 3         -- m après le recul de la passe 2 : début du virage en S, au plus tôt
+T.INNER_CELL = 0.3          -- m : demi-taille d'un point du radar
+T.INNER_BACK = 45           -- m : distance du plan remontée, au plus, pour chercher le départ
+T.INNER_FRONT = 1           -- m : outil au moins aussi loin devant le point de conduite
+
+-- toutes les arracheuses et récolteuses de légumes (ADFieldWorkMode.isRootHarvester : geo.cutLeads) dont l'outil est devant
+-- le point de conduite ; traînée ou outil derrière : virages d'angle d'avant
+function T:innerLong()
+    local g = self.geo
+    return g ~= nil and g.cutLeads == true and not g.trailed and -(tonumber(g.behind) or 0) >= T.INNER_FRONT
+end
+
+-- contrôles essayés dans l'ordre : { corps entier dans le champ ou non (le corps dépasse alors du bord autant qu'au
+-- premier tour du plan, pas plus), tolérance (m) } ; Strict : corps dans le champ d'abord
+local function innerModes(self)
+    local c1, c2 = math.rad(T.INNER_CRAB[1]), math.rad(T.INNER_CRAB[2])
+    if T.rootFieldSetting ~= nil and T.rootFieldSetting(self.vehicle) == "strict" then
+        return { { body = true, tol = 0.05, crab = c1 }, { body = false, tol = 0.05, crab = c1 }, { body = false, tol = 0.05, crab = c2 } }, true
+    end
+    return { { body = false, tol = T.INNER_TOL, crab = c1 }, { body = false, tol = T.INNER_TOL, crab = c2 } }, false
+end
+
+-- bords du champ et objets autour de l'angle ; radar : objets fixes vus maintenant par le radar en plus
+function T:innerView(g, radar)
+    local io = self.io
+    local o = io ~= nil and io.opts or self.opts or {}
+    local contour = o.field or (o.plan ~= nil and o.plan.boundary) or (io ~= nil and io.boundary) or nil
+    g.contour = type(contour) == "table" and #contour >= 3 and contour or nil
+    g.segs, g.dots = {}, {}
+    if g.contour ~= nil then
+        local n = #contour
+        for i = 1, n do
+            local p, q = contour[i], contour[i % n + 1]
+            if FPPlanGeometry.distToSegment(g.b.x, g.b.z, p, q) < T.INNER_NEAR then
+                g.segs[#g.segs + 1] = { p, q }
+            end
+        end
+    end
+    for _, zn in ipairs(self.obstacleZones or {}) do
+        if zn.x ~= nil then
+            g.dots[#g.dots + 1] = { x = zn.x, z = zn.z, r = zn.radius or 1 }
+        end
+    end
+    if radar and io ~= nil and io.radarAround ~= nil then
+        local px, pz = io:tractorPose()
+        local ok, cells = pcall(io.radarAround, io, px, pz, T.RT_RANGE)
+        local top = io.radarHeight ~= nil and io:radarHeight() or nil
+        for _, c in ipairs(ok and type(cells) == "table" and cells or {}) do
+            if c.kind == "fixe" and (c.hi or 0) >= T.RT_LOW and (top == nil or (c.lo or 0) <= top) then
+                g.dots[#g.dots + 1] = { x = c.x, z = c.z, r = T.INNER_CELL }
+            end
+        end
+    end
+end
+
+-- distance (m) au bord du champ ou à l'objet le plus proche, et ce bord
+-- pad : place de plus à garder autour des objets
+local function innerClear(g, x, z, pad)
+    local best, at = math.huge, nil
+    for _, s in ipairs(g.segs) do
+        local d = FPPlanGeometry.distToSegment(x, z, s[1], s[2])
+        if d < best then
+            best, at = d, s
+        end
+    end
+    for _, o in ipairs(g.dots) do
+        best = math.min(best, math.sqrt((x - o.x) ^ 2 + (z - o.z) ^ 2) - o.r - (pad or 0))
+    end
+    return best, at
+end
+
+-- demi-largeur du corps de la machine, mesurée si possible (Ventor : 3 m de chaque côté pour 3,3 m de travail)
+function T:innerBodyHalf(width)
+    local v = self.vehicle
+    local half = math.max(width / 2, v ~= nil and v.size ~= nil and (tonumber(v.size.width) or 0) / 2 or 0)
+    if FPVehicleSense ~= nil and FPVehicleSense.rearEdges ~= nil then
+        local ok, l, r = pcall(FPVehicleSense.rearEdges, v)
+        if ok and l ~= nil and r ~= nil then
+            half = math.max(half, l, r)
+        end
+    end
+    return half
+end
+
+-- passage du tracteur, outil sur pts puis sur le côté suivant (le tracteur finit de tourner fm derrière l'outil), et plus
+-- grand angle (rad) entre le chemin de l'outil et le cap du tracteur
+local function innerTrack(g, pts, hx, hz, step)
+    local line = {}
+    for k, p in ipairs(pts) do
+        line[k] = p
+    end
+    local e = pts[#pts]
+    local s = (e.x - g.b.x) * g.vx + (e.z - g.b.z) * g.vz
+    step = step or T.ANGLE_STEP
+    local d = step
+    while d <= 2 * g.fm and s + d <= g.sideLen do
+        line[#line + 1] = { x = e.x + g.vx * d, z = e.z + g.vz * d }
+        d = d + step
+    end
+    local track = tractorTrack(line, g.fm, hx, hz)
+    local low = 1
+    for k = 2, #line do
+        local ax, az = F.norm(line[k].x - line[k - 1].x, line[k].z - line[k - 1].z)
+        local bx, bz = F.norm(line[k].x - track[k].x, line[k].z - track[k].z)
+        low = math.min(low, ax * bx + az * bz)
+    end
+    return track, math.acos(math.max(-1, low))
+end
+
+-- point par point (au début, pas plus près qu'au départ) : outil à une demi-largeur de travail des bords et des objets ; tracteur :
+-- son corps à côté des objets, et du bord du champ aussi si mode.body ; sinon pas plus près du bord qu'au premier tour
+-- (à une demi-largeur de travail : le corps y passe déjà le long du champ) ;
+-- renvoie true, ou false et le point bloquant ; all : va au bout et renvoie la plus petite distance (négative : dehors)
+function T:innerWayFree(g, pts, track, mode, all)
+    local low = math.huge
+    for n, list in ipairs({ pts, track }) do
+        local half = n == 2 and mode.body and g.body or g.width / 2
+        local pad = n == 2 and g.body - half or 0
+        local need = half - (n == 1 and mode.tol or 0) -- tolérance : l'outil seul
+        local hot = not all and g.hot or nil -- bord qui a bloqué l'essai d'avant : regardé d'abord, seul
+        for pass = hot ~= nil and 1 or 2, 2 do
+            local floor = nil -- place exigée : celle du départ tant que la machine n'a pas eu toute la place une fois
+            for k, c in ipairs(list) do
+                local d, at
+                if pass == 1 and k > 1 then
+                    d, at = FPPlanGeometry.distToSegment(c.x, c.z, hot[1], hot[2]), hot
+                else
+                    d, at = innerClear(g, c.x, c.z, pad)
+                end
+                if (all or k == 1) and g.contour ~= nil and not FPPlanGeometry.inside(g.contour, c.x, c.z) then
+                    d = -d
+                end
+                if d >= need then
+                    floor = need
+                elseif floor == nil then
+                    floor = math.min(need, d - T.INNER_START_LESS)
+                end
+                if not all and d < floor then
+                    g.hot = at
+                    return false, c
+                end
+                low = math.min(low, d)
+            end
+        end
+    end
+    return true, nil, low
+end
+
+-- arc (sens a), droite, arc (sens c) au rayon R, en avant, de la pose 0 à la pose 1 ; sens 1 = vers la gauche ;
+-- renvoie { arc1, droite, arc2, h0, cap de la droite, sens... } ou nil
+local function forwardPath(x0, z0, h0x, h0z, x1, z1, h1x, h1z, R, a, c)
+    local l0x, l0z = F.left(h0x, h0z)
+    local l1x, l1z = F.left(h1x, h1z)
+    local sg = (h0x * l0z - h0z * l0x) >= 0 and 1 or -1
+    local ax, az = x0 + l0x * a * R, z0 + l0z * a * R
+    local bx, bz = x1 + l1x * c * R, z1 + l1z * c * R
+    local dx, dz = bx - ax, bz - az
+    local D = math.sqrt(dx * dx + dz * dz)
+    if D < 0.01 or (a ~= c and D < 2 * R) then
+        return nil
+    end
+    local ph, len = math.atan2(dz, dx), D
+    if a ~= c then
+        ph = ph + a * sg * math.asin(2 * R / D)
+        len = math.sqrt(D * D - 4 * R * R)
+    end
+    local t0, t1 = math.atan2(h0z, h0x), math.atan2(h1z, h1x)
+    local function turn(from, to, s)
+        local t = ((to - from) * s) % (2 * math.pi)
+        return t > 2 * math.pi - 0.002 and 0 or t
+    end
+    local q = { a = a * sg, c = c * sg, t0 = t0, ph = ph, len = len, R = R, x0 = x0, z0 = z0 }
+    q.a1, q.a2 = turn(t0, ph, q.a), turn(ph, t1, q.c)
+    return q
+end
+
+local function forwardPoints(q, step)
+    local pts = {}
+    local x, z = q.x0, q.z0
+    local function arc(t, s, total)
+        local cx, cz = x - s * q.R * math.sin(t), z + s * q.R * math.cos(t)
+        local n = math.max(1, math.ceil(q.R * total / step))
+        for k = 1, n do
+            local h = t + s * total * k / n
+            x, z = cx + s * q.R * math.sin(h), cz - s * q.R * math.cos(h)
+            pts[#pts + 1] = { x = x, z = z }
+        end
+    end
+    pts[1] = { x = x, z = z }
+    if q.a1 > 0.001 then
+        arc(q.t0, q.a, q.a1)
+    end
+    if q.len > 0.05 then
+        local n = math.max(1, math.ceil(q.len / step))
+        local sx, sz = x, z
+        for k = 1, n do
+            x, z = sx + math.cos(q.ph) * q.len * k / n, sz + math.sin(q.ph) * q.len * k / n
+            pts[#pts + 1] = { x = x, z = z }
+        end
+    end
+    if q.a2 > 0.001 then
+        arc(q.ph, q.c, q.a2)
+    end
+    return pts
+end
+
+-- virages directs possibles du point s de l'outil (sens de marche hx, hz ; cap du tracteur thx, thz) au côté suivant,
+-- ajoutés à list ; lost : m de ligne pas suivis avant l'angle ; k : repère de l'appelant
+function T:innerDirects(g, list, s, lost, k)
+    local maxA, maxS = math.rad(T.INNER_DIRECT_ARC), math.rad(T.INNER_DIRECT_SUM)
+    for e = -T.INNER_DIRECT_EARLY, math.min(T.INNER_DIRECT_END, g.sideLen - T.ANGLE_AFTER), T.INNER_DIRECT_GRID do
+        for m = 0, 4 * #T.INNER_WIDER - 1 do
+            local a, c = m % 2 == 0 and 1 or -1, m % 4 < 2 and 1 or -1
+            local R = g.R * T.INNER_WIDER[math.floor(m / 4) + 1]
+            local q = forwardPath(s.x, s.z, s.hx, s.hz, g.b.x + g.vx * e, g.b.z + g.vz * e, g.vx, g.vz, R, a, c)
+            if q ~= nil and q.a1 <= maxA and q.a2 <= maxA and q.a1 + q.a2 <= maxS then
+                q.e, q.k, q.thx, q.thz = e, k, s.thx, s.thz
+                q.cost = lost + math.max(0, e) + 0.5 * (R * (q.a1 + q.a2) + q.len)
+                list[#list + 1] = q
+            end
+        end
+    end
+end
+
+-- premier virage direct libre, du meilleur au moins bon, sinon nil ; least : celui qui reste le plus loin des bords
+function T:innerBestDirect(g, list, mode, least)
+    table.sort(list, function(p, q)
+        return p.cost < q.cost
+    end)
+    local best = nil
+    for i = 1, math.min(#list, T.INNER_DIRECT_TRIES) do
+        local q = list[i]
+        local free, low = false, -math.huge
+        for fine = 2, 1, -1 do
+            free, low = false, -math.huge
+            if fine == 1 or q.crab == nil or q.crab <= g.maxCrab + mode.crab then
+                local pts = forwardPoints(q, T.INNER_DIRECT_STEP * fine)
+                local track, crab = innerTrack(g, pts, q.thx, q.thz, T.INNER_DIRECT_STEP * fine)
+                q.crab = crab
+                if crab <= g.maxCrab + mode.crab then
+                    free, _, low = self:innerWayFree(g, pts, track, mode, least)
+                end
+            end
+            if not free or least then
+                break
+            end
+        end
+        if least then
+            -- pas de place : celui qui reste le plus loin du bord et des objets
+            if low > (best ~= nil and best.low + 0.2 or -math.huge) then
+                q.low, best = low, q
+            end
+        elseif free then
+            return q
+        end
+    end
+    return best
+end
+
+-- cap du tracteur (fm derrière l'outil) en chaque point d'une ligne suivie par l'outil, dans le sens de marche
+local function tractorHeadings(line, fm, hx, hz)
+    local track = tractorTrack(line, fm, hx, hz)
+    for k, p in ipairs(line) do
+        p.thx, p.thz = F.norm(p.x - track[k].x, p.z - track[k].z)
+    end
+end
+
+-- géométrie de l'angle, longueur du côté suivant et distance outil -> tracteur
+function T:innerAt(b0, b1, radar)
+    local g = self:innerCornerGeom(b0, b1)
+    if g == nil or FPPlanGeometry == nil or FPPlanGeometry.distToSegment == nil then
+        return nil
+    end
+    local px, pz = self.io:tractorPose()
+    local ox, oz = self.io:toolPose()
+    if ox == nil then
+        return nil
+    end
+    g.fm = math.max(1, math.sqrt((ox - px) ^ 2 + (oz - pz) ^ 2))
+    g.maxCrab = math.atan(g.fm / g.R)
+    g.sideLen = 0
+    for k = g.ni, math.min(#self.wps, g.ni + 60) do
+        local w = self.wps[k]
+        if w.reverse or F.isManeuverPoint(w) then
+            break
+        end
+        -- côté suivant : tant qu'il reste sur la droite de l'angle (1 m d'écart au plus)
+        if math.abs((w.x - g.b.x) * -g.vz + (w.z - g.b.z) * g.vx) > 1 then
+            break
+        end
+        g.sideLen = (w.x - g.b.x) * g.vx + (w.z - g.b.z) * g.vz
+        if g.sideLen > T.INNER_DIRECT_END + 2 * g.fm then
+            break
+        end
+    end
+    g.body = self:innerBodyHalf(g.width)
+    self:innerView(g, radar)
+    return g
+end
+
+-- point du plan après e m du côté suivant (suite du plan) et points jusqu'à lui ajoutés à pts
+function T:innerJoin(g, e, pts)
+    for k = g.ni, math.min(#self.wps, g.ni + 60) do
+        local w = self.wps[k]
+        if w.reverse or F.isManeuverPoint(w) then
+            break
+        end
+        local s = (w.x - g.b.x) * g.vx + (w.z - g.b.z) * g.vz
+        if s >= math.max(0, e) + T.ANGLE_AFTER then
+            local d = e + T.ANGLE_STEP
+            while d < s do
+                pts[#pts + 1] = { x = g.b.x + g.vx * d, z = g.b.z + g.vz * d }
+                d = d + T.ANGLE_STEP
+            end
+            return k
+        end
+    end
+    return nil
+end
+
+-- point du plan où quitter la ligne : biais d'1 largeur, puis de 2, puis virage direct ; from : pas avant ce point
+function T:innerStart(b0, b1, from, lanesOnly)
+    self.innerPick = self.innerPick or {}
+    local pick = self.innerPick[b0]
+    if pick ~= nil and from == nil then
+        return pick.k or nil
+    end
+    local g = self:innerAt(b0, b1, false)
+    if g == nil then
+        return nil
+    end
+    local spots = {}
+    local back = 0
+    for k = b0 - 1, math.max(2, (from or 0) + 1, b0 - T.INNER_SEARCH), -1 do
+        local w, wp, nx = self.wps[k], self.wps[k - 1], self.wps[k + 1]
+        if w == nil or wp == nil or w.reverse or F.isManeuverPoint(w) or w.ring ~= g.b.ring then
+            break
+        end
+        if k < b0 - 1 then
+            back = back + math.sqrt((nx.x - w.x) ^ 2 + (nx.z - w.z) ^ 2)
+        end
+        if back > T.INNER_BACK then
+            break
+        end
+        local hx, hz = F.norm(w.x - wp.x, w.z - wp.z)
+        if hx ~= 0 or hz ~= 0 then
+            spots[#spots + 1] = { k = k, back = back, x = w.x, z = w.z, hx = hx, hz = hz }
+        end
+    end
+    local line = {}
+    for k = #spots, 1, -1 do
+        line[#line + 1] = spots[k]
+    end
+    if #line > 0 then
+        tractorHeadings(line, g.fm, line[1].hx, line[1].hz)
+    end
+    local found = nil
+    local modes = innerModes(self)
+    for i = 1, #modes * #T.INNER_LANES do
+        local lane = T.INNER_LANES[(i - 1) % #T.INNER_LANES + 1]
+        local mode = modes[math.ceil(i / #T.INNER_LANES)]
+        for _, s in ipairs(spots) do
+            local pts = self:innerCornerPath(g, s.x, s.z, s.hx, s.hz, lane)
+            if pts ~= nil and self:innerCornerPath(g, s.x + s.hx * T.INNER_MARGIN, s.z + s.hz * T.INNER_MARGIN, s.hx, s.hz, lane) ~= nil
+                and self:innerWayFree(g, pts, (innerTrack(g, pts, s.thx, s.thz)), mode) then
+                found = { k = s.k, lane = lane, spot = s }
+                break
+            end
+        end
+        if found ~= nil then
+            break
+        end
+    end
+    if found == nil and not lanesOnly then
+        local list = {}
+        for _, s in ipairs(spots) do
+            if s.back <= T.INNER_DIRECT_BACK then
+                self:innerDirects(g, list, s, s.back, s)
+            end
+        end
+        for _, mode in ipairs(modes) do
+            local q = self:innerBestDirect(g, list, mode)
+            if q ~= nil then
+                found = { k = q.k.k, direct = true, spot = q.k }
+                break
+            end
+        end
+    end
+    if from == nil then
+        self.innerPick[b0] = found or { k = false }
+        log("%s : angle rentrant (point %d) : %s", self:name(), b0 - 1, found == nil and "pas de départ libre avant l'angle, virage direct cherché à l'angle"
+            or string.format("départ au point %d, %s", found.k, found.lane ~= nil and string.format("biais de %d largeur(s)", found.lane) or "pas la place pour le biais, virage direct"))
+    end
+    return found ~= nil and found.k or nil
+end
+
+-- virage depuis la pose de l'outil p (sens de marche hx, hz ; cap du tracteur thx, thz) : biais d'1 largeur, puis de 2 (si
+-- lanes), puis virage direct ; least : au plus loin des bords et des objets quand rien n'est libre ;
+-- renvoie points, suite du plan, texte, sinon nil
+function T:innerChoose(g, p, name, lanes, least)
+    local modes = innerModes(self)
+    for i = 1, lanes and not least and #modes * #T.INNER_LANES or 0 do
+        local lane = T.INNER_LANES[(i - 1) % #T.INNER_LANES + 1]
+        local pts, join, info = self:innerCornerPath(g, p.x, p.z, p.thx, p.thz, lane, T.INNER_LAUNCH_KINK)
+        local why = tostring(join)
+        if pts ~= nil then
+            local track, crab = innerTrack(g, pts, p.thx, p.thz)
+            local free, at = self:innerWayFree(g, pts, track, modes[math.ceil(i / #T.INNER_LANES)])
+            if free then
+                return pts, join, string.format("biais de %d largeur(s) (%.1f m, %.0f° au départ), virage de %.0f° au rayon %.1f m, tracteur à %.0f° du chemin au plus",
+                    lane, info.diag, info.kink, info.arc, g.R, math.deg(crab))
+            end
+            why = string.format("hors du champ ou obstacle vers (%.1f, %.1f)", at.x, at.z)
+        end
+        log("%s : biais de %d largeur(s) impossible : %s", name, lane, why)
+    end
+    local list = {}
+    self:innerDirects(g, list, p, 0, nil)
+    local q, note = nil, ""
+    if least then
+        q = self:innerBestDirect(g, list, modes[#modes], true)
+        if q ~= nil and q.low < g.width / 2 - T.INNER_LEAST then
+            q = nil
+        end
+        note = q ~= nil and string.format(", au plus près %.1f m du bord ou d'un objet", q.low) or ""
+    else
+        for _, mode in ipairs(modes) do
+            q = q or self:innerBestDirect(g, list, mode)
+        end
+    end
+    if q == nil then
+        return nil
+    end
+    local pts = forwardPoints(q, T.ANGLE_STEP)
+    local join = self:innerJoin(g, q.e, pts)
+    if join == nil then
+        return nil
+    end
+    return pts, join, string.format("virage direct (%.0f° puis %.0f° au rayon %.1f m, droite %.1f m, côté suivant repris à %.1f m, tracteur à %.0f° du chemin au plus)%s",
+        math.deg(q.a1), math.deg(q.a2), q.R, q.len, q.e, math.deg(q.crab), note)
+end
+
+-- machine relancée trop près de l'angle, rien de libre en avant d'ici : recul dans la ligne du plan (déjà passée) jusqu'au
+-- départ trouvé par innerStart ; renvoie les points du tracteur, sinon nil
+function T:innerBackUp(b0, g, spot, px, pz, s0)
+    local from, to = g.fm - s0, spot.back + g.fm
+    if to - from < 1 then
+        return nil
+    end
+    local pts = { { x = px, z = pz } }
+    local d, next = 0, from + 1
+    for k = b0 - 2, 2, -1 do
+        local w, nx = self.wps[k], self.wps[k + 1]
+        if w.reverse or F.isManeuverPoint(w) or w.ring ~= g.b.ring then
+            return nil
+        end
+        local dd = math.sqrt((nx.x - w.x) ^ 2 + (nx.z - w.z) ^ 2)
+        while dd > 0.01 and next <= d + dd do
+            local t = (next - d) / dd
+            local x, z = nx.x + (w.x - nx.x) * t, nx.z + (w.z - nx.z) * t
+            if not self:innerFree(x, z) then
+                return nil
+            end
+            pts[#pts + 1] = { x = x, z = z }
+            if next >= to then
+                return pts
+            end
+            next = math.min(to, next + 1)
+        end
+        d = d + dd
+    end
+    return nil
+end
+
+-- manœuvre lancée depuis la pose de l'outil ; atCorner : au repère de l'angle (rien de lancé avant)
+function T:innerLaunch(b0, b1, atCorner)
+    local g = self:innerAt(b0, b1, true)
+    if g == nil then
+        return false
+    end
+    local px, pz = self.io:tractorPose()
+    local ox, oz = self.io:toolPose()
+    local hx, hz = F.norm(ox - px, oz - pz)
+    local s0 = (ox - g.b.x) * g.ux + (oz - g.b.z) * g.uz
+    if atCorner and (self.innerPick == nil or self.innerPick[b0] == nil) then
+        self:innerStart(b0, b1)
+    end
+    local pick = self.innerPick ~= nil and self.innerPick[b0] or {}
+    -- sens de marche de l'outil : la ligne du plan ; cap du tracteur : le vrai
+    local p = { x = ox, z = oz, hx = g.ux, hz = g.uz, thx = hx, thz = hz }
+    if not atCorner and pick.spot ~= nil then
+        p.hx, p.hz = pick.spot.hx, pick.spot.hz
+    end
+    local name = string.format("%s : angle rentrant (point %d)", self:name(), b0 - 1)
+    local pts, join, txt = self:innerChoose(g, p, name, not atCorner and not pick.direct, false)
+    local back = nil
+    if pts == nil and pick.spot ~= nil then
+        back = self:innerBackUp(b0, g, pick.spot, px, pz, s0)
+        if back ~= nil then
+            pts, join, txt = self:innerChoose(g, pick.spot, name, not pick.direct, false)
+        end
+    end
+    if pts == nil then
+        back = nil
+        local _, strict = innerModes(self)
+        if atCorner and not strict then
+            pts, join, txt = self:innerChoose(g, p, name, false, true)
+        end
+    end
+    if pts == nil then
+        log("%s : aucun virage en avant possible d'ici (%.1f m avant l'angle)", name, -s0)
+        return false
+    end
+    local legs = {}
+    if back ~= nil then
+        local l = self:virtualLeg(back, true, "tractor", "angle rentrant : recul", F.REVERSE_SPEED, true)
+        l.angleDown = true -- outil rebaissé au bout du recul
+        legs[1] = l
+        txt = string.format("recul de %.1f m dans la ligne, puis ", pick.spot.back + s0) .. txt
+    end
+    local l = self:virtualLeg(pts, false, "tool", "angle rentrant", F.TURN_SPEED, false)
+    l.workDown = true
+    l.innerTurn = true -- garde-fou de FieldWorkTask.lua
+    legs[#legs + 1] = l
+    if back == nil and self.toolCmd ~= "down" then
+        self:toolDown("angle rentrant", b0 - 1)
+    end
+    self.stats.maneuvers = self.stats.maneuvers + 1
+    self.leg = nil
+    self.queue = legs
+    self.joinIdx = join
+    self.obs = nil
+    self:setState("manoeuvre")
+    log("%s, %.0f° : %s, départ %.1f m avant l'angle, suite du plan au point %d", name, math.deg(math.acos(F.clamp(g.cosT, -1, 1))), txt,
+        back ~= nil and pick.spot.back or -s0, join)
+    if ADTraces ~= nil and ADTraces.add ~= nil then
+        ADTraces.add(string.format("[AD-DemiTour] %s : %s, depart %.1f m, suite %d", name, txt, -s0, join))
+    end
+    return true
+end
+
+-- reprise du nettoyage d'un angle saillant suivi d'un côté court et d'un angle rentrant : si le biais ne peut pas partir
+-- après la reprise (point join), un seul virage en S de la ligne d'avant au côté d'après ; P, refAt : ligne d'avant
+-- (s m avant l'angle) ; Lb : départ des passes ; renvoie points de la reprise et suite du plan, sinon nil
+function T:innerReprise(ni, join, Lb, P, refAt)
+    local b0 = nil
+    for k = ni, math.min(#self.wps, join + 40) do
+        if F.isManeuverPoint(self.wps[k]) then
+            b0 = k
+            break
+        end
+    end
+    if b0 == nil or not self.wps[b0].liveTurn then
+        return nil
+    end
+    local b1 = b0
+    while b1 < #self.wps and F.isManeuverPoint(self.wps[b1 + 1]) do
+        b1 = b1 + 1
+    end
+    local g = self:innerAt(b0, b1, true)
+    if g == nil or self:innerStart(b0, b1, join, true) ~= nil then
+        return nil
+    end
+    local line = {}
+    local s = -Lb
+    while s < 0.01 do
+        local p = P(s, 0)
+        p.s = s
+        local _, _, hx, hz = refAt(s)
+        p.hx, p.hz = hx, hz
+        line[#line + 1] = p
+        s = s + 1
+    end
+    -- le tracteur est sur la ligne du plan, derrière l'outil, au bout du recul de la passe 2
+    local t0 = P(-(Lb + g.fm), 0)
+    local t0x, t0z = F.norm(line[1].x - t0.x, line[1].z - t0.z)
+    tractorHeadings(line, g.fm, t0x, t0z)
+    local list = {}
+    for _, p in ipairs(line) do
+        if p.s >= T.INNER_S_AFTER - Lb then -- la machine se remet d'abord dans l'axe après le recul
+            self:innerDirects(g, list, p, 0, -p.s) -- ligne d'avant déjà faite par la passe 1 : rien de perdu à partir tôt
+        end
+    end
+    local q = nil
+    for _, mode in ipairs(innerModes(self)) do
+        q = q or self:innerBestDirect(g, list, mode)
+    end
+    if q == nil then
+        log("%s : nettoyage de l'angle : côté suivant court puis angle rentrant (point %d) : pas de virage en S libre", self:name(), b0 - 1)
+        return nil
+    end
+    local pts = {}
+    s = -Lb
+    while s < -q.k do
+        pts[#pts + 1] = P(s, 0)
+        s = s + T.ANGLE_STEP
+    end
+    for _, p in ipairs(forwardPoints(q, T.ANGLE_STEP)) do
+        pts[#pts + 1] = p
+    end
+    local j = self:innerJoin(g, q.e, pts)
+    if j == nil then
+        return nil
+    end
+    log("%s : nettoyage de l'angle : côté suivant court puis angle rentrant (point %d) : reprise en S, départ %.1f m avant l'angle, %.0f° puis %.0f° au rayon %.1f m, droite %.1f m, côté d'après repris à %.1f m, tracteur à %.0f° du chemin au plus",
+        self:name(), b0 - 1, q.k, math.deg(q.a1), math.deg(q.a2), q.R, q.len, q.e, math.deg(q.crab))
+    return pts, j
+end
+-- [FP-FIN arracheuse-angle-rentrant-direct]
+
 -- lancé au départ (coupe vers Lb avant l'angle) : écart en biais, grand virage, suite du plan ; true si lancé
 function T:innerCornerSwing(b0, b1)
     if self.liveAngleAt ~= nil and self:liveAngleAt(b0) then -- [FP angles-toutes-machines] FieldWorkTaskAngles.lua
         return self:liveAngleGo(b0, b1)
+    end
+    if self:innerLong() then -- [FP arracheuse-angle-rentrant-direct]
+        return self:innerLaunch(b0, b1)
     end
     local g = self:innerCornerGeom(b0, b1)
     if g == nil then
@@ -1375,6 +2232,9 @@ function T:obstacleRecalc()
     local ob = self.obs
     if ob.invalid ~= nil then
         self:invalidRecalc()
+        return
+    end
+    if self:angleDirect() then -- [FP arracheuse-angle-recul-place]
         return
     end
     ob.tries = ob.tries + 1
@@ -2186,10 +3046,23 @@ function T:blocked(reason)
     self.joinFails = (self.joinFails or 0) + 1
     local ob = self.obs
     ob.blockedSince = self.io:now()
+    -- [FP-DEBUT alerte-vraiment-bloque] (24/12) message au joueur seulement quand la machine est vraiment bloquée :
+    -- BLOCK_TRIES essais de suite sans avoir bougé de BLOCK_MOVE m ; avant : « Calcul en cours pour dégagement »
+    local bx, bz = self.io:tractorPose()
+    local at = self.blockedAtPos
+    if at ~= nil and bx ~= nil and (bx - at.x) ^ 2 + (bz - at.z) ^ 2 < T.BLOCK_MOVE ^ 2 then
+        self.blockStill = (self.blockStill or 1) + 1
+    else
+        self.blockStill = 1
+        self.blockedAtPos = bx ~= nil and { x = bx, z = bz } or nil
+    end
+    self.blockedReal = self.blockStill >= T.BLOCK_TRIES
+    -- [FP-FIN alerte-vraiment-bloque]
     self:setState(ob.inTurn and "obstacle_demi_tour" or "bloque")
-    log("%s : %s : reste sur place, nouvel essai dans %.0f s", self:name(), reason, T.RETRY / 1000)
+    log("%s : %s : reste sur place, nouvel essai dans %.0f s (essai %d sans bouger%s)", self:name(), reason, T.RETRY / 1000,
+        self.blockStill, self.blockedReal and ", alerte" or ", pas d'alerte")
     -- rappel en dernier : le mode peut arrêter la tâche depuis ce rappel
-    if self.opts.onBlocked ~= nil then
+    if self.opts.onBlocked ~= nil and self.blockedReal then
         self.opts.onBlocked(self.vehicle, reason)
     end
 end
@@ -3886,5 +4759,217 @@ function T:rootInHeadland(x, z)
     return not inside
 end
 -- [FP-FIN arracheuse-demi-tour-fourriere]
+
+-- [FP-DEBUT arracheuse-coupe-au-travail]
+-- Arracheuses et récolteuses de légumes, coupe devant (innerLong) : la coupe entre dans la culture baissée et en marche.
+-- (25/12, Ventor 4150 champ 56, 1.8.0.9 : après un chemin sans ligne d'approche, coupe baissée au début même de la ligne,
+-- 11,6 km/h, point 1831 ; après un virage du catalogue conduit par le tracteur, coupe baissée 10 m après le début du
+-- côté suivant, point 1979 : 4 m de culture laissés)
+-- 1) chemin suivi d'une ligne d'approche trop courte : baisse déjà sur la fin du chemin, comptée à la vraie coupe ;
+-- 2) coupe pas encore baissée et déjà CUT_LATE m après le début, culture debout derrière elle : recul au début ;
+-- 3) au travail : coupe pas baissée ou pas en marche plus de CUT_OFF_MS : arrêt, baisse et mise en marche relancées,
+--    CUT_TRIES fois au plus ; la culture passée entre-temps est reprise en reculant.
+T.CUT_QUEUE = 1      -- m : ligne d'approche plus courte que ça = pas de place pour baisser dessus
+T.CUT_NEAR = 8       -- m : fin du chemin ou du virage : la coupe ne se baisse et ne recule que là
+T.CUT_LATE = 1.5     -- m : coupe plus loin que ça après le début sans travailler = recul
+T.CUT_LATE_MAX = 25  -- m : recul au début du rang, au plus
+T.CUT_ANGLE = math.rad(35) -- biais de la machine au plus pour ce recul
+T.CUT_ALIGNED = math.rad(12) -- virage pas fini : recul tout de suite seulement sous ce biais, sinon à la fin du virage
+T.CUT_SIDE = 4       -- m : écart de côté du tracteur au plus pour ce recul
+T.CUT_OFF_MS = 1500  -- ms : coupe commandée en bas et pas au travail plus longtemps que ça = arrêt
+T.CUT_AGAIN_MS = 1500 -- ms entre deux relances
+T.CUT_TRIES = 4
+
+-- moins de CUT_NEAR m avant le bout du tronçon hors plan en cours (au départ, l'outil peut être sur le rang par hasard)
+function T:cutLegNear()
+    local leg = self.leg
+    return leg ~= nil and leg.ref ~= nil and leg.ref.sEnd - (leg.lastS or 0) <= T.CUT_NEAR
+end
+
+-- file finie par une ligne d'approche trop courte pour y baisser la coupe (chemin puis 0 m)
+function T:cutShortQueue()
+    if not self:innerLong() or self.opts ~= nil and self.opts.vineRows ~= nil or not self:cutLegNear() then
+        return false
+    end
+    local len = 0
+    for _, l in ipairs(self.queue) do
+        if not l.virtual or l.reverse or l.label ~= "approche" or l.ref == nil then
+            return false
+        end
+        len = len + l.ref.sEnd
+    end
+    return len <= T.CUT_QUEUE
+end
+
+-- distance de la vraie coupe devant le point suivi de l'outil (milieu des repères)
+function T:cutFront()
+    local ox, oz = self.io:toolPose()
+    local _, _, hx, hz = self.io:tractorPose()
+    return self:rootCutAhead(ox, oz, hx, hz)
+end
+
+-- culture debout sur les len premiers m du rang depuis (x, z), sens dx, dz ; pas de lecture possible : oui
+function T:cutCropLeft(x, z, dx, dz, len)
+    local B = FPPlanBorder
+    if B == nil or B.hasCrop == nil then
+        return true
+    end
+    local lx, lz = F.left(dx, dz)
+    local q = (tonumber(self.geo.width) or 3) / 4
+    local n = 0
+    for d = 0.5, len, 0.5 do
+        for i = -1, 1 do
+            local ok, c = pcall(B.hasCrop, x + dx * d + lx * q * i, z + dz * d + lz * q * i)
+            if ok and c == true then
+                n = n + 1
+            end
+        end
+    end
+    return n >= 3
+end
+
+-- recul pour remettre la coupe devant le point (x, z) du rang (sens dx, dz), dont elle est over m trop loin ; ensuite
+-- baisse au point i du plan et suite au point i + 1. true si le recul part
+function T:cutBack(i, over, x, z, dx, dz, why)
+    local w = self.wps[i + 1]
+    if w == nil or over > T.CUT_LATE_MAX or self.cutBackAt == i or w.reverse or F.isManeuverPoint(w) then
+        return false
+    end
+    local px, pz, hx, hz = self.io:tractorPose()
+    local ox, oz = self.io:toolPose()
+    local lx, lz = F.left(dx, dz)
+    local lat = (px - x) * lx + (pz - z) * lz
+    local virtual = self.leg ~= nil and self.leg.virtual
+    if virtual and not self:cutLegNear() or math.abs(F.angle(dx, dz, hx, hz)) > (virtual and T.CUT_ALIGNED or T.CUT_ANGLE) or math.abs(lat) > (virtual and 1 or T.CUT_SIDE)
+        or not self:cutCropLeft(x, z, dx, dz, over) then
+        return false
+    end
+    -- le tracteur recule sur la ligne du rang prolongée, coupe devant le début de sa course de baisse
+    local fm = (ox - px) * dx + (oz - pz) * dz
+    local goal = -fm - self:cutFront() - FieldWorkTask.LOWER_MIN - FieldWorkTask.LOWER_EXTRA
+    local from = (px - x) * dx + (pz - z) * dz
+    local blend = math.max(3, 6 * math.abs(lat))
+    local pts, t = { { x = px, z = pz } }, 0.5
+    while from - t > goal do
+        local k = F.clamp(1 - t / blend, 0, 1)
+        local s, l = from - t, lat * k * k * (3 - 2 * k)
+        local qx, qz = x + dx * s + lx * l, z + dz * s + lz * l
+        local free = self.io.onField == nil or self.io:onField(qx, qz)
+        for _, zn in ipairs(self.obstacleZones or {}) do
+            free = free and (zn.x == nil or (qx - zn.x) ^ 2 + (qz - zn.z) ^ 2 > (zn.radius or 1) ^ 2)
+        end
+        if not free then
+            break
+        end
+        pts[#pts + 1] = { x = qx, z = qz }
+        t = t + 0.5
+    end
+    if t < T.CUT_LATE then
+        log("%s : coupe %.1f m après le début du rang au point %d (%s) : pas de place derrière pour reculer, départ d'ici", self:name(), over, i, why)
+        self.cutBackAt = i
+        return false
+    end
+    if self.toolCmd == "down" then
+        self:toolUp("recul au début du rang", i)
+    end
+    local leg = self:virtualLeg(pts, true, "tractor", "début du rang", F.REVERSE_SPEED, true)
+    leg.angleBack = { stop = true }
+    self.cutBackAt = i
+    self.obs = nil
+    self.cutAfterTurn = nil
+    self.leg = nil
+    self.queue = { leg }
+    self.joinIdx = i + 1
+    self.loweredAt = nil
+    self.missedLower, self.lowerTarget = nil, nil
+    self.forceLower = i
+    self:setState("manoeuvre")
+    log("%s : coupe %.1f m après le début du rang au point %d sans travailler (%s) : recul de %.1f m, puis départ coupe baissée", self:name(), over, i,
+        why, t)
+    return true
+end
+
+-- coupe pas encore baissée au point de baisse i, along m avant lui (négatif : après) : true si un recul part ou s'il
+-- faut d'abord finir le virage
+function T:cutLate(i, along, dx, dz)
+    local leg = self.leg
+    if leg == nil or self.toolCmd == "down" or not self:innerLong() or (self.opts ~= nil and self.opts.vineRows ~= nil)
+        or -along < T.CUT_LATE or self.hereLower == i or not (leg.virtual or self.cutAfterTurn) or self.cutBackAt == i then
+        return false -- reprise sur place : la coupe se baisse là où elle est
+    end
+    local w = self.wps[i]
+    if w.rootEntry == true then
+        return false -- dégagement d'entrée : ses propres règles (ventor-baisse-entree)
+    end
+    if self:cutBack(i, -along, w.x, w.z, dx, dz, "baisse pas faite avant") then
+        return true
+    end
+    -- virage pas fini, machine encore trop en biais pour reculer sur le rang : pas de baisse au milieu du rang, recul après
+    if leg.virtual and self.cutBackAt ~= i and leg.ref ~= nil and (leg.lastS or 0) < leg.ref.sEnd - T.CUT_LATE and -along < T.CUT_LATE_MAX then
+        return self:cutCropLeft(w.x, w.z, dx, dz, -along)
+    end
+    return false
+end
+
+-- relances en cours : toolReady attend leur fin avant de passer outre
+function T:cutPending()
+    return self.cutOff ~= nil and self:innerLong()
+end
+
+-- pendant le travail : true tant que la machine doit attendre sa coupe (ou qu'un recul part)
+function T:cutWatch(leg)
+    if self.toolCmd ~= "down" or leg.reverse or leg.mode ~= "tool" or self.lowerUnseen or self.toolCmdTime == nil
+        or not self:innerLong() or (self.opts ~= nil and self.opts.vineRows ~= nil) then
+        self.cutOff = nil
+        return false
+    end
+    local now = self.io:now()
+    local c = self.cutOff
+    if self.io:toolIsLowered() then
+        self.cutOff = nil
+        if c ~= nil and c.tries > 0 then
+            local ox, oz = self.io:toolPose()
+            local over = math.sqrt((ox - c.x) ^ 2 + (oz - c.z) ^ 2)
+            log("%s : coupe de nouveau au travail après %.1f s et %d relance(s), %.1f m passés sans récolter", self:name(), (now - c.t) / 1000,
+                c.tries, over)
+            local i = self.idx - 1
+            if over >= T.CUT_LATE and not leg.virtual and self.an.down[i] and self.wps[i + 1] ~= nil then
+                local dx, dz = F.norm(self.wps[i + 1].x - self.wps[i].x, self.wps[i + 1].z - self.wps[i].z)
+                self.cutBackAt = nil
+                return self:cutBack(i, over, c.x, c.z, dx, dz, "coupe arrêtée")
+            end
+        end
+        return false
+    end
+    if now - self.toolCmdTime < 1000 * (self.geo.lowerTime or 1) or self.cutGaveUp == self.toolCmdTime then
+        return false -- baisse en cours, ou coupe jamais dite au travail : on continue comme avant
+    end
+    if c == nil then
+        local ox, oz = self.io:toolPose()
+        self.cutOff = { t = now, x = ox, z = oz, tries = 0, last = now }
+        return false
+    end
+    if now - c.t < T.CUT_OFF_MS then
+        return false
+    end
+    if now - c.last >= T.CUT_AGAIN_MS then
+        if c.tries >= T.CUT_TRIES then
+            log("%s : ATTENTION coupe toujours pas au travail après %d relances (%s) : on continue", self:name(), c.tries,
+                tostring(FieldWorkTaskTool ~= nil and FieldWorkTaskTool.notLoweredWhy or "?"))
+            self.cutGaveUp = self.toolCmdTime
+            self.cutOff = nil
+            return false
+        end
+        c.tries, c.last = c.tries + 1, now
+        log("%s : coupe commandée en bas mais pas au travail (%s) : arrêt, relance %d", self:name(),
+            tostring(FieldWorkTaskTool ~= nil and FieldWorkTaskTool.notLoweredWhy or "?"), c.tries)
+        self.io:lowerTool()
+        if self.io.keepToolOn ~= nil then
+            self.io:keepToolOn()
+        end
+    end
+    return c.tries > 0
+end
+-- [FP-FIN arracheuse-coupe-au-travail]
 
 return T

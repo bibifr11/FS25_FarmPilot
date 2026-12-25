@@ -254,6 +254,112 @@ function ADFieldWorkMode.onPlanSegment(wps, from, to, x, z, hx, hz, maxSide)
     return best, best ~= nil and bestSide or nil
 end
 
+-- [FP-DEBUT ventor-reprise-sur-place]
+-- (24/12 21h44, Ventor 4150 champ 56 : morceau cherché sous la cabine, coupe 7 m plus loin) arracheuse à coupe loin
+-- devant (FieldWorkTask.LONG_FRONT) : milieu de la coupe ; nil pour les autres machines
+function ADFieldWorkMode.longFrontCut(vehicle)
+    if FieldWorkTask == nil or FieldWorkTask.LONG_FRONT == nil or ADRootHarvester == nil or ADRootHarvester.isRoot == nil
+        or ADRootHarvester.isRoot(vehicle) ~= true or vehicle.getAIMarkers == nil or vehicle.getAIDirectionNode == nil then
+        return nil
+    end
+    local l, r, b = vehicle:getAIMarkers()
+    local node = vehicle:getAIDirectionNode()
+    if l == nil or r == nil or node == nil then
+        return nil
+    end
+    local lx, _, lz = getWorldTranslation(l)
+    local rx, _, rz = getWorldTranslation(r)
+    local nx, _, nz = getWorldTranslation(node)
+    local dx, _, dz = localDirectionToWorld(node, 0, 0, 1)
+    local dl = math.sqrt(dx * dx + dz * dz)
+    if dl < 1e-6 then
+        return nil
+    end
+    dx, dz = dx / dl, dz / dl
+    local x, z = (lx + rx) / 2, (lz + rz) / 2
+    if b ~= nil then
+        local bx, _, bz = getWorldTranslation(b)
+        local back = (bx - x) * dx + (bz - z) * dz
+        x, z = x + dx * back / 2, z + dz * back / 2
+    end
+    if (x - nx) * dx + (z - nz) * dz < FieldWorkTask.LONG_FRONT then
+        return nil
+    end
+    return x, z
+end
+
+-- bouts du rang du morceau k -> k + 1 (outil baissé, sans recul ni demi-tour)
+function ADFieldWorkMode.rowBounds(wps, k, from, to)
+    local lo, hi = k, k + 1
+    while lo > from and not wps[lo].lower and not wps[lo].reverse and not wps[lo].liveTurn do
+        lo = lo - 1
+    end
+    while hi < math.min(to, #wps) and not wps[hi].raise and not wps[hi].liveTurn and not wps[hi + 1].reverse do
+        hi = hi + 1
+    end
+    return lo, hi
+end
+
+-- coupe sur aucun rang : début de rang pas récolté devant elle, à ROW_START_AHEAD m au plus, dans son cap (NEAREST_ANGLE)
+-- et à moins de HERE_DIST m de côté ; k, écart de côté ; nil sinon
+ADFieldWorkMode.ROW_START_AHEAD = 10
+function ADFieldWorkMode.rowStartAhead(wps, from, to, x, z, hx, hz)
+    local hl = hx ~= nil and math.sqrt(hx * hx + hz * hz) or 0
+    if hl < 1e-6 then
+        return nil
+    end
+    local crop = PathFinderModule ~= nil and PathFinderModule.getMapCropAt or nil
+    local cosMax = math.cos(ADFieldWorkMode.NEAREST_ANGLE)
+    local best, bestSide, bestCost = nil, nil, math.huge
+    for i = from, math.min(to, #wps) - 1 do
+        local w, n = wps[i], wps[i + 1]
+        if w.lower and not w.reverse and not n.reverse then
+            local sx, sz = n.x - w.x, n.z - w.z
+            local sl = math.sqrt(sx * sx + sz * sz)
+            if sl > 0.01 and (sx * hx + sz * hz) / (sl * hl) >= cosMax then
+                local ux, uz = sx / sl, sz / sl
+                local ahead = (w.x - x) * ux + (w.z - z) * uz
+                local side = math.abs((x - w.x) * uz - (z - w.z) * ux)
+                if ahead >= 0 and ahead <= ADFieldWorkMode.ROW_START_AHEAD and side <= ADFieldWorkMode.HERE_DIST and side + ahead < bestCost then
+                    local t = math.min(ADFieldWorkMode.UNCUT_PROBE, sl / 2)
+                    local ok, c = false, nil
+                    if crop ~= nil then
+                        ok, c = pcall(crop, w.x + ux * t, w.z + uz * t)
+                    end
+                    if not ok or type(c) ~= "number" or c ~= 0 then
+                        best, bestSide, bestCost = i, side, side + ahead
+                    end
+                end
+            end
+        end
+    end
+    return best, bestSide
+end
+
+-- morceau de reprise : celui sous la coupe quand elle est sur un autre rang que la machine (kn), sinon kn
+function ADFieldWorkMode.cutSegment(vehicle, wps, from, to, hx, hz, kn, dn)
+    local x, z = ADFieldWorkMode.longFrontCut(vehicle)
+    if x == nil then
+        return kn, dn
+    end
+    local kc, dc = ADFieldWorkMode.onPlanSegment(wps, from, to, x, z, hx, hz)
+    if kc == nil then
+        if kn ~= nil then
+            return kn, dn
+        end
+        return ADFieldWorkMode.rowStartAhead(wps, from, to, x, z, hx, hz)
+    end
+    if kn ~= nil then
+        local lo, hi = ADFieldWorkMode.rowBounds(wps, kn, from, to)
+        if kc >= lo and kc < hi then
+            return kn, dn
+        end
+    end
+    trace("%s : récolte : coupe sur un autre rang que la machine : morceau %d (%.1f m de côté) au lieu de %s", nameOf(vehicle), kc, dc, tostring(kn))
+    return kc, dc
+end
+-- [FP-FIN ventor-reprise-sur-place]
+
 -- cap du véhicule (x, z) ou nil
 function ADFieldWorkMode.vehicleHeading(v)
     local node = v ~= nil and v.components ~= nil and v.components[1] ~= nil and v.components[1].node or (v ~= nil and v.rootNode or nil)
@@ -342,6 +448,7 @@ function ADFieldWorkMode.startPointIndex(mode, ctx, pv, index, from, to)
         local here = false
         if harvester then
             local kn, dn = ADFieldWorkMode.onPlanSegment(wps, from, to, pos.x, pos.z, hx, hz)
+            kn, dn = ADFieldWorkMode.cutSegment(vehicle, wps, from, to, hx, hz, kn, dn) -- [FP ventor-reprise-sur-place]
             if kn ~= nil then
                 k, d, here = kn, dn, true
                 trace("%s : récolte : machine sur le plan (morceau %d, %.1f m de côté) : reprise là où elle est", name, k, d)

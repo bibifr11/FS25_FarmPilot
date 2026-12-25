@@ -74,6 +74,12 @@ FieldWorkTask.ON_LINE_ANGLE = math.rad(10)   -- tracteur (et outil traîné) dan
 FieldWorkTask.ON_LINE_LATERAL = 1.0     -- m : tracteur à moins de ça de la ligne = déjà dessus
 FieldWorkTask.ENTRY_GO_ANGLE = math.rad(35) -- (26/11) passe d'entrée : départ tout droit si la machine est à moins de ça de l'axe...
 FieldWorkTask.ENTRY_GO_SIDE = 3.0     -- ... à moins de ça de côté...
+FieldWorkTask.ANGLE_BACK_ENOUGH = 0.6 -- [FP ventor-angle-courbe] part du recul de l'angle à partir de laquelle il peut s'arrêter au bord
+FieldWorkTask.LONG_FRONT = 9.6 -- [FP ventor-entree] m : arracheuse dont la coupe est au moins aussi loin devant le point de conduite (Ventor 4150 : 10,2 ; Varitron 470 : 6,2, inchangée)
+FieldWorkTask.ROOT_WIDE_ANGLE = math.rad(45) -- [FP ventor-depart-entree] degres de biais admis au départ du dégagement d'entrée d'une arracheuse, après un trajet refusé
+FieldWorkTask.ROOT_LOWER_SIDE_K = 1.5 -- [FP ventor-baisse-entree] écart de côté admis à la baisse du dégagement d'entrée (x largeur)
+FieldWorkTask.ROOT_LOWER_ANGLE = math.rad(45) -- [FP ventor-baisse-entree] biais admis à la baisse du dégagement d'entrée
+FieldWorkTask.ROOT_LOWER_SLOW = 20 -- [FP ventor-baisse-entree] m avant le point de baisse du dégagement roulés à la vitesse de travail
 FieldWorkTask.ENTRY_GO_BEFORE = 12    -- ... au plus ça avant le bord du champ...
 FieldWorkTask.ENTRY_GO_AFTER = 6      -- ... ou au plus ça après
 FieldWorkTask.ON_LINE_ROOM = 3          -- m de ligne au moins devant le tracteur
@@ -118,6 +124,7 @@ FieldWorkTask.ALIGN_FRONT = 3           -- m devant le tracteur qui doivent rest
 FieldWorkTask.Y_CURVE_MIN = 0.05        -- [FP Vigne-Y 1.6.5.8] 1/m : recul plus courbé que ça au départ = recul braqué prévu
 FieldWorkTask.PLAN_TIMEOUT = 60000      -- ms de calcul du chercheur de chemin au plus
 FieldWorkTask.MAX_DEVIATION = 3         -- m d'écart au tracé au-delà desquels la conduite s'arrête (hors chemin)
+FieldWorkTask.INNER_LOST = 6            -- m : virage d'un angle rentrant d'arracheuse, écart au chemin au plus
 FieldWorkTask.OFF_PLAN = 10             -- m : rang, fourrière ou manœuvre du plan, outil (ou tracteur) plus loin que ça de la ligne = arrêt, on rejoint la suite du plan
 
 local F = FieldWorkTaskFollow
@@ -265,7 +272,13 @@ function FieldWorkTask:getState()
     return self.state
 end
 
+FieldWorkTask.CLEARING_TEXT = "Calcul en cours pour dégagement" -- [FP alerte-vraiment-bloque]
+
 function FieldWorkTask:getInfoText()
+    -- [FP alerte-vraiment-bloque] message d'obstacle seulement si la machine ne bouge plus
+    if (self.state == "obstacle_demi_tour" or self.state == "bloque") and self.blockedReal == false then
+        return FieldWorkTask.CLEARING_TEXT
+    end
     if self.state == "obstacle_demi_tour" then
         return "Obstacle au demi-tour"
     elseif self.state == "bloque" then
@@ -408,6 +421,7 @@ function FieldWorkTask:resetDriving()
     self.queue = {}
     self.joinIdx = nil
     self.forceLower = nil
+    self.hereLower = nil -- [FP ventor-reprise-sur-place]
     self.lowerTarget = nil
 end
 
@@ -475,6 +489,9 @@ function FieldWorkTask:startJoin(j, zones, why, back)
     self:noteApproach(ax, az, pose, back)
     self.shortEntry = nil
     local x, z, hx, hz = self.io:tractorPose()
+    if (self.joinFails or 0) > 0 and self:rootWideHere(j, why) then -- [FP ventor-depart-entree] trajet déjà refusé
+        return
+    end
     -- reprise sur place : outil déjà sur le morceau visé, dans l'axe (arrêté au milieu d'un rang) : on repart d'ici
     -- (19/11, Lexion champ 80 : arrêtée au point 78, outil déjà passé au morceau suivant : demi-tour pour revenir de
     -- plus loin, coupe relevée) : morceaux voisins du même rang cherchés aussi (RESUME_BACK avant, RESUME_AHEAD après)
@@ -791,6 +808,7 @@ function FieldWorkTask:endLeg()
         -- [FP-FIN manoeuvre-recul-de-travers]
     end
     if leg.virtual then
+        self.cutAfterTurn = true -- [FP arracheuse-coupe-au-travail] trajet hors plan fini, coupe pas encore baissée
         if leg.after == "vineturn" and self.obs ~= nil and self.invalidRecalc ~= nil then -- [FP Vigne-recul-au-piquet]
             self:invalidRecalc()
             return
@@ -891,6 +909,9 @@ function FieldWorkTask:toolReady()
     if self.lowerUnseen then
         wait = 1000 * (self.geo.lowerTime or 1) + FieldWorkTask.RAISE_SHORT_EXTRA
     end
+    if self.cutPending ~= nil and self:cutPending() then -- [FP arracheuse-coupe-au-travail] baisse et mise en marche relancées
+        return false
+    end
     if self.toolCmdTime ~= nil and self.io:now() - self.toolCmdTime > wait then
         if not self.toolTimeoutLogged then
             self.toolTimeoutLogged = true
@@ -944,7 +965,8 @@ function FieldWorkTask:nextLowerPoint()
     end
     local from
     if leg.virtual then
-        if #self.queue > 0 or self.joinIdx == nil then
+        -- [FP arracheuse-coupe-au-travail] ligne d'approche trop courte après le chemin : baisse sur la fin du chemin
+        if self.joinIdx == nil or (#self.queue > 0 and not (self.cutShortQueue ~= nil and self:cutShortQueue())) then
             return nil
         end
         from = self.joinIdx - 1
@@ -1101,6 +1123,59 @@ function FieldWorkTask:steerVineTractor(leg, kmh, px, pz, hx, hz, ox, oz, ux, uz
 end
 
 -- baisse anticipée ; renvoie la vitesse plafond (nil = pas de plafond)
+-- [FP ventor-entree] arracheuse à coupe très loin devant (LONG_FRONT)
+function FieldWorkTask:longFront()
+    local g = self.geo
+    return g ~= nil and g.cutLeads == true and -(tonumber(g.behind) or 0) >= FieldWorkTask.LONG_FRONT
+end
+
+-- [FP-DEBUT ventor-depart-entree]
+-- (24/12, Ventor 4150 champ 56 : coupe au point 1 du dégagement, 2,1 m de côté et 37° de biais ; tous les trajets pour
+-- reculer s'aligner refusés (autre champ de l'autre côté du chemin), puis avancée tout droit et coupe à 5,5 m de la
+-- ligne : arrêtée) arracheuse à coupe loin devant, passes du dégagement d'entrée, trajet refusé : elle part d'ici en
+-- avançant jusqu'à ROOT_WIDE_ANGLE de biais et ENTRY_GO_SIDE m de côté. Seulement sur le bout en avant du point visé
+-- (jamais une passe déjà faite). true si elle part.
+function FieldWorkTask:rootWideHere(j, why)
+    local wps = self.wps
+    if not self:longFront() or j == nil or wps[j] == nil or wps[j - 1] == nil or wps[j - 1].rootEntry ~= true or wps[j].reverse then
+        return false
+    end
+    local from = j
+    while from > 2 and not wps[from - 1].reverse and not wps[from - 1].liveTurn do
+        from = from - 1
+    end
+    local ox, oz, ux, uz = self.io:toolPose()
+    local _, _, hx, hz = self.io:tractorPose()
+    for k = from, math.min(#wps, j + FieldWorkTask.RESUME_AHEAD) do
+        local a, b = wps[k - 1], wps[k]
+        if b.reverse or b.liveTurn then
+            break
+        end
+        local sl = sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        if sl > 0.01 and self.an.down[k - 1] and b.rootEntry == true then
+            local dx, dz = (b.x - a.x) / sl, (b.z - a.z) / sl
+            local lx, lz = F.left(dx, dz)
+            local along = (ox - a.x) * dx + (oz - a.z) * dz
+            local side = abs((ox - a.x) * lx + (oz - a.z) * lz)
+            local biais = math.max(abs(F.angle(dx, dz, hx, hz)), abs(F.angle(dx, dz, ux, uz)))
+            local before = (k == from or not self.an.down[k - 2]) and FieldWorkTask.ENTRY_GO_BEFORE or 0.5
+            if biais <= FieldWorkTask.ROOT_WIDE_ANGLE and side <= FieldWorkTask.ENTRY_GO_SIDE and along >= -before and along <= sl + 0.5 then
+                self.obs = nil
+                self:resetDriving()
+                self.idx = k
+                self.joinIdx = nil
+                self.forceLower = self.toolCmd ~= "down" and (k - 1) or nil
+                log("%s : %s : degagement d'entree, trajet refuse : depart en avancant sur le morceau %d (coupe %.1f m de cote, %.0f deg de biais), sans recul",
+                    self:name(), tostring(why), k - 1, side, math.deg(biais))
+                self:setState("rang")
+                return true
+            end
+        end
+    end
+    return false
+end
+-- [FP-FIN ventor-depart-entree]
+
 function FieldWorkTask:handleLower(kmh)
     if self.emptyPending or self.fuelPending then
         return nil
@@ -1185,16 +1260,43 @@ function FieldWorkTask:handleLower(kmh)
             headingOk = abs(F.angle(dx, dz, hx, hz)) <= FieldWorkTask.LOWER_ANGLE_HARVEST
         end
     end
+    -- [FP-DEBUT ventor-baisse-entree]
+    -- (24/12, Ventor 4150 champ 56, passes du dégagement d'entrée : coupe 3,0 m de côté et 18° de biais au point de
+    -- baisse, à 8,7-10,8 km/h : baisse manquée au point 100, faite au point 102) arracheuse, point de baisse du
+    -- dégagement d'entrée : baisse au point même un peu de côté ou de biais (ROOT_LOWER_SIDE_K x largeur,
+    -- ROOT_LOWER_ANGLE), et vitesse de travail dans les ROOT_LOWER_SLOW m avant
+    -- (jamais pendant un trajet hors plan : coupe posée en traversant)
+    local rootLow = w ~= nil and w.rootEntry == true and self:longFront() and not (self.leg ~= nil and self.leg.virtual)
+    if rootLow then
+        sideMax = max(sideMax, (self.geo.width or 0) * FieldWorkTask.ROOT_LOWER_SIDE_K)
+        local _, _, hx, hz = self.io:tractorPose()
+        headingOk = hx == nil or hz == nil or abs(F.angle(dx, dz, hx, hz)) <= FieldWorkTask.ROOT_LOWER_ANGLE
+    end
+    -- [FP-FIN ventor-baisse-entree]
+    if self.hereLower == i then -- [FP ventor-reprise-sur-place] côté et biais déjà admis à la reprise (rowUnderCut) : baisse ici
+        sideMax, headingOk = math.huge, true
+    end
+    -- [FP-DEBUT arracheuse-coupe-au-travail]
+    if self.leg ~= nil and self.leg.virtual and #self.queue > 0 then -- chemin sans ligne d'approche : avance comptée à la vraie coupe
+        lead = lead + self:cutFront()
+    end
+    if self.loweredAt ~= i and self.cutLate ~= nil and self:cutLate(i, along, dx, dz) then -- début déjà passé : recul
+        return nil
+    end
+    -- [FP-FIN arracheuse-coupe-au-travail]
     if self.loweredAt ~= i and along <= lead and along > -30 and side < sideMax and pathLeft <= FieldWorkTask.LOWER_PATH and headingOk then
         self.loweredAt = i
         self.toolTimeoutLogged = false
+        self.cutAfterTurn = nil -- [FP arracheuse-coupe-au-travail]
         if self.geo.isPlough then
             self:ploughSide(i)
         end
-        self:toolDown(string.format("%.1f m avant le début du rang", max(0, along)), i)
+        self:toolDown(along > -0.5 and string.format("%.1f m avant le début du rang", max(0, along))
+            or string.format("%.1f m après le début du rang", -along), i)
         self:startRowStats(i)
         if self.forceLower == i then
             self.forceLower = nil
+            self.hereLower = nil -- [FP ventor-reprise-sur-place]
         end
     end
     -- [FP-DEBUT Vigne-outil-pret-avant-rang 1.5.8.2]
@@ -1220,6 +1322,18 @@ function FieldWorkTask:handleLower(kmh)
         return max(0, (along - FieldWorkTask.LOWER_STOP) * FieldWorkTask.LOWER_SLOW)
     end
     self.waitToolLogged = false
+    -- [FP ventor-baisse-entree] dégagement d'entrée : vitesse de travail en arrivant au point de baisse
+    if rootLow and self.loweredAt ~= i and along > -2 and along <= FieldWorkTask.ROOT_LOWER_SLOW and self.workSpeed ~= nil then
+        local ws = tonumber(self:workSpeed())
+        if ws ~= nil and ws > 0 then
+            if self.rootLowLog ~= i then
+                self.rootLowLog = i
+                log("%s : degagement d'entree : point de baisse %d a %.1f m (coupe %.1f m de cote) : vitesse de travail %.1f km/h jusqu'a la baisse",
+                    self:name(), i, along, side, ws)
+            end
+            return ws
+        end
+    end
     return nil
 end
 
@@ -1553,6 +1667,12 @@ function FieldWorkTask:driveLeg(dt)
     if leg.mode == "tool" then
         cx, cz = ox, oz
     end
+    -- [FP ventor-bras-1er-tour] lu par FieldWorkTaskPipeFold.lua
+    io.longFront = self:longFront()
+    local wr = self.wps[self.idx]
+    if wr ~= nil and (wr.kind ~= "turn" or wr.rootEntry == true) then -- manœuvre d'angle : comme le morceau d'avant
+        io.firstRing = wr.ring == 1 or wr.rootEntry == true
+    end
     local s, e = F.Ref.project(leg.ref, cx, cz, leg.sHint, F.WINDOW)
     leg.sHint = s
     local ds = leg.lastS ~= nil and abs(s - leg.lastS) or 0
@@ -1581,6 +1701,16 @@ function FieldWorkTask:driveLeg(dt)
         end
         if entryBack then
             -- rien : le tracteur sort par l'entrée, la coupe reste au bord
+        elseif wasT == true and not inT and self.angleShortBack ~= nil and self:angleShortBack("bord du champ") then
+            -- [FP arracheuse-angle-recul-place] recul de l'angle arrêté au bord : la suite est recalculée d'ici
+        elseif wasT == true and not inT and leg.reverse and self:longFront() and s >= sEnd * FieldWorkTask.ANGLE_BACK_ENOUGH
+            and self.queue ~= nil and self.queue[1] ~= nil and not self.queue[1].reverse
+            and string.find(tostring(leg.label), "angle : recul", 1, true) == 1 then
+            -- [FP ventor-angle-courbe] recul du nettoyage de l'angle presque fini et tracteur au bord : la passe suivante
+            -- part d'ici, en avant (avant : manœuvre abandonnée, puis chemin cherché vers un point entouré d'obstacles)
+            leg.stopped = true
+            log("%s : %s : bord du champ atteint par le tracteur en (%.1f, %.1f) après %.1f m sur %.1f m : passe suivante d'ici",
+                self:name(), tostring(leg.label), px, pz, s, sEnd)
         elseif wasT == true and not inT then
             why = string.format("tracteur hors du champ en (%.1f, %.1f)", px, pz)
         elseif wasO == true and not inO then
@@ -1596,6 +1726,12 @@ function FieldWorkTask:driveLeg(dt)
         end
     end
 
+    -- [FP arracheuse-angle-recul-place] recul du nettoyage de l'angle : pas plus loin que le bord du champ pour l'arrière de
+    -- la machine, dès qu'il est assez long pour la suite
+    if leg.reverse and leg.angleBack ~= nil and not leg.stopped and self:angleRearOut(px, pz, hx, hz) then
+        self:angleShortBack("arrière de la machine au bord du champ")
+    end
+
     -- (18/11, champ 52 : bout de fourrière du plan à l'envers après une boucle, outil parti à 105 m de la ligne) :
     -- tronçon du plan en avant perdu, jamais de conduite à l'aveugle
     if not leg.virtual and not leg.reverse and abs(e) > FieldWorkTask.OFF_PLAN and s < sEnd then
@@ -1603,6 +1739,14 @@ function FieldWorkTask:driveLeg(dt)
         self:onLeaveGuard(string.format("%.1f m d'écart au plan", abs(e)))
         return
     end
+-- [FP-DEBUT arracheuse-angle-rentrant-direct]
+    -- virage d'un angle rentrant (en avant, sur l'outil) : loin de son chemin, arrêt et suite du plan, jamais de tours sur place
+    if leg.innerTurn and s < sEnd and abs(e) > FieldWorkTask.INNER_LOST then
+        io:hold(dt)
+        self:onLeaveGuard(string.format("%.1f m d'écart au virage de l'angle rentrant", abs(e)))
+        return
+    end
+-- [FP-FIN arracheuse-angle-rentrant-direct]
 
     if self:pathGuard(leg, px, pz, ox, oz) then io:hold(dt) return end -- (17/11) chemin / approche : jamais hors du champ + bordure, voir FieldWorkTaskApproach.lua
 
@@ -1705,6 +1849,19 @@ function FieldWorkTask:driveLeg(dt)
         speed = F.stopSpeed(sEnd - s, speed)
     end
     local cap = self:handleLower(kmh)
+    if self.leg ~= leg then -- [FP arracheuse-coupe-au-travail] recul au début du rang lancé
+        io:hold(dt)
+        return
+    end
+    -- [FP-DEBUT arracheuse-coupe-au-travail]
+    if self.cutWatch ~= nil and self:cutWatch(leg) then
+        io:hold(dt)
+        if self.leg == leg then
+            self:noteWait("coupe pas encore au travail")
+        end
+        return
+    end
+    -- [FP-FIN arracheuse-coupe-au-travail]
     -- vigne : pulvé laissé arrêté au départ / à la reprise, mis en route dès que le tracteur roule
     if self.vineSprayWait and self.io.keepToolOn ~= nil and self.io:speed() > 0.5 then
         self.vineSprayWait = nil

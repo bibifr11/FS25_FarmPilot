@@ -409,7 +409,7 @@ function GM:armsContact()
         local b = a.box
         local x, y, z = localToWorld(a.node, b.c[1], b.c[2], b.c[3])
         local rx, ry, rz = getWorldRotation(a.node)
-        local hit = self:armsBox(x, y, z, rx, ry, rz, b.e, { 0, 1, 0 })
+        local hit = self:armsBox(x, y, z, rx, ry, rz, b.e, GM.SENSOR_COLORS.machine)
         if hit ~= nil then
             return hit, getName(a.node), a.side
         end

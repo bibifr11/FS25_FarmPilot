@@ -22,6 +22,8 @@
 -- - pas la place (hors du champ, obstacle fixe, fin de passe trop proche, côté intérieur inconnu) : comportement
 --   habituel (FieldWorkTaskObstacle.lua), une ligne au journal ;
 -- - pendant l'écart : état « manoeuvre » (les bennes attendent), texte du HUD « Écart d'un obstacle » ;
+-- - arracheuse à coupe loin devant (24/12) : chaque partie de la machine (coupe, ventre, arrière, bras replié) est
+--   comparée aux objets fixes à sa vraie largeur dépliée, voir « Ecart-par-partie » ;
 -- - traces privées « [FP-Plan] ».
 --
 -- Branché par : enveloppes posées au chargement de ce fichier sur FieldWorkTask:onObstacle, :update et
@@ -67,7 +69,7 @@ FA.MACHINE_LEN = 10      -- m : longueur de la machine si le jeu ne la donne pas
 -- [FP-FIN Ecart-voie-voisine]
 -- [FP-FIN Ecart-mesure-continue]
 
-local abs, max, min, ceil = math.abs, math.max, math.min, math.ceil
+local abs, max, min, ceil, sqrt = math.abs, math.max, math.min, math.ceil, math.sqrt
 
 local function log(fmt, ...)
     if FieldWorkTask ~= nil and FieldWorkTask.log ~= nil then
@@ -112,6 +114,7 @@ end
 
 -- bande (u0 -> u1) suivant v(u) : points du monde avec leur sens
 local alongLine
+local logEvery -- [FP Ecart-par-partie]
 local function strip(fr, u0, u1, vOf, line)
     local pts = {}
     local n = max(1, ceil(abs(u1 - u0) / 1.5))
@@ -264,6 +267,513 @@ local function lastObstacleAhead(fr, s, W, uFrom, high, line)
     return last
 end
 
+-- [FP-DEBUT Ecart-par-partie]
+-- (24/12, 1.8.0.3 Ventor 4150 champ 56, point 787 : ventre contre un arbre du bord, 10 m derrière la coupe ; obstacle
+-- supposé devant la coupe, reprise sur la même ligne, encore dans l'arbre) arracheuse à coupe loin devant : chaque
+-- partie mesurée par FPVehicleSense.parts (coupe, ventre, arrière, bras), à sa largeur du moment, est comparée aux
+-- objets fixes du radar et de FPVehicleSense.partsNear, le long de la ligne :
+-- - une partie va toucher : écart de ce qui manque + PART_CLEAR, fini avant que cette partie arrive à l'objet ;
+-- - retour sur la ligne seulement quand la partie la plus en arrière qui gênait a passé le dernier objet ;
+-- - contact (machine bloquée) : l'objet est celui que touche la partie, à sa vraie place ; recul sur sa trace, puis écart ;
+-- - parties pas mesurées : comme avant.
+FA.PART_MS = 250         -- ms entre deux lectures
+FA.PART_CLEAR = 0.3      -- m laissés entre une partie et l'objet (même marge que le bras)
+FA.PART_TRIG = 0.15      -- m : place restante sous laquelle l'écart est lancé (au-dessus : rien, pas d'écart pour 1 cm)
+FA.PART_MAX = 6.0        -- m : objet plus loin que ça de la ligne : ne compte pas
+FA.PART_SWEEP_MS = 500   -- ms entre deux lectures de ce que chaque partie toucherait tout droit
+FA.PART_RANGE = 28       -- m regardés autour du point de conduite (radar : 20 m autour du centre de la machine)
+FA.PART_LOW = 0.9        -- m : demi-pas en hauteur des rayons du radar (objet lu entre deux hauteurs)
+FA.PART_TAIL = 1.0       -- m roulés après que la dernière partie a passé l'objet
+FA.PART_AT = 0.05        -- m : partie déjà contre l'objet (texte du journal)
+FA.PART_TOUCH = 0.35     -- m : partie à moins que ça d'un objet, machine bloquée = contact
+FA.PART_STUCK_MS = 2500  -- ms sans avancer au travail : contact cherché tout de suite (au lieu de 15 s)
+FA.PART_ADD = { 0, 0.3, 0.6, 1.0 } -- m ajoutés au décalage si la place ne suffit pas
+FA.PART_S_K = 1.1        -- S sans recul : au moins ce rayon x le rayon de braquage
+FA.PART_HELD_MS = 4000   -- ms sans avancer pendant l'écart : machine bloquée
+FA.PART_HELD_MAX = 2     -- écarts refaits au plus après un blocage pendant l'écart
+FA.TRAIL_STEP = 0.5      -- m entre deux points gardés de la trace du point de conduite
+FA.TRAIL_LEN = 30        -- m de trace gardés
+
+FA.FRONT_OBJ = { what = "devant" }
+
+-- parties de la machine dans le repère du point de conduite : { name, z0, z1 (m devant), l, r (m à gauche, à droite),
+-- y0, y1 (m au-dessus du sol) } ; nil si la machine n'est pas concernée ou pas mesurée. Bras sorti (arm) : ses propres capteurs lancent son écart
+-- (FieldWorkTaskPipe), il n'est compté que pendant un écart
+function FA.parts(task, arm)
+    if task.longFront == nil or not task:longFront() or FPVehicleSense == nil or FPVehicleSense.parts == nil then
+        return nil
+    end
+    local v = task.vehicle
+    local ok, list = pcall(FPVehicleSense.parts, v)
+    if not ok or type(list) ~= "table" or #list == 0 or v.rootNode == nil then
+        return nil
+    end
+    local px, pz, hx, hz = task.io:tractorPose()
+    local rx, _, rz = getWorldTranslation(v.rootNode)
+    local lx, lz = F().left(hx, hz)
+    local az, ax = (rx - px) * hx + (rz - pz) * hz, (rx - px) * lx + (rz - pz) * lz
+    local out = {}
+    for _, p in ipairs(list) do
+        if p.zF ~= nil and p.zB ~= nil and p.xL ~= nil and p.xR ~= nil and (arm or p.name ~= "bras") then
+            out[#out + 1] = { name = p.name, z0 = az + p.zB, z1 = az + p.zF, l = ax + p.xL, r = -(ax + p.xR), y0 = p.y0 or 0, y1 = p.y1 or 4 }
+        end
+    end
+    if #out == 0 then
+        return nil
+    end
+    local up = FA.raisedArm(task)
+    if up ~= nil then
+        out[#out + 1] = up
+    end
+    return out
+end
+
+-- (24/12, 1.8.0.4 : bras relevé dans les branches) bras de vidange relevé : une partie de
+-- plus, à sa vraie place et à sa vraie hauteur (repère du point de conduite) ; nil s'il n'est pas relevé
+FA.ARM_UP = "bras relevé"
+function FA.raisedArm(task)
+    local io, P = task.io, FieldWorkTaskPipe
+    if P == nil or io.pipeRaised == nil or io.pipeBar == nil or not io:pipeRaised() then
+        return nil
+    end
+    local bar, root = io:pipeBar()
+    if bar == nil or root == nil then
+        return nil
+    end
+    local half = P.BAR_HALF or 0.3
+    local px, pz, hx, hz = io:tractorPose()
+    local lx, lz = F().left(hx, hz)
+    local p = { name = FA.ARM_UP, l = -99, r = -99, z0 = 99, z1 = -99, y0 = 99, y1 = 0 }
+    for i = 1, 4, 3 do
+        local wx, wy, wz = localToWorld(root, bar[i], bar[i + 1], bar[i + 2])
+        local z, x = (wx - px) * hx + (wz - pz) * hz, (wx - px) * lx + (wz - pz) * lz
+        local t = g_currentMission ~= nil and g_currentMission.terrainRootNode or nil
+        local y = wy - (t ~= nil and getTerrainHeightAtWorldPos ~= nil and getTerrainHeightAtWorldPos(t, wx, 0, wz) or 0)
+        p.l, p.r = max(p.l, x + half), max(p.r, -x + half)
+        p.z0, p.z1 = min(p.z0, z - half), max(p.z1, z + half)
+        p.y0, p.y1 = min(p.y0, y - half), max(p.y1, y + half)
+    end
+    return p
+end
+
+-- objet vu par le capteur du bras relevé : gardé pour les parties, l'écart est compté pour toute la machine et pas
+-- pour le bras seul ; vrai si gardé
+FA.ARM_SEEN_MAX = 12
+function FA.armSaw(task, pa)
+    if pa.edgeX == nil or task.longFront == nil or not task:longFront() or FA.raisedArm(task) == nil or FA.parts(task) == nil then
+        return false
+    end
+    local px, pz = task.io:tractorPose()
+    local keep = {}
+    for _, o in ipairs(task.faArmSeen or {}) do
+        if (o.x - px) ^ 2 + (o.z - pz) ^ 2 <= FA.PART_RANGE ^ 2 and (o.x - pa.edgeX) ^ 2 + (o.z - pa.edgeZ) ^ 2 > 1 then
+            keep[#keep + 1] = o
+        end
+    end
+    if #keep >= FA.ARM_SEEN_MAX then
+        table.remove(keep, 1)
+    end
+    keep[#keep + 1] = { x = pa.edgeX, z = pa.edgeZ, part = FA.ARM_UP, what = "objet vu par le bras relevé" }
+    task.faArmSeen = keep
+    return true
+end
+
+-- objets fixes connus autour de la machine : carte du radar + objets les plus proches de chaque partie + objets que
+-- chaque partie toucherait tout droit (vus sur le volume de la partie, même minces ou bas)
+function FA.partObjects(task)
+    local io = task.io
+    local px, pz = io:tractorPose()
+    local out = {}
+    if io.radarAround ~= nil then
+        for _, c in ipairs(io:radarAround(px, pz, FA.PART_RANGE)) do
+            if c.kind == "fixe" then
+                out[#out + 1] = { x = c.x, z = c.z, lo = (c.lo or 0) - FA.PART_LOW, hi = (c.hi or 0) + FA.PART_LOW, what = c.name }
+            end
+        end
+    end
+    if FPVehicleSense ~= nil and FPVehicleSense.partsNear ~= nil then
+        local ok, near = pcall(FPVehicleSense.partsNear, task.vehicle, 2.0)
+        if ok and type(near) == "table" then
+            for _, n in ipairs(near) do
+                if n.x ~= nil and n.z ~= nil then
+                    out[#out + 1] = { x = n.x, z = n.z, part = n.part, what = n.what, dist = n.dist }
+                end
+            end
+        end
+    end
+    if FPVehicleSense ~= nil and FPVehicleSense.partsSweep ~= nil then
+        local now = io:now()
+        if now - (task.faSweepAt or -1e9) >= FA.PART_SWEEP_MS then
+            task.faSweepAt = now
+            local ok, hits = pcall(FPVehicleSense.partsSweep, task.vehicle, FA.PART_RANGE, 0)
+            task.faSweep = ok and type(hits) == "table" and hits or nil
+        end
+        for _, n in ipairs(task.faSweep or {}) do
+            if n.x ~= nil and n.z ~= nil then
+                out[#out + 1] = { x = n.x, z = n.z, what = n.what, lo = 0, hi = 2 }
+            end
+        end
+    end
+    for _, o in ipairs(task.faArmSeen or {}) do
+        out[#out + 1] = o
+    end
+    return out
+end
+
+-- (x, z) -> abscisse et côté (+ gauche) sur la ligne de l'écart (la même que alongLine)
+local function onLine(line, fr, x, z)
+    local bu, bv = PK().toLine(fr, x, z)
+    if bu <= 0 or #line < 2 then
+        return bu, bv
+    end
+    local best = nil
+    for i = 1, #line do
+        local e = line[i]
+        local lim = i < #line and line[i + 1].s - e.s or 1e9
+        local t = (x - e.x) * e.dx + (z - e.z) * e.dz
+        if e.s + lim > 0 then
+            local lx, lz = F().left(e.dx, e.dz)
+            local s = (x - e.x) * lx + (z - e.z) * lz
+            local out = t < 0 and -t or (t > lim and t - lim or 0)
+            if best == nil or out + abs(s) * 1e-3 < best - 1e-6 then
+                best, bu, bv = out + abs(s) * 1e-3, e.s + max(0, min(t, lim)), s
+            end
+        end
+    end
+    return bu, bv
+end
+
+-- parties qui passeraient à moins de clear m d'un objet quand le point de conduite roule de uFrom à uTo sur la ligne,
+-- décalé de vOf(u) ; lead = m de la coupe devant (elle tient la ligne, la machine est rigide). Liste triée du premier
+-- au dernier objet touché : { u, v (objet), side (côté de l'objet), need (m qui manquent), part, o }
+local function partConflicts(parts, objs, line, fr, uFrom, uTo, vOf, clear)
+    local out = {}
+    for _, o in ipairs(objs) do
+        local u, v = onLine(line, fr, o.x, o.z)
+        if abs(v) <= FA.PART_MAX then
+            local worst, front, back = nil, nil, nil
+            for _, p in ipairs(parts) do
+                if (o.part == nil or o.part == p.name) and (o.lo == nil or (o.lo <= p.y1 and o.hi >= p.y0)) then
+                    local a, b = max(uFrom, u - p.z1), min(uTo, u - p.z0)
+                    if a <= b then
+                        local gap = -1
+                        for _, ut in ipairs({ a, (a + b) / 2, b }) do
+                            local d = v - vOf(ut, max(p.z0, min(p.z1, u - ut)))
+                            local need = d >= 0 and p.l + clear - d or p.r + clear + d
+                            gap = max(gap, need)
+                            if worst == nil or need > worst.need then
+                                worst = { u = u, v = v, side = d >= 0 and 1 or -1, need = need, part = p, o = o }
+                            end
+                        end
+                        if gap > 0 then -- toutes les parties trop près : de la plus en avant à la plus en arrière
+                            front, back = max(front or p.z1, p.z1), min(back or p.z0, p.z0)
+                        end
+                    end
+                end
+            end
+            if worst ~= nil and worst.need > 0 then
+                worst.front, worst.back = front, back
+                out[#out + 1] = worst
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.u < b.u end)
+    return out
+end
+
+-- sol permis sous une bande (les obstacles sont comptés à part, partie par partie) ; trace : la machine vient d'y
+-- passer (recul), seul le milieu est relu
+local function groundFree(task, pts, half, noCrop, trace)
+    for _, p in ipairs(pts) do
+        local lx, lz = F().left(p.dx, p.dz)
+        for _, off in ipairs({ -half, 0, half }) do
+            local x, z = p.x + lx * off, p.z + lz * off
+            if (off == 0 or not trace) and PS().ground(task, x, z) == false then
+                return false, "hors du champ (champ voisin, eau, bord)"
+            end
+            if noCrop and PS().crop(task, x, z) == true then
+                return false, "culture debout"
+            end
+        end
+    end
+    return true
+end
+
+-- repère et ligne pour les parties : morceau du plan où est la coupe, point de conduite projeté dessus ; k du plan
+local function partFrame(task, k)
+    local wps = task.wps
+    k = max(2, min(k or task.idx, #wps))
+    local a, b = wps[k - 1], wps[k]
+    local dx, dz, l = F().norm(b.x - a.x, b.z - a.z)
+    if l == nil or l < 1e-3 then
+        return nil
+    end
+    local px, pz = task.io:tractorPose()
+    local fr0 = PK().frameAt(a.x, a.z, dx, dz)
+    local u0, v0 = PK().toLine(fr0, px, pz)
+    local fx, fz = PK().toWorld(fr0, u0, 0)
+    local fr = PK().frameAt(fx, fz, dx, dz)
+    return fr, passLine(task, fr, k, 3 * FA.AHEAD), v0, k
+end
+
+-- morceau du plan où est la coupe (pendant l'écart, le point en cours du plan n'avance plus)
+local function partIndex(task, k0)
+    local wps, an = task.wps, task.an
+    local ox, oz = task.io:toolPose()
+    local k = max(2, k0)
+    while k < #wps and an.down[k - 1] and not F().isManeuverPoint(wps[k + 1]) do
+        local dx, dz, l = F().norm(wps[k].x - wps[k - 1].x, wps[k].z - wps[k - 1].z)
+        if l ~= nil and l > 1e-3 and (ox - wps[k].x) * dx + (oz - wps[k].z) * dz <= 0 then
+            break
+        end
+        k = k + 1
+    end
+    return k
+end
+
+local function lerpOff(v0, lead)
+    -- la coupe tient la ligne : l'écart du point de conduite se rattrape en roulant, le reste de la machine suit
+    return function(u, z)
+        local v = v0 * math.exp(-max(0, u) / max(1, lead))
+        return v * (1 - z / max(1, lead))
+    end
+end
+
+local function partText(c)
+    return string.format("%s %s : %s à %.2f m de l'axe, %.2f m de large de ce côté", tostring(c.part.name),
+        c.side > 0 and "gauche" or "droite", tostring(c.o.what or "objet"), abs(c.v), c.side > 0 and c.part.l or c.part.r)
+end
+
+-- obstacle à éviter pour un ensemble d'objets qui gênent (même côté) : demande d'écart pour FA.build
+local function partRequest(parts, list, side)
+    local first, last, need, lead, tail, worst = nil, nil, 0, nil, 0, nil
+    for _, c in ipairs(list) do
+        if c.side == side and (last == nil or c.u - last.u <= FA.AHEAD) then
+            first = first or c
+            last = c
+            lead = max(lead or -99, c.front - (c.u - first.u))
+            tail = max(tail, -c.back)
+            if c.need > need then
+                need, worst = c.need, c
+            end
+        end
+    end
+    if first == nil then
+        return nil
+    end
+    return { x = first.o.x, z = first.o.z, r = 0.3, what = "devant", lead = lead, minDv = need, parts = parts, partSide = side,
+        tail = tail, lastX = last.o.x, lastZ = last.o.z, src = "capteur " .. tostring(worst.part.name), worst = worst }
+end
+
+-- machine au travail sur sa ligne : une partie va-t-elle toucher ? renvoie la demande d'écart, ou nil
+function FA.partsLook(task)
+    local parts = FA.parts(task) -- état pas encore remesuré : largeurs de l'état d'avant plutôt que rien
+    if parts == nil then
+        return nil
+    end
+    local fr, line, v0 = partFrame(task, task.idx)
+    if fr == nil then
+        return nil
+    end
+    local lead = -(task.geo.behind or -4)
+    local list = partConflicts(parts, FA.partObjects(task), line, fr, 0, FA.PART_RANGE, lerpOff(v0, lead), FA.PART_CLEAR)
+    local s = insideSide(task, fr, 5)
+    if #list == 0 or s == nil then
+        return nil
+    end
+    local hard = false
+    for _, c in ipairs(list) do
+        if c.need > FA.PART_CLEAR - FA.PART_TRIG and c.side ~= s then
+            hard = true
+        end
+    end
+    local req = hard and partRequest(parts, list, -s) or nil
+    if req ~= nil then
+        req.touch = req.worst.o.dist ~= nil and req.worst.o.dist <= FA.PART_AT
+    end
+    return req
+end
+
+-- machine bloquée : partie qui touche ; renvoie la demande d'écart et le contact, ou nil
+function FA.partsTouch(task)
+    local parts = FA.parts(task)
+    if parts == nil then
+        return nil
+    end
+    local best = nil
+    for _, o in ipairs(FA.partObjects(task)) do
+        if o.dist ~= nil and o.dist <= FA.PART_TOUCH and (best == nil or o.dist < best.dist) then
+            best = o
+        end
+    end
+    if best == nil then
+        return nil
+    end
+    local fr, line, v0 = partFrame(task, task.idx)
+    if fr == nil then
+        return nil, best
+    end
+    local lead = -(task.geo.behind or -4)
+    local list = partConflicts(parts, { best }, line, fr, -0.5, FA.PART_RANGE, lerpOff(v0, lead), FA.PART_CLEAR)
+    local s = insideSide(task, fr, 5)
+    if s == nil or #list == 0 or list[1].side == s then
+        return nil, best
+    end
+    -- les autres objets de la ligne sont passés dans le même écart
+    local all = partConflicts(parts, FA.partObjects(task), line, fr, -0.5, FA.PART_RANGE, lerpOff(v0, lead), FA.PART_CLEAR)
+    local o = partRequest(parts, all, -s)
+    if o ~= nil then
+        o.touch = true
+    end
+    return o, best
+end
+
+-- trace du point de conduite : le recul repasse exactement là où la machine vient de passer (une ligne droite ferait
+-- balayer la coupe, 10 m devant, sur le côté)
+function FA.trail(task)
+    local x, z, hx, hz = task.io:tractorPose()
+    local t = task.faTrail
+    if t == nil then
+        t = {}
+        task.faTrail = t
+    end
+    while #t > 0 do
+        local l = t[#t]
+        local dx, dz = x - l.x, z - l.z
+        local d = dx * hx + dz * hz
+        if abs(dx * hz - dz * hx) > 3 or d > 3 then
+            t = {}
+            task.faTrail = t
+        elseif d < -0.5 * FA.TRAIL_STEP then
+            t[#t] = nil -- la machine a reculé derrière ce point
+        elseif d < FA.TRAIL_STEP then
+            return
+        else
+            break
+        end
+    end
+    t[#t + 1] = { x = x, z = z }
+    if #t > FA.TRAIL_LEN / FA.TRAIL_STEP then
+        table.remove(t, 1)
+    end
+end
+
+-- points du recul de len m sur la trace, d'ici vers l'arrière ; nil si la trace est trop courte
+local function trailBack(task, len)
+    local t = task.faTrail
+    if t == nil then
+        return nil
+    end
+    local x, z = task.io:tractorPose()
+    local pts, s = { { x = x, z = z } }, 0
+    for i = #t, 1, -1 do
+        local l = sqrt((t[i].x - x) ^ 2 + (t[i].z - z) ^ 2)
+        if l >= 0.5 * FA.TRAIL_STEP then
+            s = s + l
+            x, z = t[i].x, t[i].z
+            pts[#pts + 1] = { x = x, z = z }
+            if s >= len then
+                return pts
+            end
+        end
+    end
+    return nil
+end
+
+-- pendant l'écart : ligne décalée, puis retour, comparés aux objets vus depuis ; écart refait si une partie ne passe pas
+function FA.partsMeasure(task, c)
+    local st = c.steps[c.i]
+    if st == nil or st.op ~= "drive" or not st.forward or c.ext >= FA.EXTEND_MAX then
+        return
+    end
+    local now = task.io:now()
+    if now - (c.partAt or -1e9) < FA.PART_MS then
+        return
+    end
+    c.partAt = now
+    local parts = FA.parts(task, true)
+    if parts == nil then
+        return
+    end
+    local px, pz = task.io:tractorPose()
+    local u = onLine(c.line, c.fr1, px, pz)
+    local side = -c.s
+    local objs = FA.partObjects(task)
+    local v1 = c.s * c.dv
+    local why, req
+    if u < c.u1 - 0.5 then
+        -- 1) ligne décalée, d'où le S est fini jusqu'au retour
+        local list = partConflicts(parts, objs, c.line, c.fr1, max(u, c.uS), c.u1, function() return v1 end, FA.PART_CLEAR)
+        req = partRequest(parts, list, side)
+        if req ~= nil and req.minDv > FA.WIDEN_MIN then
+            req.minDv = c.dv + req.minDv
+            why = partText(req.worst) .. ", ne passe pas sur la ligne décalée"
+        end
+    end
+    if why == nil and u >= c.u1 - 3 * FA.RETURN_LOOK and u < c.u1 then
+        -- 2) retour : la ligne du plan, du début du retour à sa fin
+        local list = partConflicts(parts, objs, c.line, c.fr1, c.u1, c.u1 + c.retLen, function() return 0 end, FA.PART_CLEAR)
+        req = partRequest(parts, list, side)
+        if req ~= nil and req.minDv > FA.PART_CLEAR - FA.PART_TRIG then
+            req.minDv = max(c.dv, req.minDv)
+            why = partText(req.worst) .. ", sur la ligne au retour"
+        elseif not c.partOk and u >= c.u1 - 1 then
+            c.partOk = true
+            log("%s : écart : retour sur la ligne : %d parties passées, rien sur %.0f m", task:name(), #parts, c.retLen)
+        end
+    end
+    if why == nil then
+        return
+    end
+    req.touch = true -- pas de recul : la machine est déjà décalée
+    req.moving = true
+    local built, no = FA.build(task, req, req.minDv, { k = partIndex(task, c.k), s = c.s, ext = c.ext })
+    if built == nil then
+        logEvery(task, "partNo", "%s : écart : %s : pas de place pour plus (%s), écart en cours gardé", task:name(), why, tostring(no))
+        return
+    end
+    built.steps = { built.steps[#built.steps] }
+    built.ext = c.ext + 1
+    built.start = c.start
+    task.fieldAvoid = built
+    log("%s : écart : %s : écart refait à %.1f m, retour sur la ligne au point %d (%d/%d)", task:name(), why, built.dv, built.j - 1,
+        built.ext, FA.EXTEND_MAX)
+end
+
+-- machine bloquée pendant l'écart : écart refait d'ici (recul bloqué : sans finir le recul) ; true = pris
+function FA.partsHeld(task, c, st, giveUp)
+    local now = task.io:now()
+    if abs(task.io:speed()) > FieldWorkTask.STOPPED_KMH or st.obsLogged then
+        c.partHeld = nil
+        return false
+    end
+    c.partHeld = c.partHeld or now
+    if now - c.partHeld < FA.PART_HELD_MS then
+        return false
+    end
+    c.partHeld = nil
+    local req, hit = FA.partsTouch(task)
+    local n = (c.held or 0) + 1
+    local by = hit ~= nil and string.format("%s contre %s en (%.1f, %.1f)", tostring(hit.part), tostring(hit.what or "un objet"), hit.x, hit.z)
+        or "rien vu contre la machine"
+    local built, why = nil, "plus d'essai"
+    if n <= FA.PART_HELD_MAX and req ~= nil then
+        req.moving = st.reverse or nil
+        built, why = FA.build(task, req, st.reverse and c.dv or max(req.minDv, c.dv + FA.PART_ADD[2]),
+            { k = partIndex(task, c.k), s = c.s, ext = c.ext })
+    end
+    log("%s : écart : %s : bloquée (%s) : %s", task:name(), tostring(st.label), by,
+        built ~= nil and string.format("écart refait à %.1f m (%d/%d)", built.dv, n, FA.PART_HELD_MAX) or tostring(why))
+    if built == nil then
+        giveUp(task, c, "machine bloquée, " .. by)
+        return true
+    end
+    built.held, built.start = n, c.start
+    task.fieldAvoid = built
+    return true
+end
+-- [FP-FIN Ecart-par-partie]
+
 -- étapes de l'écart ; nil + raison si impossible. minDv : décalage au moins (après un décalage qui n'a pas suffi)
 function FA.build(task, o, minDv, base)
     local g = task.geo
@@ -305,6 +815,13 @@ function FA.build(task, o, minDv, base)
     if uMore ~= nil then
         u1 = max(u1, uMore + r + FA.PASS_EXTRA)       -- autre obstacle du bord juste après : décalée jusqu'après lui
     end
+    if o.parts ~= nil then
+        -- [FP Ecart-par-partie] la partie la plus en arrière qui gênait a passé le dernier objet
+        line = passLine(task, fr, k, uo + r + 4 * FA.AHEAD)
+        uo = onLine(line, fr, o.x, o.z)
+        u1 = onLine(line, fr, o.lastX, o.lastZ) + r + (o.tail or 0) + FA.PART_TAIL
+        uMore = nil
+    end
     if u1 + FA.AHEAD > uo + r + 4 * FA.AHEAD then
         line = passLine(task, fr, k, u1 + FA.AHEAD)
     end
@@ -325,6 +842,12 @@ function FA.build(task, o, minDv, base)
         if #dvs == 0 then
             return nil, string.format("décalage de %.1f m nécessaire pour le bras (au plus %.1f)", minDv, FA.DV_MAX)
         end
+        if o.parts ~= nil then -- [FP Ecart-par-partie]
+            dvs = {}
+            for _, add in ipairs(FA.PART_ADD) do
+                if minDv + add <= FA.DV_MAX then dvs[#dvs + 1] = minDv + add end
+            end
+        end
     end
     for _, dv in ipairs(dvs) do
         if dv >= (minDv or 0) - 1e-6 then
@@ -338,6 +861,11 @@ function FA.build(task, o, minDv, base)
                 -- d'ici jusqu'à l'obstacle
                 T = uEnd
             end
+            if o.moving then -- [FP Ecart-par-partie] déjà en écart, en roulant : le S part d'ici
+                uB, T = 0, max(T, uEnd)
+            elseif o.parts ~= nil and uB < 0 and uEnd >= T * sqrt(FA.PART_S_K / FA.S_RADIUS_K) then
+                uB, T = 0, uEnd -- S un peu plus serré plutôt qu'un arrêt et un recul de quelques mètres
+            end
             local j = rejoinIndex(task, fr, k, u1 + Tr + FA.TAIL, line)
             if -uB > FA.BACK_MAX then
                 why = string.format("recul de %.0f m nécessaire pour le S (au plus %d)", -uB, FA.BACK_MAX)
@@ -346,9 +874,25 @@ function FA.build(task, o, minDv, base)
             else
                 -- bande de coupe décalée (bord extérieur + marge) : sur le champ ou sa bordure, sans obstacle fixe
                 local half = W / 2 + FA.EDGE_MARGIN
-                local okBand, r1 = PS().area(task, strip(fr, uB + T, u1, const(v1), line), half, { border = true })
-                local okBack, r2 = true, nil
-                if uB < -0.5 then
+                local okBand, r1, okBack, r2
+                if o.parts ~= nil then
+                    -- [FP Ecart-par-partie] objets : chaque partie à sa largeur, sur la ligne décalée ; sol : champ ou bordure
+                    okBand, r1 = groundFree(task, strip(fr, uB + T, u1, const(v1), line), W / 2, false)
+                    okBack, r2 = true, nil
+                    if okBand then
+                        local list = partConflicts(o.parts, FA.partObjects(task), line, fr, max(uB + T, uEnd), u1, const(v1), FA.PART_CLEAR - 0.05)
+                        if #list > 0 then
+                            okBand, r1 = false, partText(list[1])
+                        end
+                    end
+                    if uB < -0.5 then
+                        okBack, r2 = groundFree(task, strip(fr, uB, 0, const(v0), line), FA.BODY_HALF, true, true)
+                    end
+                else
+                okBand, r1 = PS().area(task, strip(fr, uB + T, u1, const(v1), line), half, { border = true })
+                okBack, r2 = true, nil
+                end
+                if o.parts == nil and uB < -0.5 then
                     okBack, r2 = PS().area(task, strip(fr, uB, 0, const(v0), line), FA.BODY_HALF, { border = true, noCrop = true })
                     -- [FP-DEBUT Ecart-sans-recul] (16/12, Varitron 470 champ 56 : arbre du bord vu, écart refusé
                     -- « recul : hors du champ », arrêt puis machine bloquée contre l'arbre) recul impossible : le S
@@ -381,13 +925,22 @@ function FA.build(task, o, minDv, base)
                     why = string.format("recul : %s", tostring(r2))
                 else
                     local steps = { { op = "stop" } }
+                    local vB = v0
                     if uB < -0.5 then
+                        local pts = PK().linePoints(fr, 0, uB, v0, v0, 0, 0)
+                        local trace = o.parts ~= nil and trailBack(task, -uB) or nil -- [FP Ecart-par-partie]
+                        if trace ~= nil then
+                            pts = trace
+                            local uT
+                            uT, vB = PK().toLine(fr, trace[#trace].x, trace[#trace].z)
+                            uB, T = uT, T + uB - uT
+                        end
                         steps[#steps + 1] = { op = "raise" }
                         steps[#steps + 1] = { op = "drive", reverse = true, label = string.format("recul de %.0f m avant l'écart", -uB),
-                            pts = PK().linePoints(fr, 0, uB, v0, v0, 0, 0) }
+                            pts = pts }
                     end
                     steps[#steps + 1] = { op = "lower" }
-                    local go = PK().linePoints(fr, uB, u1, v0, v1, uB, T)
+                    local go = PK().linePoints(fr, uB, u1, vB, v1, uB, T)
                     local back = PK().linePoints(fr, u1, u1 + Tr + FA.TAIL, v1, 0, u1, Tr)
                     for i = 2, #back do
                         go[#go + 1] = back[i]
@@ -396,6 +949,7 @@ function FA.build(task, o, minDv, base)
                     steps[#steps + 1] = { op = "drive", reverse = false, harvest = true, forward = true,
                         label = string.format("écart de %.1f m", dv), pts = go }
                     return { steps = steps, i = 1, dv = dv, s = s, fr = fr0, k = k, j = j, o = o, back = -uB, more = uMore,
+                        line = line, uS = uB + T, parts = o.parts ~= nil or nil, -- [FP Ecart-par-partie]
                         fr1 = fr, u1 = u1, lead = lead, retLen = Tr + FA.TAIL, ext = base ~= nil and base.ext or 0, -- [FP Ecart-mesure-continue]
                         high = vh ~= nil and (vh + FA.HIGH_MARGIN) or FA.PROBE_HIGH,
                         start = task.io:now() }
@@ -449,6 +1003,9 @@ local function runStep(task, c, dt)
         done = task:toolRaised()
     elseif st.op == "drive" then
         done = PK().driveStep(task, task.harvest or {}, st, dt)
+        if c.parts and not done and FA.partsHeld(task, c, st, giveUp) then -- [FP Ecart-par-partie]
+            return
+        end
         if st.devLogged then
             giveUp(task, c, "trop loin du tracé")
             return
@@ -505,7 +1062,7 @@ function FA.update(task, dt)
         task:setState("manoeuvre")
     end
     -- [FP Ecart-mesure-continue] capteur de distance de côté lu pendant l'écart
-    local ok, err = pcall(FA.measure, task, c)
+    local ok, err = pcall(c.parts and FA.partsMeasure or FA.measure, task, c) -- [FP Ecart-par-partie]
     if not ok then
         log("%s : écart : mesure en roulant : erreur %s", task:name(), tostring(err))
         c.noMeasure = true
@@ -652,7 +1209,7 @@ local function isAngleLeg(task)
         and type(leg.label) == "string" and string.sub(leg.label, 1, 7) == "angle :"
 end
 
-local function logEvery(task, key, fmt, ...)
+function logEvery(task, key, fmt, ...)
     local now = task.io ~= nil and task.io:now() or 0
     task.faLogAt = task.faLogAt or {}
     if now - (task.faLogAt[key] or -1e9) >= FA.LOG_MS then
@@ -971,12 +1528,19 @@ function FA.onObstacle(task, o)
     local built, why = FA.build(task, o, nil, nil)
     if built == nil then
         task.fieldAvoidOff = task.idx
-        log("%s : obstacle %s en (%.1f, %.1f) sur la passe : pas d'écart (%s)", task:name(), tostring(o.what), o.x, o.z, tostring(why))
+        log("%s : obstacle %s en (%.1f, %.1f) sur la passe : pas d'écart (%s)", task:name(), tostring(o.src or o.what), o.x, o.z, tostring(why))
         return false
     end
     task.stats.obstacles = (task.stats.obstacles or 0) + 1
     task.fieldAvoid = built
     task:setState("manoeuvre")
+    if o.parts ~= nil then -- [FP Ecart-par-partie]
+        log("%s : ÉCART AU CHAMP (%s) : %s, en (%.1f, %.1f) : décalage de %.2f m %s, %s, retour sur la ligne %.1f m après lui au point %d",
+            task:name(), o.touch and "contact" or "vu avant de toucher", partText(o.worst), o.worst.o.x, o.worst.o.z, built.dv,
+            built.s > 0 and "à gauche" or "à droite", built.back > 0.5 and string.format("recul de %.0f m d'abord", built.back) or "sans recul",
+            (o.tail or 0) + FA.PART_TAIL, built.j - 1)
+        return true
+    end
     log("%s : ÉCART AU CHAMP : obstacle %s en (%.1f, %.1f) au point %d : décalage de %.1f m %s, %s, retour sur la ligne au point %d (bord sondé jusqu'à %.1f m de haut%s)",
         task:name(), tostring(o.what), o.x, o.z, task.idx, built.dv, built.s > 0 and "à gauche" or "à droite",
         built.back > 0.5 and string.format("recul de %.0f m d'abord", built.back) or "sans recul", built.j - 1, built.high or 0,
@@ -990,6 +1554,19 @@ end
 if FieldWorkTask ~= nil then
     FA.baseOnObstacle = FieldWorkTask.onObstacle
     function FieldWorkTask:onObstacle(o)
+        -- [FP-DEBUT Ecart-par-partie] machine bloquée : obstacle à la place de l'objet touché, pas devant la coupe
+        if o ~= nil and o.what == "bloqué" and self.fieldAvoid == nil and self.geo ~= nil then
+            local okT, req, hit = pcall(FA.partsTouch, self)
+            if not okT then
+                log("%s : écart par partie : erreur %s", self:name(), tostring(req))
+            elseif hit ~= nil then
+                log("%s : bloquée : le capteur %s touche %s en (%.1f, %.1f) : obstacle placé là, pas devant la coupe", self:name(),
+                    tostring(hit.part), tostring(hit.what or "un objet"), hit.x, hit.z)
+                o = req or { x = hit.x, z = hit.z, r = 0.5, what = "bloqué" }
+                self.fieldAvoidOff = nil
+            end
+        end
+        -- [FP-FIN Ecart-par-partie]
         local ok, taken = pcall(FA.onObstacle, self, o)
         if ok and taken then
             return
@@ -1003,11 +1580,52 @@ if FieldWorkTask ~= nil then
 
     local baseUpdate = FieldWorkTask.update
     function FieldWorkTask:update(dt)
+        if self.geo ~= nil and self.io ~= nil and self.longFront ~= nil and self:longFront() then
+            pcall(FA.trail, self) -- [FP Ecart-par-partie]
+        end
         if not self.aborted and self.fieldAvoid ~= nil and self.geo ~= nil and self.io ~= nil and FA.update(self, dt) then
             return
         end
+        -- [FP-DEBUT Ecart-par-partie] une partie de la machine va toucher un objet : écart avant (2 lectures de suite)
+        if not self.aborted and self.fieldAvoid == nil and self.geo ~= nil and self.io ~= nil and self.fieldAvoidOff ~= self.idx
+            and self.longFront ~= nil and self:longFront() and FA.eligible(self, FA.FRONT_OBJ) then
+            local now = self.io:now()
+            if (self.stuck or 0) >= FA.PART_STUCK_MS and now - (self.faStuckAt or -1e9) >= FA.PART_STUCK_MS then
+                self.faStuckAt = now
+                local ok, req = pcall(FA.partsTouch, self)
+                if ok and req ~= nil then
+                    self.stuck = 0
+                    self:onObstacle({ x = req.x, z = req.z, r = req.r, what = "bloqué" })
+                    return
+                end
+            end
+            if now - (self.faPartAt or -1e9) >= FA.PART_MS then
+                self.faPartAt = now
+                local ok, req = pcall(FA.partsLook, self)
+                if not ok then
+                    logEvery(self, "partErr", "%s : écart par partie : erreur %s", self:name(), tostring(req))
+                    req = nil
+                end
+                local prev = self.faPartReq
+                self.faPartReq = req
+                if req ~= nil and prev ~= nil and abs(prev.minDv - req.minDv) <= FA.CONFIRM_DIFF then
+                    self.faPartReq = nil
+                    local ok2, taken = pcall(FA.onObstacle, self, req)
+                    if not ok2 then
+                        logEvery(self, "partErr", "%s : écart par partie : erreur %s", self:name(), tostring(taken))
+                        self.fieldAvoid = nil
+                    elseif taken then
+                        return
+                    end
+                end
+            end
+        end
+        -- [FP-FIN Ecart-par-partie]
         -- [FP Bras-vidange-ecart] obstacle vu devant le bras de vidange : écart demandé
         local pa = self.io ~= nil and self.io.pipeAhead or nil
+        if pa ~= nil and self.geo ~= nil and FA.armSaw(self, pa) then -- [FP Ecart-par-partie] bras relevé
+            self.io.pipeAhead, pa = nil, nil
+        end
         if pa ~= nil then
             self.io.pipeAhead = nil
             pcall(FA.lineMeasure, self, pa) -- [FP Ecart-mesure-ligne]

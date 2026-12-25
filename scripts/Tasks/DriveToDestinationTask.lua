@@ -63,6 +63,7 @@ function DriveToDestinationTask:update(dt)
 end
 
 function DriveToDestinationTask:abort()
+    if self.vergeMove ~= nil then ADFieldPark.setParked(self.vehicle, nil) end -- [FP benne-bord-du-chemin]
     self.vehicle.ad.zoneHold = nil -- FarmPilot : attente avant l'entrée effacée, voir DriveToDestinationTaskFieldEntrance.lua
 end
 
@@ -74,6 +75,8 @@ end
 function DriveToDestinationTask:getI18nInfo()
     if self.state == DriveToDestinationTask.STATE_PATHPLANNING then
         return self:getPlanningI18n()
+    elseif self.vergeMove ~= nil then
+        return "$l10n_AD_task_go_park;" -- [FP benne-bord-du-chemin]
     else
         return "$l10n_AD_task_drive_to_destination;"
     end

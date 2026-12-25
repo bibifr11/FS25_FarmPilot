@@ -1,5 +1,5 @@
 FarmPilot:
-bibifr (Fabien) - FarmPilot, based on AutoDrive 3.0.1.4
+bibifr - FarmPilot, based on AutoDrive 3.0.1.4
 Licence: GNU GPL v3 (see LICENSE). Changes from AutoDrive: CHANGES.md. Third-party code: NOTICE.md
 
 Translations (FarmPilot):

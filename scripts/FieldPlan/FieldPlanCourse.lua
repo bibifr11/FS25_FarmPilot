@@ -336,8 +336,10 @@ end
 -- tracteur), conduits par la conduite du plan et dessinés au sol comme le plan. Pas de dégagement si une benne a
 -- déjà une place libre à l'entrée (FieldWorkTaskStartScript.parkFree) ou si le dessin n'a pas la place.
 -- Fin du tracé : le parcours reprend au premier point avec la culture debout (FieldWorkTaskStartScript.planEntry).
--- -> points, rayon ; ou nil, raison
-function C.entryPoints(d, input, v, w, radius, ringPath)
+-- [FP arracheuse-entree-zone] start = le 1er tour part de l'entrée : couloirs seuls permis (O.entryRoot), le parcours
+-- commence alors au point du tour rejoint (zone.join)
+-- -> points, rayon, zone ; ou nil, raison, zone
+function C.entryPoints(d, input, v, w, radius, ringPath, start)
     local O = FPPlanOrder
     if O == nil or O.entryRoot == nil or O.newBuilder == nil then
         return nil, "calcul du dégagement absent"
@@ -350,10 +352,12 @@ function C.entryPoints(d, input, v, w, radius, ringPath)
     end
     local bld = O.newBuilder()
     bld.job = { obstacleAt = FPPlan.obstacleProbe ~= nil and FPPlan.obstacleProbe(input, d) or nil }
-    bld.vehicle = { frontMarker = tonumber(v.frontMarker), backMarker = tonumber(v.backMarker), width = w }
+    bld.vehicle = { frontMarker = tonumber(v.frontMarker), backMarker = tonumber(v.backMarker), width = w,
+        rear = tonumber(v.bodyRear) } -- [FP ventor-recul-entree] arrière de la machine derrière son point de conduite
     bld.width = w
     local R = (tonumber(radius) or 0) * (O.ROOT_R_K or 1)
-    local okCall, ok = pcall(O.entryRoot, bld, d.boundary, d.entry, w, R, ringPath, true)
+    local zone = { start = start == true, ring = 1 } -- [FP arracheuse-entree-zone]
+    local okCall, ok = pcall(O.entryRoot, bld, d.boundary, d.entry, w, R, ringPath, true, zone)
     if not okCall then
         return nil, "erreur du calcul : " .. tostring(ok)
     end
@@ -365,11 +369,11 @@ function C.entryPoints(d, input, v, w, radius, ringPath)
         local okP, free, at = pcall(SS.parkFree, { runs = SS.runsOf(bld.wps) })
         if okP and free == true and type(at) == "table" then
             return nil, string.format("place libre pour une benne (%.1f m x %.1f m) en (%.1f, %.1f)",
-                2 * SS.PARK_HALF_W, 2 * SS.PARK_HALF_L, at.x, at.z)
+                2 * SS.PARK_HALF_W, 2 * SS.PARK_HALF_L, at.x, at.z), zone
         end
         log("dégagement de l'entrée : pas de place libre pour une benne à l'entrée (%s)", tostring(okP and at or free))
     end
-    return bld.wps, R
+    return bld.wps, R, zone
 end
 -- [FP-FIN arracheuse-degagement-plan]
 
@@ -438,9 +442,35 @@ function C.build(job, d, input, tick)
     local blocks = makeBlocks(lines)
     log("lignes : angle %.0f°%s, %d ligne(s), %d bloc(s)", angle, d.angle == nil and " (auto, plus long côté)" or "", #lines, #blocks)
 
+    -- [FP-DEBUT arracheuse-entree-zone] dégagement de l'entrée calculé avant l'ordre : le 1er tour commence au point où
+    -- le dernier couloir le rejoint. Sens des tours en Auto : l'autre sens quand le 1er tour ne se rejoint pas d'ici, ou
+    -- seulement juste avant un angle
+    local starts = d.headlandFirst == true and #rings > 0 and d.startPoint == nil
+    local ring1 = rings[1] ~= nil and rings[1].path or nil
+    local ewps, ewhy, zone = C.entryPoints(d, input, v, w, radius, ring1, starts)
+    local function rank(z) -- 0 : 1er tour pas rejoint d'ici, 1 : juste avant un angle, 2 : bien, ou couloirs et bandes
+        if z == nil or z.mode == nil then
+            return nil
+        end
+        return z.mode == 2 and 2 or z.join == nil and 0 or z.clear == true and 2 or 1
+    end
+    if starts and (rank(zone) or 2) < 2 and FPPlanDirection ~= nil and d.dirMode == FPPlanDirection.AUTO then
+        local ewps2, ewhy2, zone2 = C.entryPoints(d, input, v, w, radius, geo.reverse(ring1), true)
+        if (rank(zone2) or 0) > rank(zone) then
+            clockwise = not clockwise
+            for _, r in ipairs(rings) do
+                r.path = geo.reverse(r.path)
+            end
+            ewps, ewhy, zone = ewps2, ewhy2, zone2
+            log("sens des tours (Auto) : %s : le 1er tour se rejoint mal ou pas depuis l'entrée dans l'autre sens", clockwise and "horaire" or "anti-horaire")
+        end
+    end
+    local join = ewps ~= nil and zone ~= nil and zone.join or nil
+    -- [FP-FIN arracheuse-entree-zone]
+
     -- 3. ordre : depuis le départ ; fourrières puis lignes, ou lignes puis fourrières (du centre vers le bord)
     local L = newList()
-    local pos = { x = startP.x, z = startP.z }
+    local pos = join ~= nil and { x = join.x, z = join.z } or { x = startP.x, z = startP.z } -- [FP arracheuse-entree-zone]
     local function doRings(list)
         for _, r in ipairs(list) do
             if #L.wps > 0 then
@@ -515,8 +545,11 @@ function C.build(job, d, input, tick)
     end
     local entryN = 0
     if #L.wps > 0 then
-        local ewps, ewhy = C.entryPoints(d, input, v, w, radius, rings[1] ~= nil and rings[1].path or nil)
-        if ewps ~= nil then
+        if ewps ~= nil then -- [FP arracheuse-entree-zone] calculé plus haut, avant l'ordre
+            -- [FP arracheuse-entree-zone] fin de la courbe de départ = 1er point du parcours : un seul des deux
+            if join ~= nil and #ewps > 2 and geo.dist(ewps[#ewps], L.wps[1]) < C.MERGE then
+                ewps[#ewps] = nil
+            end
             local all = {}
             for _, p in ipairs(ewps) do
                 p.rootEntry = true

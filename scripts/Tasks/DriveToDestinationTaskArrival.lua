@@ -31,6 +31,7 @@ DriveToDestinationTask.ROAD_CLEAR_TIMEOUT = 25000 -- ms, then it stops where it 
 -- ------------------------------------------------------------------------------------------------------------
 -- true : traité ici (fin de l'update) ; false : le code d'AutoDrive continue (arrivé : fin de la tâche, sinon rouler)
 function DriveToDestinationTask:updateArrival(dt)
+    if self.updateVergeMove ~= nil and self:updateVergeMove(dt) then return true end -- [FP benne-bord-du-chemin] elle va se ranger, voir WaitForCallTaskVerge.lua
     if self.vehicle.ad.drivePathModule:isTargetReached() and self.routeIsPartial then
         -- end of a partial route, not the destination: plan the rest from here
         print(string.format("[AD-Fin] %s: bout du trajet partiel atteint, calcul de la suite", tostring(self.vehicle:getName())))
@@ -50,7 +51,9 @@ function DriveToDestinationTask:updateArrival(dt)
         return true
     elseif self:isZoneBusyHold(dt) then
         return true
-    elseif self:isFieldFullStop(dt) then
+    end
+    if self.prepareVerge ~= nil then self:prepareVerge() end -- [FP benne-bord-du-chemin] bas-côté cherché d'avance
+    if self:isFieldFullStop(dt) then
         return true
     elseif self:isNoPlaceStop(dt) then
         return true

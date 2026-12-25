@@ -657,7 +657,18 @@ function ADTrafficYieldModule.getWaitInfo(vehicle)
     end
     local getName = ADTrafficYieldModule.getName
     local stopped = ADTrafficYieldModule.getSpeedKmh(vehicle) < 1
+    -- [FP benne-bord-du-chemin] arrêté par une benne qui bloque ce chemin en attendant une place au champ
+    local function blockedRoad(other)
+        if stopped and ADFieldPark ~= nil and ADFieldPark.isBlockingRoad ~= nil and ADFieldPark.isBlockingRoad(other) then
+            return "$l10n_AD_ty_roadBlockedBy; " .. getName(other)
+        end
+        return nil
+    end
     local function waitFor(other, what)
+        local blocked = blockedRoad(other)
+        if blocked ~= nil then
+            return blocked
+        end
         return "$l10n_AD_ty_waitFor; " .. getName(other) .. " $l10n_AD_ty_" .. what .. ";"
     end
     local function doing(what, other)
@@ -722,6 +733,10 @@ function ADTrafficYieldModule.getWaitInfo(vehicle)
     if stopped and am ~= nil and am.shouldStop ~= nil and am:shouldStop() then
         local hit = am:getHit()
         local root = hit ~= nil and hit.object ~= nil and hit.object.getRootVehicle ~= nil and hit.object:getRootVehicle() or nil
+        local blocked = blockedRoad(root)
+        if blocked ~= nil then
+            return blocked
+        end
         local name = root ~= nil and getName(root) or "?"
         if name == "?" and hit ~= nil and hit.name ~= nil then
             name = tostring(hit.name)

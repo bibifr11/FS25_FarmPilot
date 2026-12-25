@@ -87,6 +87,11 @@
 		<text name="AD_MODE_DELIVERTO"									text="Livraison" />
 		<text name="AD_MODE_PICKUPANDDELIVER"							text="Chargement et livraison" />
 		<text name="AD_MODE_UNLOAD"									text="Décharger moissonneuse" />
+		<text name="AD_MODE_UNLOAD_root" text="Décharger arracheuse" />
+		<text name="AD_MODE_UNLOAD_chopper" text="Décharger ensileuse" />
+		<text name="AD_MODE_UNLOAD_vine" text="Décharger vendangeuse" />
+		<text name="AD_MODE_UNLOAD_cane" text="Décharger récolteuse de canne" />
+		<text name="AD_MODE_UNLOAD_other" text="Décharger récolteuse" />
 		<text name="AD_MODE_LOAD"										text="Chargement" />
 		<text name="AD_MODE_BGA"										text="Vider silo (bunker)" />
 		<text name="AD_synchronizing"									text="Chargement des routes du serveur .." />
@@ -104,8 +109,8 @@
 		<text name="gui_ad_blinkValue_tooltip"							text="Oui : le clignotant s'allume avant les virages et les croisements (à la « Distance clignotant »). Non : pas de clignotant automatique." />
 		<text name="gui_ad_pipe_offset"								text="Décalage de la goulotte" />
 		<text name="gui_ad_pipe_offset_tooltip"						text="Décalage ajouté à la position détectée de la goulotte" />
-		<text name="gui_ad_followDistance"								text="Distance de moissonneuse" />
-		<text name="gui_ad_followDistance_tooltip"						text="Distance depuis l'arrière de la moissonneuse lorsqu'elle est suivie." />
+		<text name="gui_ad_followDistance"								text="Distance de la machine de récolte" />
+		<text name="gui_ad_followDistance_tooltip"						text="Distance depuis l'arrière de la machine de récolte lorsqu'elle est suivie." />
 		<text name="gui_ad_lookahead_turning"							text="Distance de détection (virage)" />
 		<text name="gui_ad_lookahead_turning_tooltip"					text="Distance de détection à l'avant du véhicule pour ajuster la direction avant le prochain segment." />
 		<text name="gui_ad_useFastestRoute"							text="Utiliser la route la plus rapide" />
@@ -137,9 +142,9 @@
 		<text name="gui_ad_autoConnect_end"							text="Connexion automatique (fin)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Connecter automatiquement le point approprié en fin d'enregistrement." />
 		<text name="gui_ad_parkInField"								text="Garer au champ" />
-		<text name="gui_ad_parkInField_tooltip"						text="Oui : en attendant l'appel d'une moissonneuse, le chauffeur se gare sur une place libre dans le champ. Non : il attend au point d'entrée." />
+		<text name="gui_ad_parkInField_tooltip"						text="Oui : en attendant l'appel d'une machine de récolte, le chauffeur se gare sur une place libre dans le champ. Non : il attend au point d'entrée." />
 		<text name="gui_ad_unloadFillLevel"							text="Décharger le contenu" />
-		<text name="gui_ad_unloadFillLevel_tooltip"					text="Après avoir déchargé une moissonneuse - Partir tout de suite et ne pas attendre le prochain remplissage." />
+		<text name="gui_ad_unloadFillLevel_tooltip"					text="Après avoir déchargé une machine de récolte - Partir tout de suite et ne pas attendre le prochain remplissage." />
 		<text name="gui_ad_fpSiloEmptyWait" text="Chargement arrêté : partir après" />
 		<text name="gui_ad_fpSiloEmptyWait_tooltip" text="Au point de chargement, si la benne contient déjà quelque chose et que plus rien n'entre pendant ce temps, le véhicule part avec ce qu'il a. Non : il attend d'être rempli au niveau « Décharger le contenu » (par exemple un camion en bord de champ rempli par un transbordeur). Un reste de moins de 1 % compte comme une benne vide." />
 		<text name="gui_ad_fpSiloEmptyWait_off" text="Non" />
@@ -179,7 +184,7 @@
 		<text name="gui_ad_showNextPath"								text="Montrer chemin suivant" />
 		<text name="gui_ad_showNextPath_tooltip"						text="Activer/Désactiver l'affichage des deux prochains points de passage." />
 		<text name="gui_ad_avoidFruit"									text="Éviter les cultures" />
-		<text name="gui_ad_avoidFruit_tooltip"							text="Les déchargements de moissonneuses tentent d'éviter les cultures autant que possible." />
+		<text name="gui_ad_avoidFruit_tooltip"							text="Les bennes qui déchargent une machine de récolte évitent les cultures autant que possible." />
 		<text name="gui_ad_pathFinderTime"								text="Temps de recherche (max)" />
 		<text name="gui_ad_pathFinderTime_tooltip"						text="Détermine combien de temps l'algorithme est autorisé à rechercher un itinéraire sans collision depuis/vers la moisonneuse. (Des valeurs élevées peuvent ralentir le jeu)." />
 		<text name="gui_ad_lineHeight"									text="Hauteur de ligne" />
@@ -254,7 +259,17 @@
 		<text name="gui_ad_autoCallUnloaders" text="Appel auto des bennes" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Oui : la moissonneuse ou l'ensileuse choisit elle-même un tracteur et une benne libres quand elle récolte sans benne. Non : seulement les bennes choisies par le joueur." />
 		<text name="gui_ad_unloadCallMode" text="Vidage de la moissonneuse" />
-		<text name="gui_ad_unloadCallMode_tooltip" text="Automatique : la benne vient vider la moissonneuse quand la trémie atteint le seuil d&apos;appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_root" text="Vidage de l'arracheuse" />
+		<text name="gui_ad_unloadCallMode_chopper" text="Vidage de l'ensileuse" />
+		<text name="gui_ad_unloadCallMode_vine" text="Vidage de la vendangeuse" />
+		<text name="gui_ad_unloadCallMode_cane" text="Vidage de la récolteuse de canne" />
+		<text name="gui_ad_unloadCallMode_other" text="Vidage de la récolteuse" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatique : la benne vient vider la moissonneuse quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_tooltip_root" text="Automatique : la benne vient vider l'arracheuse quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_tooltip_chopper" text="Automatique : la benne vient vider l'ensileuse quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_tooltip_vine" text="Automatique : la benne vient vider la vendangeuse quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_tooltip_cane" text="Automatique : la benne vient vider la récolteuse de canne quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
+		<text name="gui_ad_unloadCallMode_tooltip_other" text="Automatique : la benne vient vider la récolteuse quand la trémie atteint le seuil d'appel. Manuel : la benne vient vider seulement au clic gauche sur le bouton de vidage du HUD ou quand la goulotte est sortie." />
 		<text name="gui_ad_unloadCallAuto" text="Automatique" />
 		<text name="gui_ad_unloadCallManual" text="Manuel" />
 		<text name="gui_ad_unloadCallAutoHud" text="Vidage : Automatique (clic droit : Manuel)" />
@@ -282,7 +297,7 @@
 		<text name="gui_ad_autoTrailerCover"							text="Bâches remorques automatique" />
 		<text name="gui_ad_autoTrailerCover_tooltip"					text="Oui - FarmPilot ouvre et ferme les bâches des remorques au besoin / Non - les bâches remorque ne seront pas ouvertes ou fermées par FarmPilot" />
 		<text name="gui_ad_useForwardTurningManoeuvre"					text="Manoeuvres anticipées" />
-		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Oui - Les chauffeurs tenteront d'établir une trajectoire pour s'adapter aux virages à 90° de la moissonneuse. / Non - Les chauffeurs feront une marche arrière avant le virage." />
+		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Oui - Les chauffeurs tenteront d'établir une trajectoire pour s'adapter aux virages à 90° de la machine de récolte. / Non - Les chauffeurs feront une marche arrière avant le virage." />
 		<text name="gui_ad_ALUnload"									text="AutoLoad: Position de déchargement" />
 		<text name="gui_ad_ALUnload_tooltip"							text="Off-pas de déchargement automatique / déchargement au centre de la plateforme, gauche, droite du véhicule.La position dépend de la configuration du véhicule et non de FarmPilot." />
 		<text name="gui_ad_Text_all"									text="All" />
@@ -328,7 +343,7 @@
 		<text name="gui_ad_settingsPage_title"							text="Paramètres - FarmPilot" />
 		<text name="gui_ad_userSettingsPage_title"						text="Paramètres utilisateur - FarmPilot" />
 		<text name="gui_ad_vehicleSettingsPage_title"					text="Paramètres de véhicules - FarmPilot" />
-		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Déchargement des moissonneuses - FarmPilot" />
+		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Déchargement des machines de récolte - FarmPilot" />
 		<text name="gui_ad_debugSettingsPage_title"					text="Paramètres de débogage - FarmPilot" />
 		<text name="gui_ad_eFeaturesSettingsPage_title"				text="Fonctionnalités expérimentales - FarmPilot" />
 		<text name="gui_ad_environmentSettingsPage_title"				text="Paramètres d'environnement - FarmPilot" />
@@ -499,10 +514,30 @@
 		<text name="AD_fpGoal_hitch_short" text="atteler la remorque" />
 		<text name="AD_fpGoal_hitch_tiny" text="atteler" />
 		<text name="AD_task_drive_to_vehicle"							text="Conduire vers le véhicule cible" />
-		<text name="AD_task_step_aside"							text="S'écarte pour laisser passer l'ensileuse" />
+		<text name="AD_task_step_aside"							text="S'écarte pour laisser passer la moissonneuse" />
+		<text name="AD_task_step_aside_root" text="S'écarte pour laisser passer l'arracheuse" />
+		<text name="AD_task_step_aside_chopper" text="S'écarte pour laisser passer l'ensileuse" />
+		<text name="AD_task_step_aside_vine" text="S'écarte pour laisser passer la vendangeuse" />
+		<text name="AD_task_step_aside_cane" text="S'écarte pour laisser passer la récolteuse de canne" />
+		<text name="AD_task_step_aside_other" text="S'écarte pour laisser passer la récolteuse" />
 		<text name="AD_task_drive_to_combine_pipe"						text="Conduire vers la buse de la moissonneuse" />
+		<text name="AD_task_drive_to_combine_pipe_root" text="Conduire vers la buse de l'arracheuse" />
+		<text name="AD_task_drive_to_combine_pipe_chopper" text="Conduire vers la buse de l'ensileuse" />
+		<text name="AD_task_drive_to_combine_pipe_vine" text="Conduire vers la buse de la vendangeuse" />
+		<text name="AD_task_drive_to_combine_pipe_cane" text="Conduire vers la buse de la récolteuse de canne" />
+		<text name="AD_task_drive_to_combine_pipe_other" text="Conduire vers la buse de la récolteuse" />
 		<text name="AD_task_unloading_combine"							text="Déchargement de la moissonneuse" />
+		<text name="AD_task_unloading_combine_root" text="Déchargement de l'arracheuse" />
+		<text name="AD_task_unloading_combine_chopper" text="Déchargement de l'ensileuse" />
+		<text name="AD_task_unloading_combine_vine" text="Déchargement de la vendangeuse" />
+		<text name="AD_task_unloading_combine_cane" text="Déchargement de la récolteuse de canne" />
+		<text name="AD_task_unloading_combine_other" text="Déchargement de la récolteuse" />
 		<text name="AD_task_reversing_from_combine"					text="Marche arrière depuis la moissonneuse" />
+		<text name="AD_task_reversing_from_combine_root" text="Marche arrière depuis l'arracheuse" />
+		<text name="AD_task_reversing_from_combine_chopper" text="Marche arrière depuis l'ensileuse" />
+		<text name="AD_task_reversing_from_combine_vine" text="Marche arrière depuis la vendangeuse" />
+		<text name="AD_task_reversing_from_combine_cane" text="Marche arrière depuis la récolteuse de canne" />
+		<text name="AD_task_reversing_from_combine_other" text="Marche arrière depuis la récolteuse" />
 		<text name="AD_task_waiting_for_space"							text="En attente d'une marge de manœuvre" />
 		<text name="AD_task_wait_for_combine_turn"						text="Attendre le tour de la moissonneuse" />
 		<text name="AD_task_drive_to_load_point"						text="Conduire jusqu'au point de chargement" />
@@ -624,6 +659,7 @@
 		<text name="AD_ty_crossing" text="Intersection, attend :" />
 		<text name="AD_ty_queue" text="Fait la file derrière" />
 		<text name="AD_ty_blockedBy" text="Bloqué par" />
+		<text name="AD_ty_roadBlockedBy" text="Voie bloquée par" />
 		<text name="AD_trafficYield_failed" text="n'a pas trouvé de place pour croiser le véhicule en face" />
 		<text name="AD_trafficYield_giveUp" text="ne peut pas croiser le véhicule en face, aucune place ni embranchement trouvé : intervention nécessaire" />
 		<text name="gui_ad_trafficYieldMargin" text="Marge de croisement" />
@@ -633,7 +669,7 @@
 		<text name="gui_ad_trafficYieldDriveSide_right" text="Droite" />
 		<text name="gui_ad_trafficYieldDriveSide_left" text="Gauche" />
 		<text name="gui_ad_fieldParkWhileWaiting" text="Attente dans le champ" />
-		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Un déchargeur qui attend l'appel d'une moissonneuse entre dans le champ et se gare sur une place libre sans culture, loin des chemins, pour ne pas bloquer la route" />
+		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Un déchargeur qui attend l'appel d'une machine de récolte entre dans le champ et se gare sur une place libre sans culture, loin des chemins, pour ne pas bloquer la route" />
 		<text name="gui_ad_autonomousNoCp" text="Autonome sans Courseplay" />
 		<text name="gui_ad_autonomousNoCp_tooltip" text="Ce que fait le mode Autonome quand Courseplay n'est pas installé, ou n'a aucun parcours de la largeur de l'outil sur le champ : le chauffeur s'arrête et attend, ou l'ouvrier du jeu prend le champ (mode Classique)" />
 		<text name="gui_ad_autonomousNoCp_wait" text="Attendre" />
@@ -682,6 +718,10 @@
 		<text name="AD_task_park_in_field" text="Se gare dans le champ" />
 		<text name="AD_task_hv_chopper" text="l'ensileuse" />
 		<text name="AD_task_hv_combine" text="la moissonneuse" />
+		<text name="AD_task_hv_root" text="l'arracheuse" />
+		<text name="AD_task_hv_vine" text="la vendangeuse" />
+		<text name="AD_task_hv_cane" text="la récolteuse de canne" />
+		<text name="AD_task_hv_other" text="la récolteuse" />
 		<text name="AD_task_look_for_spot" text="Regarde où se garer" />
 		<text name="AD_task_search_spot" text="Cherche une place le long du champ" />
 		<text name="AD_task_plan_to_spot" text="Calcule le trajet vers la place" />
@@ -691,6 +731,7 @@
 		<text name="AD_task_queued_behind" text="En file derrière" />
 		<text name="AD_task_waiting_call_short" text="attend un appel" />
 		<text name="AD_task_wait_roadside" text="Attend au bord de la route" />
+		<text name="AD_task_wait_blocking" text="Attend une place au champ, bloque le chemin" />
 		<text name="AD_task_no_spot_retry" text="Aucune place, nouvel essai dans" />
 		<text name="AD_task_no_harvester_retry" text="Pas de machine de récolte dans ce champ, nouvel essai dans" />
 		<text name="AD_task_loaded_wait" text="Chargé, attend un appel" />
@@ -884,6 +925,7 @@
 		<text name="AD_autonomous_headerTimeout" text="l'autre machine n'est pas venue, arrêt" />
 		<text name="AD_autonomous_headerNoTrailer" text="aucune remorque porte-barre vide pour reposer la barre" />
 		<text name="AD_task_autonomous_headerPlace" text="Garer la remorque près de la moissonneuse" />
+		<text name="AD_task_autonomous_headerPlace_chopper" text="Garer la remorque près de l'ensileuse" />
 		<text name="AD_task_autonomous_headerYard" text="Poser la remorque hors de la route" />
 		<text name="AD_task_autonomous_headerInField" text="Poser la remorque dans le champ" />
 		<text name="AD_task_autonomous_headerTurn" text="Demi-tour pour dégager le côté de la barre" />
@@ -893,6 +935,7 @@
 		<text name="AD_autonomous_headerInField" text="pas de place au bord du champ, pose la remorque dans le champ à récolter" />
 		<text name="AD_autonomous_headerSideBlocked" text="aucun endroit dégagé trouvé, attente au bout de la route" />
 		<text name="AD_autonomous_headerNoWay" text="pas de chemin dans le champ jusqu'à la moissonneuse, nouvel essai" />
+		<text name="AD_autonomous_headerNoWay_chopper" text="pas de chemin dans le champ jusqu'à l'ensileuse, nouvel essai" />
 		<text name="AD_task_autonomous_headerBackIn" text="Reculer la remorque dans l'entrée du champ" />
 		<text name="AD_autonomous_headerBackIn" text="recule la remorque porte-barre dans l'entrée du champ" />
 		<text name="AD_task_autonomous_headerRoadBack" text="Reculer la remorque jusqu'à la route" />
@@ -902,6 +945,7 @@
 		<text name="AD_autonomous_headerStuck" text="bloqué par un objet fixe, la remorque va à un autre endroit" />
 		<text name="AD_task_autonomous_headerGateBack" text="Se ranger en face de l'entrée du champ" />
 		<text name="AD_task_autonomous_headerGateIn" text="Arrêter la barre devant la moissonneuse" />
+		<text name="AD_task_autonomous_headerGateIn_chopper" text="Arrêter la barre devant l'ensileuse" />
 		<text name="AD_autonomous_headerGate" text="attend sa barre en face de l'entrée du champ, %s l'arrête devant elle" />
 		<text name="AD_autonomous_headerGateIn" text="arrête la barre devant %s, en face de l'entrée du champ" />
 		<text name="AD_autonomous_headerClearWait" text="barre prise, attend que %s ait dégagé avec la remorque vide" />
@@ -926,6 +970,11 @@
 		<text name="AD_autonomous_unloadersAutoNoDest" text="aucun lieu de déchargement pour %s (silo de la ferme ou point de vente près d'un marqueur) : pas de benne choisie automatiquement" />
 		<text name="AD_autonomous_unloadersFollow" text="%d benne(s) suivent vers « %s »" />
 		<text name="AD_autonomous_unloadersWait" text="%d benne(s) suivront vers « %s » quand la moissonneuse aura repris le travail" />
+		<text name="AD_autonomous_unloadersWait_root" text="%d benne(s) suivront vers « %s » quand l'arracheuse aura repris le travail" />
+		<text name="AD_autonomous_unloadersWait_chopper" text="%d benne(s) suivront vers « %s » quand l'ensileuse aura repris le travail" />
+		<text name="AD_autonomous_unloadersWait_vine" text="%d benne(s) suivront vers « %s » quand la vendangeuse aura repris le travail" />
+		<text name="AD_autonomous_unloadersWait_cane" text="%d benne(s) suivront vers « %s » quand la récolteuse de canne aura repris le travail" />
+		<text name="AD_autonomous_unloadersWait_other" text="%d benne(s) suivront vers « %s » quand la récolteuse aura repris le travail" />
 		<text name="AD_autonomous_unloadersStay" text="les bennes restent à « %s » (autre machine)" />
 		<text name="AD_autonomous_unloadersRecall" text="%d benne(s) de son équipe reprise(s) au garage, en route vers « %s »" />
 		<text name="AD_autonomous_unloaderNoPark" text="pas de place de parking (le P d'AutoDrive) : la benne reste au champ" />
@@ -951,6 +1000,7 @@
 		<text name="AD_autonomous_headerLeaveNoTrailer" text="la coupe ne quitte jamais le champ montée : aucune remorque porte-barre pour « %s », reste ici (posez une remorque porte-barre vide et relancez)" />
 		<text name="AD_autonomous_headerLeaveStay" text="la coupe ne quitte jamais le champ montée : « %s » ne peut pas être reposée sur sa remorque pour l'instant, reste ici, nouvel essai toutes les minutes" />
 		<text name="AD_autonomous_headerNeverLeave" text="une moissonneuse ne quitte jamais un champ avec la coupe montée (« %s ») : arrêt ici" />
+		<text name="AD_autonomous_headerNeverLeave_chopper" text="l'ensileuse ne quitte jamais un champ avec le bec monté (« %s ») : arrêt ici" />
 		<text name="gui_ad_unloaderPick_title" text="Bennes de la machine" />
 		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot choisit)" />
 		<text name="gui_ad_unloaderPick_attached" text="Remorque attelée" />

@@ -852,8 +852,154 @@ function GM.sensorDebug()
         and ADLogSwitches.isSet(ADLogSwitches.CATS.capteurs) == true
 end
 
+-- [FP-DEBUT Capteurs-familles]
+-- (24/12 : tout était dessiné en vert, impossible de savoir quel capteur on regardait) une couleur par famille ; rouge
+-- dans toutes les familles = objet vu ou touché ; avant et recul gardent leurs niveaux (vert loin, rouge près)
+GM.SENSOR_COLORS = {
+    machine = { 1, 1, 1 },        -- boîtes de la machine : coupe, avant, ventre, arrière, bras de vidange
+    passage = { 1, 0.45, 0 },     -- détection : place que le ventre va prendre sur le chemin
+    bras = { 1, 0.9, 0 },         -- détection : zone et rayons du bras de vidange
+    cotes = { 0.75, 0.35, 1 },    -- côtés et sol : rayons des flancs, jusqu'au sol
+    niveaux = { 0.4, 1, 0.4 },    -- nom des capteurs avant et recul
+    ancien = { 0.55, 0.55, 0.55 }, -- mesure d'un autre état, nouvelle mesure en cours
+    objet = { 1, 0, 0 },          -- collision : objet vu ou touché
+}
+GM.LABEL_MS = 200 -- ms : un nom pas redonné depuis ce temps n'est plus écrit
+FPSensorView = { labels = {} }
+
+-- couleur (r, g, b) d'une famille ; hit : objet vu ou touché
+function GM.sensorColor(family, hit)
+    local c = hit and GM.SENSOR_COLORS.objet or GM.SENSOR_COLORS[family] or GM.SENSOR_COLORS.machine
+    return c[1], c[2], c[3]
+end
+
+-- nom écrit à côté d'un capteur (monde), dans sa couleur : version de test, capteurs affichés
+function GM.sensorLabel(vehicle, key, x, y, z, text, family, hit)
+    if ADTestLogs == nil or not GM.sensorDebug() then
+        return
+    end
+    FPSensorView.labels[tostring(vehicle) .. key] = { t = g_time or 0, x = x, y = y, z = z, text = text, family = family, hit = hit }
+end
+
+-- textes écrits au moment du dessin de l'image (jamais pendant le calcul)
+function FPSensorView:draw()
+    if next(FPSensorView.labels) == nil then
+        return
+    end
+    local now = g_time or 0
+    local size = getCorrectTextSize ~= nil and getCorrectTextSize(0.012) or 0.012
+    for key, l in pairs(FPSensorView.labels) do
+        if now - l.t > GM.LABEL_MS or not GM.sensorDebug() then
+            FPSensorView.labels[key] = nil
+        elseif Utils ~= nil and Utils.renderTextAtWorldPosition ~= nil then
+            local r, g, b = GM.sensorColor(l.family, l.hit)
+            Utils.renderTextAtWorldPosition(l.x, l.y, l.z, l.text, size, 0, r, g, b, 1)
+        end
+    end
+end
+
+function FPSensorView:deleteMap()
+    FPSensorView.labels = {}
+end
+
+if addModEventListener ~= nil then
+    addModEventListener(FPSensorView)
+end
+-- [FP-FIN Capteurs-familles]
+
+-- [FP-DEBUT Capteur-roues-folles]
+-- (24/12, Ventor 4150, 1.8.0.4 : capteurs AV et AR de travers, courbe écrite 0.619/m (rayon 1,6 m) en ligne droite, roues
+-- lues à 71° pour 36° au plus) les deux roues de transport tournent librement et leur angle comptait dans la moyenne.
+-- Machine qui a des roues folles : elles ne comptent plus, et le mouvement est calculé sur les vraies roues, chacune à sa
+-- place et à son angle (l'essieu arrière de la Ventor braque aussi). Machine sans roue folle : rien ne change
+function GM:hasFreeWheels()
+    if self.freeWheels == nil then
+        local spec = self.vehicle ~= nil and self.vehicle.spec_wheels or nil
+        if spec == nil or type(spec.wheels) ~= "table" or #spec.wheels == 0 then
+            return false
+        end
+        self.freeWheels = false
+        for _, w in ipairs(spec.wheels) do
+            if type(w.physics) == "table" and w.physics.versatileYRot == true then
+                self.freeWheels = true
+            end
+        end
+    end
+    return self.freeWheels
+end
+
+-- mouvement de la machine par mètre avancé, au point de conduite : rotation k (1/m, + vers la gauche) et glissement de
+-- côté u (m vers la gauche), le mieux accordé à toutes les roues porteuses (aucune ne dérape de côté). nil si la machine
+-- n'a pas de roue folle ou si c'est illisible
+function GM:steerTwist()
+    if self.node == nil or not self:hasFreeWheels() then
+        return nil
+    end
+    local maxLoad = 0
+    for _, w in ipairs(self.vehicle.spec_wheels.wheels) do
+        local ph = w.physics
+        if type(ph) == "table" and type(ph.restLoad) == "number" then
+            maxLoad = math.max(maxLoad, ph.restLoad)
+        end
+    end
+    local a11, a12, a22, b1, b2, n = 0, 0, 0, 0, 0, 0
+    for _, w in ipairs(self.vehicle.spec_wheels.wheels) do
+        local ph = w.physics
+        -- roues d'appui (roues folles, roues de jauge de la coupe) : elles ne guident pas la machine
+        local support = type(ph) ~= "table" or ph.versatileYRot == true
+            or (maxLoad > 0 and type(ph.restLoad) == "number" and ph.restLoad < 0.25 * maxLoad)
+        if not support and w.node ~= nil and ph.positionZ ~= nil then
+            local ok, wx, wy, wz = pcall(localToWorld, w.node, ph.positionX or 0, ph.positionY or 0, ph.positionZ)
+            if ok and wx ~= nil then
+                local x, _, z = worldToLocal(self.node, wx, wy, wz)
+                local a = type(ph.steeringAngle) == "number" and ph.steeringAngle or 0
+                local c, s = math.cos(a), math.sin(a)
+                local e = z * c + x * s
+                a11, a12, a22 = a11 + c * c, a12 + c * e, a22 + e * e
+                b1, b2, n = b1 + c * s, b2 + e * s, n + 1
+            end
+        end
+    end
+    local det = a11 * a22 - a12 * a12
+    if n < 3 or det < 1 then
+        return nil
+    end
+    local u, k = (b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det
+    local rt = self.vehicle.rotatedTime
+    if type(rt) == "number" and math.abs(rt) > 0.02 and rt * k < 0 then
+        u, k = -u, -k -- côté donné par le jeu (rotatedTime, + = gauche)
+    end
+    return math.max(-0.6, math.min(0.6, k)), math.max(-0.6, math.min(0.6, u))
+end
+
+-- chemin d'un point de la machine (monde), sens = 1 en avant, -1 en recul : direction de marche (dx, dz) et courbure (1/m,
+-- + vers la gauche du sens de marche) à cet endroit ; nil sans roue folle (calcul habituel)
+function GM:steerPath(px, pz, sens)
+    local k, u = self:steerTwist()
+    if k == nil then
+        return nil
+    end
+    local x, z, hx, hz = self:tractorPose()
+    local lz, lx = (px - x) * hx + (pz - z) * hz, (px - x) * hz - (pz - z) * hx
+    local vx, vz = u + k * lz, 1 - k * lx
+    local v = math.sqrt(vx * vx + vz * vz)
+    if v < 0.1 then
+        return nil
+    end
+    local dx, dz, kp = sens * (hx * vz + hz * vx) / v, sens * (hz * vz - hx * vx) / v, sens * k / v
+    -- levelRay tourne à la fin de chaque tronçon droit : départ tourné d'un demi-tronçon, la corde suit alors l'arc
+    local t = kp * GM.PROG_CHUNK / 2
+    local ct, st = math.cos(t), math.sin(t)
+    return dx * ct + dz * st, dz * ct - dx * st, kp
+end
+-- [FP-FIN Capteur-roues-folles]
+
 -- courbure du trajet (1/m, + vers la gauche du véhicule) d'après le dernier braquage donné au jeu (GM:drive)
 function GM:steerCurvature()
+    local kr, ur = self:steerTwist() -- [FP Capteur-roues-folles]
+    if kr ~= nil then
+        return kr / math.sqrt(1 + ur * ur)
+    end
     local W = self.geo ~= nil and self.geo.wheelBase or nil
     if W == nil or W <= 0.5 then
         return 0
@@ -883,6 +1029,9 @@ function GM:wheelSteer()
     local sum, n = 0, 0
     for _, w in ipairs(spec.wheels) do
         local a = (type(w.physics) == "table" and w.physics.steeringAngle) or w.steeringAngle
+        if type(w.physics) == "table" and w.physics.versatileYRot == true then
+            a = nil -- [FP Capteur-roues-folles] tourne librement : pas un braquage
+        end
         if type(a) == "number" and math.abs(a) > 1e-4 then
             sum, n = sum + math.abs(a), n + 1
         end
@@ -901,7 +1050,8 @@ end
 -- (GM.PROG[label].bounds), en tronçons de PROG_CHUNK m au plus, chacun tourné comme le trajet ; largeur 2 x half (celle du tracteur). Débogage capteurs : niveaux
 -- dessinés en jeu (vert loin -> rouge près, niveau touché en blanc) et distance au journal chaque seconde
 GM.PROG_RAY_MS = 100         -- ms : rayons relus au plus toutes les PROG_RAY_MS par capteur (petits PC)
-function GM:levelRay(fx, fz, dx, dz, half, label, curv)
+-- own : machine à roues folles en recul, vraie largeur mesurée ajoutée (FPVehicleSense.backRun)
+function GM:levelRay(fx, fz, dx, dz, half, label, curv, own)
     if raycastAll == nil or getTerrainHeightAtWorldPos == nil or g_currentMission == nil or g_currentMission.terrainRootNode == nil then
         return nil
     end
@@ -986,6 +1136,27 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
             end
         end
     end
+    -- [FP-DEBUT Capteur-recul-vraie-largeur]
+    local halfP, halfN = half, half -- largeur dessinée : à gauche et à droite du sens de marche
+    if own and FPVehicleSense ~= nil and FPVehicleSense.backRun ~= nil then
+        local okB, b = pcall(FPVehicleSense.backRun, self.vehicle, self, GM.PROG[label].bounds[GM.PROG_LEVELS])
+        if okB and type(b) == "table" and (best == nil or b.run < best) then
+            best, bx, bz = b.run, b.x, b.z
+            hitK = GM.progLevelOf(best, label)
+            self.rayHitInfo = string.format("%s à %s, bord à %.2f m de l'axe, %s en (%.1f, %.1f)", tostring(b.part), b.side > 0 and "gauche" or "droite", math.abs(b.e), tostring(b.what), bx, bz)
+        elseif not okB and not self.backErr then
+            self.backErr = true
+            print(string.format("[FP-Plan] %s : capteur de recul : vraie largeur illisible (%s), rayons seuls",
+                tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), tostring(b)))
+        end
+        if GM.sensorDebug() then
+            local okE, eL, eR = pcall(FPVehicleSense.rearEdges, self.vehicle)
+            if okE and eL ~= nil then
+                halfP, halfN = math.max(half, eR), math.max(half, eL) -- en recul la gauche du sens de marche est la droite de la machine
+            end
+        end
+    end
+    -- [FP-FIN Capteur-recul-vraie-largeur]
     if GM.sensorDebug() then
         local draw = (DebugUtil ~= nil and DebugUtil.drawDebugLine) or drawDebugLine
         if draw ~= nil then
@@ -1012,14 +1183,19 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv)
                 if hitK == k then r, g, b = 1, 1, 1 end
                 for _, h in ipairs({ hLo, hHi }) do
                     local ym, yn = gm + h, gn + h
-                    draw(n[1] - n[3] * half, yn, n[2] - n[4] * half, n[1] + n[3] * half, yn, n[2] + n[4] * half, r, g, b)
-                    draw(m[1] - m[3] * half, ym, m[2] - m[4] * half, n[1] - n[3] * half, yn, n[2] - n[4] * half, r, g, b)
-                    draw(m[1] + m[3] * half, ym, m[2] + m[4] * half, n[1] + n[3] * half, yn, n[2] + n[4] * half, r, g, b)
+                    draw(n[1] - n[3] * halfN, yn, n[2] - n[4] * halfN, n[1] + n[3] * halfP, yn, n[2] + n[4] * halfP, r, g, b)
+                    draw(m[1] - m[3] * halfN, ym, m[2] - m[4] * halfN, n[1] - n[3] * halfN, yn, n[2] - n[4] * halfN, r, g, b)
+                    draw(m[1] + m[3] * halfP, ym, m[2] + m[4] * halfP, n[1] + n[3] * halfP, yn, n[2] + n[4] * halfP, r, g, b)
                 end
-                draw(n[1] - n[3] * half, gn + hLo, n[2] - n[4] * half, n[1] - n[3] * half, gn + hHi, n[2] - n[4] * half, r, g, b)
-                draw(n[1] + n[3] * half, gn + hLo, n[2] + n[4] * half, n[1] + n[3] * half, gn + hHi, n[2] + n[4] * half, r, g, b)
+                draw(n[1] - n[3] * halfN, gn + hLo, n[2] - n[4] * halfN, n[1] - n[3] * halfN, gn + hHi, n[2] - n[4] * halfN, r, g, b)
+                draw(n[1] + n[3] * halfP, gn + hLo, n[2] + n[4] * halfP, n[1] + n[3] * halfP, gn + hHi, n[2] + n[4] * halfP, r, g, b)
             end
             -- [FP-FIN Capteur-boite-vitesse]
+            local e = marks[nDraw + 1]
+            if e ~= nil then -- [FP Capteurs-familles]
+                GM.sensorLabel(self.vehicle, label, e[1], getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, e[1], 0, e[2]) + hHi + 0.3, e[2],
+                    (label == "AR" and "Recul" or "Avant") .. (best ~= nil and string.format(" : %.1f m", best) or ""), "niveaux", best ~= nil)
+            end
         end
         local now = g_time or 0
         self.levelLogAt = self.levelLogAt or {}
@@ -1083,6 +1259,11 @@ function GM:frontRay(front)
     -- largeur 3.81 à 4.88 m pour un outil de 3 m) largeur et décalage mesurés en travers de l'AXE de la machine
     -- (hx, hz), pas en travers du rayon tourné par le braquage
     fx, fz, half = self:endWidth("AV", fx, fz, hx, hz, self:frontHalf()) -- [FP Capteurs-roues-avant]
+    -- [FP Capteur-roues-folles] machine à roues folles : vrai chemin de son avant
+    local wx, wz, wk = self:steerPath(fx, fz, 1)
+    if wx ~= nil then
+        dx0, dz0, k = wx, wz, wk
+    end
     return self:levelRay(fx, fz, dx0, dz0, half, "AV", k)
 end
 
@@ -1158,6 +1339,11 @@ function GM:rearRay()
     -- [FP Capteur-largeur-outil] largeur de ce qui est au bout arrière (outil derrière, en recul)
     local half
     rx, rz, half = self:endWidth("AR", rx, rz, dx, dz, self:tractorHalf())
+    -- [FP Capteur-roues-folles] machine à roues folles : vrai chemin de son arrière (en recul : même chemin, à l'envers)
+    local wx, wz, wk = self:steerPath(rx, rz, -1)
+    if wx ~= nil then
+        return self:levelRay(rx, rz, wx, wz, half, "AR", wk, self.opts == nil or self.opts.vineRows == nil) -- [FP Capteur-recul-vraie-largeur]
+    end
     return self:levelRay(rx, rz, dx, dz, half, "AR", -self:steerCurvature())
 end
 
@@ -1434,11 +1620,15 @@ function GM:sideRays(side)
         end
         if draw ~= nil then
             local l = di or len
-            local r, g, b = 0, 1, 0
+            local r, g, b = GM.sensorColor("cotes") -- [FP Capteurs-familles]
             if di ~= nil then
                 local k = GM.progLevelOf(di, label)
-                local t = math.min(1, (k - 1) / GM.PROG_LEVELS) -- rouge près, vert au-delà des niveaux
-                r, g, b = 1 - t, t, 0
+                local t = math.min(1, (k - 1) / GM.PROG_LEVELS) -- rouge près, couleur des côtés au-delà des niveaux
+                r, g, b = 1 - t + t * r, t * g, t * b
+            end
+            if i == 3 then
+                GM.sensorLabel(self.vehicle, "cote" .. label, sx + p[3] * l, gy + GM.PROG_HEIGHTS[1] + 0.3, sz + p[4] * l,
+                    (side == 1 and "Côté gauche et sol" or "Côté droit et sol") .. (di ~= nil and string.format(" : %.1f m", di) or ""), "cotes")
             end
             local dyL = (ey + GM.SIDE_END_LOW - gy - GM.PROG_HEIGHTS[1]) / len
             pcall(draw, sx, gy + GM.PROG_HEIGHTS[1], sz, sx + p[3] * l, gy + GM.PROG_HEIGHTS[1] + dyL * l, sz + p[4] * l, r, g, b)
@@ -1841,6 +2031,15 @@ end
 function GM:stuckObstacle(reverse)
     if reverse then
         local ox, oz, ux, uz = self:toolPose()
+        -- [FP Capteur-recul-vraie-largeur] machine à roues folles (Ventor, outil loin devant) : l'objet est derrière la
+        -- machine, pas derrière la coupe (24/12 19:06:29 : supposé 4 m devant elle)
+        if self:steerTwist() ~= nil then
+            local tx, tz, thx, thz = self:tractorPose()
+            local bx, bz = self:bodyEnd(-1)
+            if bx ~= nil and (ox - tx) * thx + (oz - tz) * thz > 0 then
+                return { x = bx - thx, z = bz - thz, r = GM.OBSTACLE_RADIUS, what = "bloqué en recul" }
+            end
+        end
         return { x = ox - ux * 3, z = oz - uz * 3, r = GM.OBSTACLE_RADIUS, what = "bloqué en recul" }
     end
     local x, z, hx, hz = self:tractorPose()
@@ -1998,12 +2197,13 @@ function GM:vineRay(x, y, z, hx, hz, dx, dz)
     for _, a in ipairs(GM.VINE_RAY_SPREAD) do
         self.vineRayDist = nil
         raycastAll(x + hx * a, y, z + hz * a, dx, 0, dz, GM.VINE_RAY_LEN, "vineRayCb", self, 4294967295)
-        if GM.sensorDebug() then -- [FP Box-capteurs] capteurs de vigne dessinés : vert rien vu, rouge jusqu'au rang vu
+        if GM.sensorDebug() then -- [FP Box-capteurs] capteurs de vigne dessinés : violet rien vu, rouge jusqu'au rang vu
             local draw = (DebugUtil ~= nil and DebugUtil.drawDebugLine) or drawDebugLine
             local l = self.vineRayDist or GM.VINE_RAY_LEN
             local hit = self.vineRayDist ~= nil
             if draw ~= nil then
-                pcall(draw, x + hx * a, y, z + hz * a, x + hx * a + dx * l, y, z + hz * a + dz * l, hit and 1 or 0, hit and 0 or 1, 0)
+                local r, g, b = GM.sensorColor("cotes", hit) -- [FP Capteurs-familles]
+                pcall(draw, x + hx * a, y, z + hz * a, x + hx * a + dx * l, y, z + hz * a + dz * l, r, g, b)
             end
         end
         if self.vineRayDist ~= nil and (best == nil or self.vineRayDist < best) then

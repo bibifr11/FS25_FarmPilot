@@ -353,6 +353,7 @@ function ADDrivePathModule:followWaypoints(dt)
                 self:fpSpeedWhyIf(before, "fin de la route")
             end
         end
+        maxSpeedDiff = self:fpStoppedHarvesterRamp(x, z, maxSpeedDiff) -- [FP benne-vitesse-approche]
 
         if self:isOnRoadNetwork() then
             self:fpCap(self:getSpeedLimitBySteeringAngle(), "braquage")
@@ -989,3 +990,72 @@ function ADDrivePathModule:fpTraceSlow()
         tostring(v.ad.stateModule:getName()), self.speedLimit, v.lastSpeedReal * 3600, why,
         tostring(self:getCurrentWayPointIndex()), tostring(#(self.wayPoints or {})), tostring(task ~= nil and task.taskType or "?")))
 end
+
+-- [FP-DEBUT benne-vitesse-approche]
+-- ============================================================================================================
+-- Benne qui rejoint une machine à trémie arrêtée : elle ralentit petit à petit jusqu'à sa place.
+-- Vu le 24/12 (1.8.0.1, 14:39:06 à 14:39:28) : benne appelée quand la Varitron roulait encore, trajet recalculé vers le
+-- bras une fois la Varitron arrêtée : 102 m en 19 s, 7 m trop loin. Le freinage de fin de route est coupé pour cette
+-- tâche (elle rejoint d'ordinaire une machine qui roule). Au passage suivant (14:39:52) il comptait le reste de point en
+-- point sans ce qui sépare le tracteur du point visé : encore 19,2 km/h pour une limite de 9,8 au dernier point.
+-- Ici : distance vraie depuis le tracteur, dès STOPPED_RAMP m, et le frein suit la limite à STOPPED_DEVIATION km/h près.
+-- Machine qui roule, ensileuse : rien ne change.
+-- ============================================================================================================
+ADDrivePathModule.STOPPED_RAMP = 50      -- m avant la fin du trajet
+ADDrivePathModule.STOPPED_END = 8        -- km/h dans les 8 derniers mètres
+ADDrivePathModule.STOPPED_SLOPE = 0.35   -- km/h par mètre avant (50 m : 22,7 km/h ; 30 m : 15,7 ; 15 m : 10,5)
+ADDrivePathModule.STOPPED_DEVIATION = 1  -- km/h au-dessus de la limite avant de freiner
+ADDrivePathModule.STOPPED_MS = 3000      -- ms sans bouger (500 si elle attend une benne)
+
+-- la machine à trémie que la benne rejoint, si elle est arrêtée ; nil sinon
+function ADDrivePathModule:fpStoppedHarvester()
+    local task = self.vehicle.ad.taskModule:getActiveTask()
+    local combine = task ~= nil and task.combine or nil
+    if combine == nil or combine.ad == nil or combine.ad.isChopper or combine.ad.noMovementTimer == nil then
+        return nil
+    end
+    if task.taskType ~= "CatchCombinePipeTask" and (EmptyHarvesterTask == nil or task.STATE_UNLOADING ~= EmptyHarvesterTask.STATE_UNLOADING) then
+        return nil
+    end
+    local still = combine.ad.noMovementTimer.elapsedTime
+    local waiting = ADFpHarvestSignals ~= nil and ADFpHarvestSignals.isWaitingFull(combine)
+    if still >= ADDrivePathModule.STOPPED_MS or (waiting and still > 500) then
+        return combine
+    end
+    return nil
+end
+
+-- m à rouler de (x, z) jusqu'à la fin du trajet ; nil : plus de max
+function ADDrivePathModule:fpRouteLeft(x, z, max)
+    local points, k = self.wayPoints, self:getCurrentWayPointIndex()
+    if points == nil or k == nil or points[k] == nil then
+        return nil
+    end
+    local left = MathUtil.vector2Length(points[k].x - x, points[k].z - z)
+    while left <= max and points[k + 1] ~= nil do
+        left = left + MathUtil.vector2Length(points[k + 1].x - points[k].x, points[k + 1].z - points[k].z)
+        k = k + 1
+    end
+    return left <= max and left or nil
+end
+
+function ADDrivePathModule:fpStoppedHarvesterRamp(x, z, maxSpeedDiff)
+    if self:isOnRoadNetwork() then
+        return maxSpeedDiff
+    end
+    local combine = self:fpStoppedHarvester()
+    local left = combine ~= nil and self:fpRouteLeft(x, z, ADDrivePathModule.STOPPED_RAMP) or nil
+    if left == nil then
+        return maxSpeedDiff
+    end
+    self:fpCap(ADDrivePathModule.STOPPED_END + math.max(0, left - 8) * ADDrivePathModule.STOPPED_SLOPE, "machine arrêtée devant")
+    -- deux lignes par trajet : au début du freinage, puis dans les 8 derniers mètres
+    local step = left > 8 and 1 or 2
+    if self.fpRampRoute ~= self.wayPoints or self.fpRampStep < step then
+        self.fpRampRoute, self.fpRampStep = self.wayPoints, step
+        print(string.format("[AD-Vitesse] %s : %s arrêtée devant, encore %.0f m, roule à %.1f km/h, limite %.1f km/h%s", tostring(self.vehicle.ad.stateModule:getName()),
+            tostring(combine:getName()), left, (self.vehicle.lastSpeedReal or 0) * 3600, self.speedLimit, step == 1 and " : elle ralentit petit à petit" or ""))
+    end
+    return math.min(maxSpeedDiff, ADDrivePathModule.STOPPED_DEVIATION)
+end
+-- [FP-FIN benne-vitesse-approche]

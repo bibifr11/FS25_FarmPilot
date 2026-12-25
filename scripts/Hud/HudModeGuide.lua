@@ -294,7 +294,7 @@ function ADModeGuide:drawName(mode, c)
     if key == nil or c == nil then
         return
     end
-    local text = g_i18n:getText(key)
+    local text = mode == AutoDrive.MODE_UNLOAD and ADMachineTexts.modeName(AutoDrive.getControlledVehicle()) or g_i18n:getText(key) -- type de la machine, voir MachineTexts.lua
     local size = AutoDrive.FONT_SCALE * self.uiScale
     local padW, padH = getNormalizedScreenValues(ADModeGuide.TIP_PAD_PX * self.uiScale, ADModeGuide.TIP_PAD_PX * self.uiScale * 0.6)
     local tw = getTextWidth(size, text) + 2 * padW

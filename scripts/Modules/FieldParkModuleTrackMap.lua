@@ -249,6 +249,10 @@ if ADFieldPark ~= nil then
             end
             return ADFieldPark.isPathClear(vehicle, pts, halfW, nil, false) == nil
         end
+        -- [FP benne-trace-dans-culture] trace passée sur la culture debout : pas prise (le trajet entier serait refusé après)
+        function probe:trackCropClear(a, b, field)
+            return not ADTrackMap.standingOnTrack(a, b, math.max(1, halfW - 0.3), nil, field)
+        end
         return probe
     end
 

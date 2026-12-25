@@ -599,7 +599,7 @@ local function sideContact(self, arms, p, side)
             local b = a.box
             local x, y, z = localToWorld(a.node, b.c[1], b.c[2], b.c[3])
             local rx, ry, rz = getWorldRotation(a.node)
-            local hit = self:armsBox(x, y, z, rx, ry, rz, b.e, { 0, 1, 0 })
+            local hit = self:armsBox(x, y, z, rx, ry, rz, b.e, GM.SENSOR_COLORS.machine)
             if hit ~= nil then
                 local inner = a.x0
                 if inner == nil then
@@ -929,7 +929,7 @@ function GM:armsFieldHold()
     end
 end
 
--- barres dessinées à chaque image (vert : libre ; orange : tronçon replié)
+-- barres dessinées à chaque image (blanc : libre ; orange : tronçon replié)
 function GM:armsFieldDraw()
     if GM.sensorDebug == nil or not GM.sensorDebug() or DebugUtil == nil or DebugUtil.drawOverlapBox == nil then
         return
@@ -942,7 +942,7 @@ function GM:armsFieldDraw()
         local rx, ry, rz = getWorldRotation(a.node)
         local sd = type(m) == "table" and a.side ~= nil and m.sides[a.side] or nil
         local folded = sd ~= nil and a.seg ~= nil and (sd.level or 0) > 0 and a.seg <= sd.level
-        DebugUtil.drawOverlapBox(x, y, z, rx, ry, rz, b.e[1], b.e[2], b.e[3], folded and 1 or 0, folded and 0.5 or 1, 0)
+        DebugUtil.drawOverlapBox(x, y, z, rx, ry, rz, b.e[1], b.e[2], b.e[3], 1, folded and 0.5 or 1, folded and 0 or 1)
     end
 end
 

@@ -14,7 +14,8 @@
 --   2) bout ou milieu du tapis déplié hors du contour du champ (1er tour, bordure) : sauf si la récolte veut vider
 --      (benne là, vidage en cours) ;
 -- - déplié quand plus aucune raison depuis FREE_MS ;
--- - pendant le repli, la place du tapis est lue sur sa position dépliée (GM:pipeBar rend le tapis déplié) : capteurs,
+-- - pendant le repli, la place du tapis est lue sur sa position dépliée (GM:pipePlace ; GM:pipeBar aussi, sauf bras trouvé
+--   par son nom, dont le capteur suit le vrai bras) : capteurs,
 --   place de la benne et écart restent ceux d'avant ;
 -- - tâche arrêtée ou finie : tapis remis déplié ;
 -- - tapis à plusieurs états dans le jeu : rien ici (le jeu le rentre, FieldWorkTaskPipe.lua) ;
@@ -38,6 +39,11 @@ FD.CHECK_MS = 200     -- ms entre deux lectures
 FD.FREE_MS = 1500     -- ms sans raison avant de déplier
 FD.AHEAD_S = 3        -- s de route regardées devant la place du tapis
 FD.AHEAD_MIN = 4      -- m au moins
+
+-- [FP-DEBUT ventor-bras-1er-tour]
+FD.ARM_DEG = 85       -- ° : bras sans noeud déclaré dans spec_pipe (Ventor 4150), au-dessus de l'horizontale
+FD.UNLOADER_NEAR = 60 -- m : 1er tour, benne de la machine plus près = bras déplié
+-- [FP-FIN ventor-bras-1er-tour]
 
 local abs, sqrt, max, min, sin, cos = math.abs, math.sqrt, math.max, math.min, math.sin, math.cos
 
@@ -73,6 +79,32 @@ local function qMul(ax, ay, az, aw, bx, by, bz, bw)
 end
 FD.qAxis, FD.qMul = qAxis, qMul -- (test hors jeu)
 
+-- [FP-DEBUT ventor-bras-1er-tour]
+-- (24/12, Ventor 4150 : spec_pipe sans noeud, « 0 pièce(s) », bras jamais replié, contacts dans la haie au 1er tour)
+-- pied du bras cherché en remontant depuis la sortie : dernier noeud nommé unloadingArm + chiffres
+local function armFoot(h)
+    local node = AutoDrive ~= nil and AutoDrive.getDischargeNode ~= nil and safe(AutoDrive.getDischargeNode, h) or nil
+    local foot, count = nil, 0
+    while node ~= nil and node ~= 0 and count < 30 do
+        local name = safe(getName, node)
+        if type(name) == "string" and string.find(name, "^unloadingArm%d+$") ~= nil then
+            foot = node
+        end
+        node = safe(getParent, node)
+        count = count + 1
+    end
+    return foot
+end
+
+-- bras déplié pour de bon (animation de dépliage finie)
+local function armOpen(h)
+    if h.getIsUnfolded ~= nil then
+        return safe(h.getIsUnfolded, h) == true
+    end
+    return true
+end
+-- [FP-FIN ventor-bras-1er-tour]
+
 -- tapis à replier par FarmPilot : arracheuse, tapis à un seul état, noeud du bras lisible
 function GM:pipeFoldAble()
     if not FD.ON or getQuaternion == nil or setQuaternion == nil then
@@ -84,6 +116,13 @@ function GM:pipeFoldAble()
     local h = self.harvester ~= nil and self:harvester() or nil
     local sp = h ~= nil and h.spec_pipe or nil
     local n1 = sp ~= nil and type(sp.nodes) == "table" and sp.nodes[1] ~= nil and sp.nodes[1].node or nil
+    if n1 == nil and sp ~= nil and self.longFront ~= true then
+        return false -- [FP ventor-bras-1er-tour] coupe pas encore mesurée (premières images) : relu plus tard
+    end
+    if n1 == nil and sp ~= nil and self.longFront == true then -- [FP ventor-bras-1er-tour]
+        n1 = armFoot(h)
+        self.pipeFoldArm = n1
+    end
     local nStates = sp ~= nil and tonumber(sp.numStates or (type(sp.pipeStates) == "table" and #sp.pipeStates)) or nil
     local root = ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(self.vehicle, false) == true
     self.pipeFoldOk = root and n1 ~= nil and n1 ~= 0 and entityExists(n1) and nStates ~= nil and nStates <= 1 and rootOf(h) ~= nil
@@ -100,19 +139,51 @@ function GM:pipeFoldAble()
         end
         log("%s : tapis de vidange : %s état(s) dans le jeu, %d pièce(s) : %s ; repli par FarmPilot : %s", tostring(self.vehicle ~= nil and self.vehicle:getName() or "?"),
             tostring(nStates), #parts, table.concat(parts, " | "), self.pipeFoldOk and "oui" or "non")
+        if self.pipeFoldArm ~= nil then -- [FP ventor-bras-1er-tour]
+            log("%s : bras de vidange trouvé par son nom : %s", tostring(self.vehicle ~= nil and self.vehicle:getName() or "?"), tostring(safe(getName, self.pipeFoldArm)))
+        end
     end
     return self.pipeFoldOk
 end
 
 -- tapis déplié (repère de la machine) pendant le repli : les capteurs et la place de la benne le lisent
+-- [FP-DEBUT Capteur-bras-suit]
+-- (24/12, Ventor 4150, 1.8.0.4 : bras relevé depuis 17:41, capteur resté à la place du bras déplié, « contact » lu là à
+-- 17:49) bras trouvé par son nom (sans noeud déclaré) : le capteur suit le vrai bras, de son pied à sa sortie, levé ou
+-- non ; la place du bras déplié (GM:pipePlace) sert seulement à savoir quand le relever et le redescendre.
+-- Tapis à noeuds déclarés : comme avant
 local basePipeBar = GM.pipeBar
-function GM:pipeBar()
+local function realBar(self)
+    local bar, root = basePipeBar(self)
+    local foot = self.pipeFoldArm
+    if bar ~= nil and foot ~= nil and entityExists(foot) then
+        local x, y, z = worldToLocal(root, getWorldTranslation(foot))
+        bar[1], bar[2], bar[3] = x, y, z
+    end
+    return bar, root
+end
+
+function GM:pipePlace()
     local f = self.pipeFold
     if f ~= nil and f.bar0 ~= nil and f.root ~= nil then
         return f.bar0, f.root
     end
-    return basePipeBar(self)
+    return realBar(self)
 end
+
+function GM:pipeBar()
+    if self.pipeFoldArm ~= nil then
+        return realBar(self)
+    end
+    return self:pipePlace()
+end
+
+-- bras trouvé par son nom, relevé pour de bon
+function GM:pipeRaised()
+    local f = self.pipeFold
+    return self.pipeFoldArm ~= nil and f ~= nil and not f.unfolding and f.angle == f.target
+end
+-- [FP-FIN Capteur-bras-suit]
 
 -- angle posé sur le tapis (0 = déplié)
 function GM:pipeFoldSet(f, a)
@@ -122,11 +193,20 @@ function GM:pipeFoldSet(f, a)
 end
 
 function GM:pipeFoldStart(why)
-    local bar, root = basePipeBar(self)
+    local bar, root = realBar(self) -- [FP Capteur-bras-suit]
     local h = self:harvester()
-    local n1 = h.spec_pipe.nodes[1].node
+    local arm = self.pipeFoldArm -- [FP ventor-bras-1er-tour]
+    local n1 = arm or h.spec_pipe.nodes[1].node
     if bar == nil then
         return
+    end
+    if arm ~= nil then -- [FP ventor-bras-1er-tour]
+        if not armOpen(h) then
+            return
+        end
+        -- côté et longueur du bras déplié lus avant le repli (gardés par AutoDrive pour la benne)
+        safe(AutoDrive.getPipeSide, h)
+        safe(AutoDrive.getPipeLength, h)
     end
     -- axe de la machine (avant-arrière) dans le repère du parent du noeud
     local wx, wy, wz = localDirectionToWorld(root, 0, 0, 1)
@@ -138,8 +218,12 @@ function GM:pipeFoldStart(why)
     ax, ay, az = ax / l, ay / l, az / l
     -- côté du bout et hauteur actuelle (repère de la machine) ; sens qui lève le bout
     local dx, dy = bar[4] - bar[1], bar[5] - bar[2]
+    if arm ~= nil then -- [FP ventor-bras-1er-tour] pied = noeud du bras, pas l'axe de la machine
+        local fx, fy = worldToLocal(root, getWorldTranslation(arm))
+        dx, dy = bar[4] - fx, bar[5] - fy
+    end
     local alpha = math.atan2(dy, abs(dx))
-    local turn = math.rad(FD.FOLD_DEG) - alpha
+    local turn = math.rad(arm ~= nil and FD.ARM_DEG or FD.FOLD_DEG) - alpha
     if turn <= 0.05 then
         return
     end
@@ -176,14 +260,15 @@ end
 
 -- raison de replier : texte ou nil ; hard = jamais déplié pour vider
 function GM:pipeFoldReason(bar, root)
-    local hit = self:pipeBarHit(bar, root, { 1, 0.5, 0 })
+    local color = self.pipeFoldArm == nil and { 1, 0.5, 0 } or nil -- [FP Capteur-bras-suit] place lue sans être dessinée
+    local hit = self:pipeBarHit(bar, root, color)
     if hit ~= nil then
         return "objet " .. tostring(hit) .. " à la place du tapis", true
     end
     local v = self:speed() or 0
     local d = max(FD.AHEAD_MIN, abs(v) / 3.6 * FD.AHEAD_S) * (v < -0.3 and -1 or 1)
     local ahead = { bar[1], bar[2], bar[3] + d, bar[4], bar[5], bar[6] + d }
-    hit = self:pipeBarHit(ahead, root, { 1, 0.5, 0 })
+    hit = self:pipeBarHit(ahead, root, color)
     if hit ~= nil then
         return string.format("objet %s devant le tapis (%.0f m)", tostring(hit), abs(d)), true
     end
@@ -195,6 +280,13 @@ function GM:pipeFoldReason(bar, root)
             if not FPPlanGeometry.inside(contour, x, z) then
                 return t == 1 and "bout du tapis hors du champ" or "tapis hors du champ", false
             end
+        end
+    end
+    -- [FP ventor-bras-1er-tour] dégagement d'entrée et 1er tour : bras replié tant qu'aucune benne n'est proche
+    if self.pipeFoldArm ~= nil and self.firstRing == true then
+        local d = self.unloaderDistance ~= nil and self:unloaderDistance() or nil
+        if d == nil or d > FD.UNLOADER_NEAR then
+            return "1er tour", false
         end
     end
     return nil
@@ -211,6 +303,9 @@ function GM:pipeFoldUpdate()
         local step = abs(f.target) / (FD.FOLD_S * 1000) * max(0, now - (f.moveAt or now))
         f.moveAt = now
         local goal = f.unfolding and 0 or f.target
+        if self.pipeFoldArm ~= nil and f.angle == goal then
+            self:pipeFoldSet(f, f.angle) -- [FP ventor-bras-1er-tour] gardé replié pendant les montées et baisses de la coupe
+        end
         if f.angle ~= goal then
             local a = f.angle + (goal > f.angle and step or -step)
             if (goal - f.angle) * (goal - a) <= 0 then
@@ -238,7 +333,7 @@ function GM:pipeFoldUpdate()
         return
     end
     self.pipeFoldAt = now
-    local bar, root = self:pipeBar()
+    local bar, root = self:pipePlace() -- [FP Capteur-bras-suit]
     if bar == nil then
         return
     end
@@ -277,6 +372,21 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 if not FD.wrapped then
     FD.wrapped = true
+    -- [FP-DEBUT ventor-bras-1er-tour] bras en train de se relever : pas d'écart demandé pour une place qu'il quitte
+    -- [FP Capteur-bras-suit] (24/12, 17:55 : bras relevé contre un arbre penché, aucun capteur ne le suivait) relevé pour de
+    -- bon : écart demandé à sa vraie place et à sa vraie hauteur
+    local baseAhead = GM.pipeAheadUpdate
+    if baseAhead ~= nil then
+        function GM:pipeAheadUpdate(...)
+            local f = self.pipeFold
+            if self.pipeFoldArm ~= nil and f ~= nil and not f.unfolding and f.angle ~= f.target then
+                self.pipeAhead, self.pipeAheadBox = nil, nil
+                return
+            end
+            return baseAhead(self, ...)
+        end
+    end
+    -- [FP-FIN ventor-bras-1er-tour]
     local baseDrive = GM.drive
     function GM:drive(dt, ...)
         local ok, err = pcall(self.pipeFoldUpdate, self)

@@ -19,6 +19,8 @@
 -- - bout du bras : le plus près de la machine entre le bout du bras et le point où tombe le rayon de vidage du jeu
 --   (dischargeNode.raycast), pour que le jeu voie la caisse ; bras tenu plus haut pendant l'arrivée de la benne
 --   (RootHarvesterArm.lua) : c'est le bout du bras dans sa position de vidage qui compte (ADRootArm.atPlacePose) ;
+--   Bout réel du bras (24/12, ADRootArm.findEnd) : sur la Ventor la buse s'arrête 71 cm avant le point de vidage du
+--   jeu ; la place se règle sur la buse, le rayon de vidage tombe alors vers le milieu de la caisse ;
 -- - arrivée : la benne vise un point de sa voie (la droite parallèle à la machine qui passe par sa place), devant
 --   elle, et non la place elle-même : elle est dans l'axe avant d'arriver au bras ;
 -- - bras pas encore assez haut (RootHarvesterArm.lua) : la benne s'arrête avant le bras et attend ; bras qui ne
@@ -341,9 +343,11 @@ function ADRootLane.lane(mode)
     local box = ADRootLane.box(trailer, mode.targetFillNode)
     local edge = side < 0 and box.left or -box.right -- bord tourné vers la machine, depuis l'axe de la remorque
     -- bout du bras et point de chute du rayon de vidage, en travers de la machine
+    local back = 0 -- [FP benne-bout-reel-du-bras] m entre le point de vidage et le bout réel du bras
     local function readArm()
         local x, y, z = getWorldTranslation(tip)
         local tipAt = side * AutoDrive.worldToLocal(combine, x, y, z, pipeRoot)
+        back = ADRootArm ~= nil and ADRootArm.endBack ~= nil and ADRootArm.endBack(combine) or 0
         local rayAt = tipAt
         local rx, ry, rz = ADRootLane.rayLanding(combine, tip, box)
         if rx ~= nil then
@@ -353,6 +357,7 @@ function ADRootLane.lane(mode)
     end
     local rayX = nil
     tipX, rayX = readArm()
+    local tipBack = back
     -- bras tenu plus haut pendant l'arrivée (RootHarvesterArm.lua) : la voie se règle sur le bras tel qu'il sera au
     -- vidage ; relu toutes les POSE_REFRESH ms
     local t = now()
@@ -363,21 +368,22 @@ function ADRootLane.lane(mode)
         if ADRootArm ~= nil and ADRootArm.atPlacePose ~= nil then
             local ok, a, b = ADRootArm.atPlacePose(combine, readArm)
             if ok and a ~= nil and a >= ADRootHarvester.READ_MIN_X then
-                pose.tip, pose.ray = a, b or a
+                pose.tip, pose.ray, pose.back = a, b or a, back
             end
         end
     end
     c.planned = pose.tip ~= nil
     if c.planned then
-        tipX, rayX = pose.tip, pose.ray
+        tipX, rayX, tipBack = pose.tip, pose.ray, pose.back or 0
     end
-    c.side, c.tip, c.ray, c.edge, c.box, c.trailer = side, tipX, rayX, edge, box, trailer
-    c.L = math.min(tipX, rayX) + edge - ADRootLane.INSIDE
+    c.side, c.tip, c.ray, c.edge, c.box, c.trailer, c.back = side, tipX, rayX, edge, box, trailer, tipBack
+    local endX = tipX - tipBack -- bout réel du bras
+    c.L = math.min(endX, rayX) + edge - ADRootLane.INSIDE
     -- réglage de décalage, 0 = cette place. En plus : tant que le rayon de vidage du jeu reste à INSIDE du bord côté
     -- machine (reach : ce dont il tombe au-delà du bout du bras). En moins : NEAR_MAX au plus, tant que le rayon reste
     -- à FAR_IN du bord opposé (far) et l'attelage à NEAR_GAP du flanc de la machine (near). Un rayon qui tomberait
     -- au-delà du bord opposé même à 0 éloigne la benne de ce qu'il faut
-    local reach = rayX - math.min(tipX, rayX)
+    local reach = rayX - math.min(endX, rayX)
     local far = reach + ADRootLane.INSIDE - (box.left - box.right - ADRootLane.FAR_IN)
     local half = math.max(edge, ((vehicle.size ~= nil and vehicle.size.width) or 3) / 2, ((trailer.size ~= nil and trailer.size.width) or 2.55) / 2)
     local near = ((combine.size ~= nil and combine.size.width) or 3) / 2 + ADRootLane.NEAR_GAP + half - c.L
@@ -506,9 +512,10 @@ function ADRootLane.place(mode, wp, offsetX)
     if mode.fpRootLaneLog ~= key and (t < mode.fpRootLaneKeyT or t - mode.fpRootLaneKeyT >= ADRootLane.LOG_SETTLE) then
         mode.fpRootLaneLog = key
         log("%s : place le long de %s : bord de caisse côté machine sous le bout du bras, %.0f cm dedans. Axe du tracteur à %.2f m de l'axe de la machine (place d'origine : %.2f m) ; bout du bras à %.2f m, rayon de vidage à %.2f m, bord de caisse à %.2f m de l'axe de la remorque (%s)%s",
-            vehicleName(mode.vehicle), vehicleName(combine), (ADRootLane.INSIDE - lane.offset) * 100, lane.L + lane.offset, math.abs(lx), lane.tip, lane.ray, lane.edge,
+            vehicleName(mode.vehicle), vehicleName(combine), (ADRootLane.INSIDE - lane.offset) * 100, lane.L + lane.offset, math.abs(lx), lane.tip - lane.back, lane.ray, lane.edge,
             lane.box.ok and "mesuré" or "pas mesuré, compté d'après la largeur",
-            (lane.planned and " ; bras compté dans sa position de vidage" or "")
+            (lane.back > 0 and string.format(" ; bout réel du bras, %.0f cm avant le point de vidage du jeu", lane.back * 100) or "")
+                .. (lane.planned and " ; bras compté dans sa position de vidage" or "")
                 .. (lane.least > 0.005 and string.format(" ; le rayon de vidage tomberait au-delà de la caisse : benne %.2f m plus loin pour qu'il tombe dedans", lane.least) or "")
                 .. (lane.asked ~= 0 and string.format(" ; réglage de décalage %+.2f m : %+.2f m comptés%s", lane.asked, lane.counted,
                     math.abs(lane.asked - lane.counted) < 0.005 and "" or lane.asked > 0 and " (au-delà, le rayon de vidage tomberait à côté de la caisse)" or " (au-delà, la benne serait trop près de la machine ou du pied du bras)") or ""))
@@ -741,6 +748,10 @@ function ADRootLane.placeInfo(mode)
         return nil
     end
     local info = { lane = lane, inside = inside, width = width, along = along, rayInside = inside }
+    -- [FP benne-bout-reel-du-bras] bout réel du bras, un peu avant le point de vidage du jeu
+    local back = ADRootArm ~= nil and ADRootArm.endBack ~= nil and ADRootArm.endBack(combine) or 0
+    inside = inside - back
+    info.inside = inside
     -- remorque de travers par rapport à la machine (elle n'a pas fini de se redresser) : degrés
     local ax, _, az = localDirectionToWorld(box.body, 0, 0, 1)
     local mx, _, mz = localDirectionToWorld(AutoDrive.getPipeRoot(combine), 0, 0, 1)
@@ -750,7 +761,7 @@ function ADRootLane.placeInfo(mode)
     end
     -- les deux angles de la caisse côté machine, mesurés sur la carrosserie
     info.corner = ADRootLane.cornerInfo(mode, lane)
-    info.tipAt = lane.side * AutoDrive.worldToLocal(combine, tx, ty, tz, AutoDrive.getPipeRoot(combine))
+    info.tipAt = lane.side * AutoDrive.worldToLocal(combine, tx, ty, tz, AutoDrive.getPipeRoot(combine)) - back
     local rx, ry, rz = ADRootLane.rayLanding(combine, tip, box)
     if rx ~= nil then
         local lx = worldToLocal(box.body, rx, ry, rz)
@@ -1229,7 +1240,7 @@ function ADRootLane.fitPath(vehicle, task)
     local lx = AutoDrive.worldToLocal(combine, last.x, last.y or 0, last.z, base)
     local at, want = lane.side * lx, lane.L + lane.offset
     local gap = want - at
-    if math.abs(gap) < ADRootLane.FIT_GAP or math.abs(gap) > ADRootLane.FIT_MAX then
+    if math.abs(gap) < ADRootLane.FIT_GAP or math.abs(gap) > ADRootLane.FIT_MAX + (lane.back or 0) then -- [FP benne-bout-reel-du-bras] place du bout réel
         return
     end
     -- distance de chaque point à la place, le long du trajet

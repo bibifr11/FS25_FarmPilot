@@ -722,7 +722,7 @@ function ADHarvesterUnloaders.plan(harvester, oldMarker, newMarker)
     end
     ADHarvesterUnloaders.pending[harvester] = { old = old, new = newMarker, crew = crew, since = g_time, ready = false, nextTry = 0 }
     log("%s : %d benne(s) de « %s » la suivront à « %s » quand elle aura repris le travail", name, count, tostring(old.name), tostring(newMarker.name))
-    AutonomousMode.message(harvester, ADMessagesManager.messageTypes.INFO, 8000, "AD_autonomous_unloadersWait", count, tostring(newMarker.name))
+    AutonomousMode.message(harvester, ADMessagesManager.messageTypes.INFO, 8000, ADMachineTexts.key("AD_autonomous_unloadersWait", harvester), count, tostring(newMarker.name))
     return count
 end
 

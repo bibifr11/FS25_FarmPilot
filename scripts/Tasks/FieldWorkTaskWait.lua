@@ -60,6 +60,9 @@ function T:stopReason()
     if self.waitReason ~= nil then
         return self.waitReason
     end
+    if (self.state == "bloque" or self.state == "obstacle_demi_tour") and self.blockedReal == false then
+        return T.CLEARING_TEXT -- [FP alerte-vraiment-bloque]
+    end
     if (self.state == "bloque" or self.state == "obstacle_demi_tour") and self.blockedReason ~= nil then
         return self.blockedReason
     end

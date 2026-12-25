@@ -107,6 +107,7 @@ function RG.outside(task, dt, now)
     end
     task.leg = nil
     task.queue = {}
+    task.blockedReal = true -- [FP alerte-vraiment-bloque] arrêt définitif : message tout de suite
     task:setState("bloque")
     task.io:hold(dt)
     if task.opts ~= nil and task.opts.onBlocked ~= nil then

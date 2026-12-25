@@ -104,6 +104,42 @@ end
 ADHarvestManager.COMBINE_EMPTY_LOG = 60000 -- ms entre deux lignes « attend d'être vidée »
 ADHarvestManager.COMBINE_EMPTY_DELAY = 5000 -- ms goulotte encore sortie après la trémie vue vide
 
+-- [FP-DEBUT fin-de-champ-tremie-vide] champ fini sans notre plan (autre conducteur) : le conducteur est parti,
+-- moteur coupé, et le jeu ne vide pas une machine sans moteur. Benne à sa place : moteur remis en marche, coupé à la fin
+function ADHarvestManager:keepEmptyMotor(harvester, vehicle, stop)
+    local ad = harvester.ad
+    local motor = vehicle.spec_motorized
+    if motor == nil or vehicle.getIsMotorStarted == nil or vehicle.startMotor == nil then
+        return
+    end
+    if stop then
+        if ad.fpEmptyMotor ~= nil then
+            motor.stopMotorOnLeave = ad.fpEmptyMotor.onLeave
+            ad.fpEmptyMotor = nil
+            if not AutoDrive:getIsEntered(vehicle:getRootVehicle()) and vehicle:getIsMotorStarted() then
+                vehicle:stopMotor()
+            end
+        end
+        return
+    end
+    if vehicle:getIsMotorStarted() or isDrivenByFarmPilot(vehicle) or (ad.fpEmptyMotorT ~= nil and g_time - ad.fpEmptyMotorT < 2000) then
+        return
+    end
+    for _, unloader in pairs(self.activeUnloaders or {}) do
+        local mode = unloader.ad.modes[AutoDrive.MODE_UNLOAD]
+        local task = mode.combine == harvester and unloader.ad.taskModule:getActiveTask() or nil
+        if task ~= nil and task.combine == harvester and task.state == EmptyHarvesterTask.STATE_UNLOADING and vehicle:getCanMotorRun() then
+            ad.fpEmptyMotorT = g_time
+            ad.fpEmptyMotor = ad.fpEmptyMotor or { onLeave = motor.stopMotorOnLeave }
+            motor.stopMotorOnLeave = false
+            vehicle:startMotor()
+            print(string.format("[AD-Chantier] %s: moteur coupe, benne %s a sa place : moteur remis en marche pour vider", tostring(harvester:getName()), tostring(unloader:getName())))
+            return
+        end
+    end
+end
+-- [FP-FIN fin-de-champ-tremie-vide]
+
 function ADHarvestManager:updateCombineEmptyFirst(harvester, vehicle)
     local ad = harvester.ad
     if g_time - ad.combineEmptyFirst >= ADHarvestManager.COMBINE_RESTART_GUARD and ADHarvestManager.isCombineDriverWorking(vehicle) then
@@ -125,12 +161,14 @@ function ADHarvestManager:updateCombineEmptyFirst(harvester, vehicle)
             return
         end
         ad.combineEmptySince = nil
+        self:keepEmptyMotor(harvester, vehicle, true)
         print(string.format("[AD-Chantier] %s: tremie videe (%.0f l)", tostring(harvester:getName()), level))
         AutoDrive.setAugerPipeOpen({ harvester }, false)
         self:markCombineJobDone(harvester)
         return
     end
     ad.combineEmptySince = nil
+    self:keepEmptyMotor(harvester, vehicle, false)
     if not AutoDrive.isPipeOut(harvester) then
         AutoDrive.setAugerPipeOpen({ harvester }, true)
     end

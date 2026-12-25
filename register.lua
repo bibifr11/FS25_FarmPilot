@@ -312,6 +312,8 @@ source(Utils.getFilename("scripts/Tasks/WaitForCallTaskPassSignal.lua", g_curren
 source(Utils.getFilename("scripts/Modules/FieldParkModuleSameField.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModulePath.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/FieldParkModuleEntrance.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Modules/FieldParkModuleVerge.lua", g_currentModDirectory)) -- [FP benne-bord-du-chemin]
+source(Utils.getFilename("scripts/Tasks/WaitForCallTaskVerge.lua", g_currentModDirectory)) -- [FP benne-bord-du-chemin] après FieldParkModule.lua et WaitForCallTaskRoadside.lua
 source(Utils.getFilename("scripts/Tasks/WaitForCallTaskOffFieldPoint.lua", g_currentModDirectory)) -- après FieldParkModule.lua (ADFieldPark)
 source(Utils.getFilename("scripts/Modules/BandTurnModule.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Modules/BandTurnModuleChopperSearch.lua", g_currentModDirectory))
@@ -471,10 +473,13 @@ source(Utils.getFilename("scripts/Manager/TireChangeManager.lua", g_currentModDi
 source(Utils.getFilename("scripts/Utils/RootHarvester.lua", g_currentModDirectory)) -- bennes des arracheuses : côté de la goulotte, sortie du champ, file du calcul
 source(Utils.getFilename("scripts/Utils/RootHarvesterArm.lua", g_currentModDirectory)) -- arracheuses : bras de vidage à la hauteur de la benne qui arrive (après RootHarvester.lua)
 source(Utils.getFilename("scripts/Utils/RootHarvesterLane.lua", g_currentModDirectory)) -- arracheuses : place de la benne (bord de caisse sous le bout du bras), arrivée par sa voie (après RootHarvesterArm.lua)
+source(Utils.getFilename("scripts/Utils/RootHarvesterLaneArrive.lua", g_currentModDirectory)) -- [FP benne-arrive-sur-sa-ligne] fin du trajet vers une arracheuse arrêtée : suivie sur la ligne de la place, bord de caisse corrigé en roulant
 source(Utils.getFilename("scripts/Sensors/CornerSense.lua", g_currentModDirectory)) -- bennes : capteurs d'angles sur la benne (carrosserie mesurée, arrêt avant de toucher dans le champ) ; lus aussi par RootHarvesterLane.lua
 source(Utils.getFilename("scripts/Modules/PathFinderModuleTrackMap.lua", g_currentModDirectory)) -- [FP benne-carte-passages] carte des passages des machines, trajet des bennes sans grille (apres RootHarvester.lua)
 source(Utils.getFilename("scripts/Modules/FieldParkModuleTrackMap.lua", g_currentModDirectory)) -- [FP benne-stationnement-carte] stationnement au champ par la carte des passages (apres PathFinderModuleTrackMap.lua et FieldParkModule*.lua)
 source(Utils.getFilename("scripts/Tasks/CatchCombinePipeTaskApproach.lua", g_currentModDirectory)) -- [FP benne-approche-machine] situation, demi-tour sur la carte du champ, trajet sans cascade (apres FieldParkModuleTrackMap.lua et Sensors/ClearSense.lua)
+source(Utils.getFilename("scripts/Tasks/WaitForCallTaskMakeRoom.lua", g_currentModDirectory)) -- [FP benne-libere-manoeuvre] après FieldParkModule.lua, WaitForCallTaskPassSignal.lua et CatchCombinePipeTaskApproach.lua
+source(Utils.getFilename("scripts/Modules/StrictCropModule.lua", g_currentModDirectory)) -- [FP benne-strict-zero-culture] bennes des arracheuses en Strict : aucun mouvement sur la culture debout (après WaitForCallTaskMakeRoom.lua)
 source(Utils.getFilename("scripts/Utils/TrailerCoverField.lua", g_currentModDirectory)) -- bâche des remorques : ouverte à l'entrée du champ, fermée à la sortie (15/11 : tous les modes)
 source(Utils.getFilename("scripts/Modes/AutonomousYardZone.lua", g_currentModDirectory)) -- mode Autonome : un seul tracteur à la fois dans la zone d'une place d'outils
 source(Utils.getFilename("scripts/Modes/SiloCompactor.lua", g_currentModDirectory)) -- silo couloir : bennes réparties sur la largeur, tracteur tasseur, silo fermé respecté
@@ -563,8 +568,11 @@ for _, path in ipairs({"Tasks/FieldWorkTaskHarvest", "Tasks/FieldWorkTaskPocketS
     local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory)
     if fileExists(file) then source(file) end
 end
+source(Utils.getFilename("scripts/Tasks/EmptyHarvesterTaskManoeuvre.lua", g_currentModDirectory)) -- [FP benne-attend-manoeuvre] après CombineUnloaderModeFpPlan.lua
+source(Utils.getFilename("scripts/Tasks/FieldWorkTaskEmptyEnd.lua", g_currentModDirectory)) -- [FP fin-de-champ-tremie-vide] plan fini : la machine garde la main jusqu'à trémie vide
 for _, path in ipairs({"Tasks/FieldWorkTaskChopper", "Modes/AutonomousFieldWorkChopper", "Modes/CombineUnloaderModeChopperFpPlan", "Modes/CombineUnloaderModeChopperRelay", "Modes/AutonomousFieldWorkBaler", "Tasks/FieldWorkTaskRearSensor"}) do local file = Utils.getFilename("scripts/" .. path .. ".lua", g_currentModDirectory) if fileExists(file) then source(file) end end -- (17/11) ensileuse avec bec et notre plan : arrêt sans benne, mode Autonome, signaux et parcours lus par les bennes ; (18/11) benne derrière au premier tour, relève : CombineUnloaderModeChopperRelay
 source(Utils.getFilename("scripts/Modes/AutonomousForageWagon.lua", g_currentModDirectory)) -- (02/12) autochargeuse : andains comme la presse, vidage au silo, voir AutonomousForageWagon.lua
+source(Utils.getFilename("scripts/Utils/MachineTexts.lua", g_currentModDirectory)) -- (25/12) textes : type réel de la machine (arracheuse, ensileuse...), après les tâches et les modes
 
 AutoDriveRegister = {}
 AutoDriveRegister.version = g_modManager:getModByName(g_currentModName).version

@@ -87,6 +87,11 @@
 		<text name="AD_MODE_DELIVERTO"									text="Consegna" />
 		<text name="AD_MODE_PICKUPANDDELIVER"							text="Carica e consegna" />
 		<text name="AD_MODE_UNLOAD"									text="Scarica trebbia" />
+		<text name="AD_MODE_UNLOAD_root" text="Scarica scavaraccoglitrice" />
+		<text name="AD_MODE_UNLOAD_chopper" text="Scarica trinciacaricatrice" />
+		<text name="AD_MODE_UNLOAD_vine" text="Scarica vendemmiatrice" />
+		<text name="AD_MODE_UNLOAD_cane" text="Scarica raccoglitrice di canna" />
+		<text name="AD_MODE_UNLOAD_other" text="Scarica macchina da raccolta" />
 		<text name="AD_MODE_LOAD"										text="Carica" />
 		<text name="AD_MODE_BGA"										text="Scarica il bunker" />
 		<text name="AD_synchronizing"									text="Caricamento Percorsi dal server.." />
@@ -104,8 +109,8 @@
 		<text name="gui_ad_blinkValue_tooltip"							text="Yes: the turn light comes on before bends and junctions (at the « Turnlight Distance »). No: no automatic turn light." />
 		<text name="gui_ad_pipe_offset"								text="Distanza dal tubo" />
 		<text name="gui_ad_pipe_offset_tooltip"						text="Offset aggiuntivo applicato alla posizione del tubo rilevata" />
-		<text name="gui_ad_followDistance"								text="Distanza mietitrebbia" />
-		<text name="gui_ad_followDistance_tooltip"						text="Distanza mantenuta dalla mietitrebbia quando la si segue" />
+		<text name="gui_ad_followDistance"								text="Distanza macchina da raccolta" />
+		<text name="gui_ad_followDistance_tooltip"						text="Distanza mantenuta dalla macchina da raccolta quando la si segue" />
 		<text name="gui_ad_lookahead_turning"							text="Distanza d'avanti (sterzata)" />
 		<text name="gui_ad_lookahead_turning_tooltip"					text="La distanza alla quale il veicolo aggiusta la sterzata per seguire il prossimo segmento del percorso" />
 		<text name="gui_ad_useFastestRoute"							text="Usa la strada più veloce" />
@@ -137,9 +142,9 @@
 		<text name="gui_ad_autoConnect_end"							text="Connessione automatica (fine)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Connette automaticamente il nodo appropriato alla fine della registrazione" />
 		<text name="gui_ad_parkInField"								text="Parcheggia sul campo" />
-		<text name="gui_ad_parkInField_tooltip"						text="Dopo aver scaricato la trebbia se non si è sul raccolto" />
+		<text name="gui_ad_parkInField_tooltip"						text="Dopo aver scaricato la macchina da raccolta se non si è sul raccolto" />
 		<text name="gui_ad_unloadFillLevel"							text="Scarica al livello" />
-		<text name="gui_ad_unloadFillLevel_tooltip"					text="Dopo aver scaricato la trebbia vai direttamente a consegnare se è stato raggiunto questo livello" />
+		<text name="gui_ad_unloadFillLevel_tooltip"					text="Dopo aver scaricato la macchina da raccolta vai direttamente a consegnare se è stato raggiunto questo livello" />
 		<text name="gui_ad_fpSiloEmptyWait" text="Loading stopped: leave after" />
 		<text name="gui_ad_fpSiloEmptyWait_tooltip" text="At the loading point, if the trailer already holds something and nothing more comes in for this time, the vehicle leaves with what it has. No: it waits until filled to the 'Unload fill level' setting (for example a truck at the field edge filled by an auger wagon). Less than 1 % left in the trailer counts as empty." />
 		<text name="gui_ad_fpSiloEmptyWait_off" text="No" />
@@ -179,7 +184,7 @@
 		<text name="gui_ad_showNextPath"								text="Mostra il percorso successivo" />
 		<text name="gui_ad_showNextPath_tooltip"						text="Attiva/disattiva visualizzazione dei prossimi due nodi" />
 		<text name="gui_ad_avoidFruit"									text="Evita raccolto" />
-		<text name="gui_ad_avoidFruit_tooltip"							text="La trebbia cerca di scaricare evitando il raccolto" />
+		<text name="gui_ad_avoidFruit_tooltip"							text="La macchina da raccolta cerca di scaricare evitando il raccolto" />
 		<text name="gui_ad_pathFinderTime"								text="Fattore individuazione del percorso (max)" />
 		<text name="gui_ad_pathFinderTime_tooltip"						text="Determina per quanto tempo è consentito all'algoritmo di esplorazione di cercare il percorso libero da collisione da/verso la trebbia. (Potenziale impatto fps)" />
 		<text name="gui_ad_lineHeight"									text="Altezza linea" />
@@ -253,8 +258,18 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Limitare lo scaricatore al campo durante lo scaricamento attivo" />
 		<text name="gui_ad_autoCallUnloaders" text="Call unloaders automatically" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Yes: the harvester picks a free tractor and trailer itself when it harvests without an unloader. No: only the unloaders chosen by the player." />
-		<text name="gui_ad_unloadCallMode" text="Harvester unloading" />
-		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode" text="Unloading of the combine" />
+		<text name="gui_ad_unloadCallMode_root" text="Unloading of the root crop harvester" />
+		<text name="gui_ad_unloadCallMode_chopper" text="Unloading of the forage harvester" />
+		<text name="gui_ad_unloadCallMode_vine" text="Unloading of the grape harvester" />
+		<text name="gui_ad_unloadCallMode_cane" text="Unloading of the sugarcane harvester" />
+		<text name="gui_ad_unloadCallMode_other" text="Unloading of the harvester" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the combine when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_root" text="Automatic: a trailer comes to unload the root crop harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_chopper" text="Automatic: a trailer comes to unload the forage harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_vine" text="Automatic: a trailer comes to unload the grape harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_cane" text="Automatic: a trailer comes to unload the sugarcane harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_other" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
 		<text name="gui_ad_unloadCallAuto" text="Automatic" />
 		<text name="gui_ad_unloadCallManual" text="Manual" />
 		<text name="gui_ad_unloadCallAutoHud" text="Unloading: Automatic (right click: Manual)" />
@@ -282,7 +297,7 @@
 		<text name="gui_ad_autoTrailerCover"							text="Copertura automatica del rimorchio" />
 		<text name="gui_ad_autoTrailerCover_tooltip"					text="Sì - FarmPilot apre e chiude le coperture del rimorchio secondo necessità / No - le coperture del rimorchio non verranno aperte o chiuse da FarmPilot" />
 		<text name="gui_ad_useForwardTurningManoeuvre"					text="Manovra di svolta in avanti" />
-		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Sì - gli scaricatori FarmPilot cercano di pianificare un percorso in avanti per adattarsi alla svolta a 90° della mietitrebbia. / No - Gli scaricatori si invertiranno prima del turno" />
+		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Sì - gli scaricatori FarmPilot cercano di pianificare un percorso in avanti per adattarsi alla svolta a 90° della macchina da raccolta. / No - Gli scaricatori si invertiranno prima del turno" />
 		<text name="gui_ad_ALUnload"									text="Autoload: Posizione di scarico" />
 		<text name="gui_ad_ALUnload_tooltip"							text="Spento - nessuno scarico automatic, Centrale - scarico sulla piattaforma di carico, Sinistra/Destra/Dietro - questa posizione dipende dalla configurazione del veicolo, non da FarmPilot!" />
 		<text name="gui_ad_Text_all"									text="All" />
@@ -328,7 +343,7 @@
 		<text name="gui_ad_settingsPage_title"							text="Impostazioni" />
 		<text name="gui_ad_userSettingsPage_title"						text="Impostazioni Utente" />
 		<text name="gui_ad_vehicleSettingsPage_title"					text="Impostazioni Veicolo" />
-		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Impostazioni Mietitrebbia" />
+		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Impostazioni macchina da raccolta" />
 		<text name="gui_ad_debugSettingsPage_title"					text="Impostazioni debug" />
 		<text name="gui_ad_eFeaturesSettingsPage_title"				text="Impostazione funzioni sperimentali" />
 		<text name="gui_ad_environmentSettingsPage_title"				text="Impostazioni non funzionali - FarmPilot" />
@@ -501,10 +516,30 @@
 		<text name="AD_fpGoal_hitch_short" text="hitching the trailer" />
 		<text name="AD_fpGoal_hitch_tiny" text="hitching" />
 		<text name="AD_task_drive_to_vehicle"							text="Guida al veicolo" />
-		<text name="AD_task_step_aside"							text="Stepping aside for the harvester" />
+		<text name="AD_task_step_aside"							text="Stepping aside for the combine" />
+		<text name="AD_task_step_aside_root" text="Stepping aside for the root crop harvester" />
+		<text name="AD_task_step_aside_chopper" text="Stepping aside for the forage harvester" />
+		<text name="AD_task_step_aside_vine" text="Stepping aside for the grape harvester" />
+		<text name="AD_task_step_aside_cane" text="Stepping aside for the sugarcane harvester" />
+		<text name="AD_task_step_aside_other" text="Stepping aside for the harvester" />
 		<text name="AD_task_drive_to_combine_pipe"						text="Guida allo scarico della mietitrebbia" />
+		<text name="AD_task_drive_to_combine_pipe_root" text="Guida allo scarico della scavaraccoglitrice" />
+		<text name="AD_task_drive_to_combine_pipe_chopper" text="Guida allo scarico della trinciacaricatrice" />
+		<text name="AD_task_drive_to_combine_pipe_vine" text="Guida allo scarico della vendemmiatrice" />
+		<text name="AD_task_drive_to_combine_pipe_cane" text="Guida allo scarico della raccoglitrice di canna" />
+		<text name="AD_task_drive_to_combine_pipe_other" text="Guida allo scarico della macchina da raccolta" />
 		<text name="AD_task_unloading_combine"							text="Scaricamento della mietitrebbia" />
+		<text name="AD_task_unloading_combine_root" text="Scaricamento della scavaraccoglitrice" />
+		<text name="AD_task_unloading_combine_chopper" text="Scaricamento della trinciacaricatrice" />
+		<text name="AD_task_unloading_combine_vine" text="Scaricamento della vendemmiatrice" />
+		<text name="AD_task_unloading_combine_cane" text="Scaricamento della raccoglitrice di canna" />
+		<text name="AD_task_unloading_combine_other" text="Scaricamento della macchina da raccolta" />
 		<text name="AD_task_reversing_from_combine"					text="Inversione della mietitrebbia" />
+		<text name="AD_task_reversing_from_combine_root" text="Retromarcia dalla scavaraccoglitrice" />
+		<text name="AD_task_reversing_from_combine_chopper" text="Retromarcia dalla trinciacaricatrice" />
+		<text name="AD_task_reversing_from_combine_vine" text="Retromarcia dalla vendemmiatrice" />
+		<text name="AD_task_reversing_from_combine_cane" text="Retromarcia dalla raccoglitrice di canna" />
+		<text name="AD_task_reversing_from_combine_other" text="Retromarcia dalla macchina da raccolta" />
 		<text name="AD_task_waiting_for_space"							text="Attesa spazio di manovra" />
 		<text name="AD_task_wait_for_combine_turn"						text="Attesa svolta della mietitrebbia" />
 		<text name="AD_task_drive_to_load_point"						text="Guida al punto di carico" />
@@ -626,6 +661,7 @@
 		<text name="AD_ty_crossing" text="Junction, waiting:" />
 		<text name="AD_ty_queue" text="Queuing behind" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
+		<text name="AD_ty_roadBlockedBy" text="Road blocked by" />
 		<text name="AD_trafficYield_failed" text="found no space to pass the oncoming vehicle" />
 		<text name="AD_trafficYield_giveUp" text="cannot pass the oncoming vehicle, no space and no junction found: please intervene" />
 		<text name="gui_ad_trafficYieldMargin" text="Passing clearance" />
@@ -684,6 +720,10 @@
 		<text name="AD_task_park_in_field" text="Parking in the field" />
 		<text name="AD_task_hv_chopper" text="the forage harvester" />
 		<text name="AD_task_hv_combine" text="the combine" />
+		<text name="AD_task_hv_root" text="the root crop harvester" />
+		<text name="AD_task_hv_vine" text="the grape harvester" />
+		<text name="AD_task_hv_cane" text="the sugarcane harvester" />
+		<text name="AD_task_hv_other" text="the harvester" />
 		<text name="AD_task_look_for_spot" text="Looking where to park" />
 		<text name="AD_task_search_spot" text="Looking for a place along the field" />
 		<text name="AD_task_plan_to_spot" text="Planning the way to place" />
@@ -693,6 +733,7 @@
 		<text name="AD_task_queued_behind" text="In line behind" />
 		<text name="AD_task_waiting_call_short" text="waiting for a call" />
 		<text name="AD_task_wait_roadside" text="Waiting beside the road" />
+		<text name="AD_task_wait_blocking" text="Waiting for a place in the field, blocking the road" />
 		<text name="AD_task_no_spot_retry" text="No place, next try in" />
 		<text name="AD_task_no_harvester_retry" text="No harvester in this field, next try in" />
 		<text name="AD_task_loaded_wait" text="Loaded, waiting for a call" />
@@ -886,6 +927,7 @@
 		<text name="AD_autonomous_headerTimeout" text="the other machine did not come, stopping" />
 		<text name="AD_autonomous_headerNoTrailer" text="no empty header trailer to put the header on" />
 		<text name="AD_task_autonomous_headerPlace" text="Park the trailer near the combine" />
+		<text name="AD_task_autonomous_headerPlace_chopper" text="Park the trailer near the forage harvester" />
 		<text name="AD_task_autonomous_headerYard" text="Park the trailer off the road" />
 		<text name="AD_task_autonomous_headerInField" text="Lasciare il carrello nel campo" />
 		<text name="AD_task_autonomous_headerTurn" text="U-turn to free the header side" />
@@ -895,6 +937,7 @@
 		<text name="AD_autonomous_headerInField" text="nessuno spazio a bordo campo, lascia il carrello nel campo da raccogliere" />
 		<text name="AD_autonomous_headerSideBlocked" text="no clear spot found, waiting at the end of the route" />
 		<text name="AD_autonomous_headerNoWay" text="no way through the field to the harvester, trying again" />
+		<text name="AD_autonomous_headerNoWay_chopper" text="no way through the field to the forage harvester, trying again" />
 		<text name="AD_task_autonomous_headerBackIn" text="Back the trailer into the field entrance" />
 		<text name="AD_autonomous_headerBackIn" text="backing the header trailer into the field entrance" />
 		<text name="AD_task_autonomous_headerRoadBack" text="Back the trailer up to the road" />
@@ -904,6 +947,7 @@
 		<text name="AD_autonomous_headerStuck" text="blocked by a fixed object, taking the trailer to another place" />
 		<text name="AD_task_autonomous_headerGateBack" text="Line up opposite the field entrance" />
 		<text name="AD_task_autonomous_headerGateIn" text="Stop the header in front of the combine" />
+		<text name="AD_task_autonomous_headerGateIn_chopper" text="Stop the header in front of the forage harvester" />
 		<text name="AD_autonomous_headerGate" text="waiting for its header opposite the field entrance, %s stops it in front" />
 		<text name="AD_autonomous_headerGateIn" text="stopping the header in front of %s, opposite the field entrance" />
 		<text name="AD_autonomous_headerClearWait" text="header attached, waiting for %s to clear with the empty trailer" />
@@ -928,6 +972,11 @@
 		<text name="AD_autonomous_unloadersAutoNoDest" text="no unloading place for %s (farm silo or selling point near a marker): no trailer picked automatically" />
 		<text name="AD_autonomous_unloadersFollow" text="%d trailer(s) follow to « %s »" />
 		<text name="AD_autonomous_unloadersWait" text="%d trailer(s) will follow to « %s » once the harvester is working again" />
+		<text name="AD_autonomous_unloadersWait_root" text="%d trailer(s) will follow to « %s » once the root crop harvester is working again" />
+		<text name="AD_autonomous_unloadersWait_chopper" text="%d trailer(s) will follow to « %s » once the forage harvester is working again" />
+		<text name="AD_autonomous_unloadersWait_vine" text="%d trailer(s) will follow to « %s » once the grape harvester is working again" />
+		<text name="AD_autonomous_unloadersWait_cane" text="%d trailer(s) will follow to « %s » once the sugarcane harvester is working again" />
+		<text name="AD_autonomous_unloadersWait_other" text="%d trailer(s) will follow to « %s » once the harvester is working again" />
 		<text name="AD_autonomous_unloadersStay" text="the trailers stay at « %s » (other machine)" />
 		<text name="AD_autonomous_unloadersRecall" text="%d trailer(s) of its team called back from the yard, on the way to « %s »" />
 		<text name="AD_autonomous_unloaderNoPark" text="no park destination (AutoDrive's P): the trailer stays at the field" />
@@ -1274,6 +1323,7 @@
 		<text name="AD_autonomous_headerLeaveNoTrailer" text="the header never leaves the field mounted: no header trailer for « %s », staying here (park an empty header trailer and restart)" />
 		<text name="AD_autonomous_headerLeaveStay" text="the header never leaves the field mounted: « %s » cannot be put back on its trailer for now, staying here, new try every minute" />
 		<text name="AD_autonomous_headerNeverLeave" text="a harvester never leaves a field with its header mounted (« %s »): stopping here" />
+		<text name="AD_autonomous_headerNeverLeave_chopper" text="the forage harvester never leaves a field with its header mounted (« %s »): stopping here" />
 		<text name="input_ADRestartFromStart" text="FP - Restart from the beginning" />
 		<text name="hud_fpEnDisable" text="FP - En/Disable: resumes where it stopped - Right click: restart from the beginning" />
 			<!-- FarmPilot aide (menu Aide du jeu) -->

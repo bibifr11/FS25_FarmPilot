@@ -87,6 +87,11 @@
 		<text name="AD_MODE_DELIVERTO"									text="Abladen" />
 		<text name="AD_MODE_PICKUPANDDELIVER"							text="Abholen und Abliefern" />
 		<text name="AD_MODE_UNLOAD"									text="Drescher abfahren" />
+		<text name="AD_MODE_UNLOAD_root" text="Roder abfahren" />
+		<text name="AD_MODE_UNLOAD_chopper" text="Häcksler abfahren" />
+		<text name="AD_MODE_UNLOAD_vine" text="Traubenvollernter abfahren" />
+		<text name="AD_MODE_UNLOAD_cane" text="Zuckerrohrernter abfahren" />
+		<text name="AD_MODE_UNLOAD_other" text="Erntemaschine abfahren" />
 		<text name="AD_MODE_LOAD"										text="Abholen" />
 		<text name="AD_MODE_BGA"										text="Fahrsilo entladen" />
 		<text name="AD_synchronizing"									text="Kurse vom Server laden..." />
@@ -104,8 +109,8 @@
 		<text name="gui_ad_blinkValue_tooltip"							text="Ja: Der Blinker geht vor Kurven und Kreuzungen an (im « Blinker-Abstand »). Nein: kein automatisches Blinken." />
 		<text name="gui_ad_pipe_offset"								text="Abstand Rohr" />
 		<text name="gui_ad_pipe_offset_tooltip"						text="Zusätzlicher Abstand, der auf die ermittelte Rohrposition angewendet wird" />
-		<text name="gui_ad_followDistance"								text="Abstand Häcksler" />
-		<text name="gui_ad_followDistance_tooltip"						text="Abstand vom Häcksler, wenn von hinten abgefahren/gefolgt wird." />
+		<text name="gui_ad_followDistance"								text="Abstand Erntemaschine" />
+		<text name="gui_ad_followDistance_tooltip"						text="Abstand von der Erntemaschine, wenn von hinten abgefahren/gefolgt wird." />
 		<text name="gui_ad_lookahead_turning"							text="Distanz Vorausschauen (Lenkung)" />
 		<text name="gui_ad_lookahead_turning_tooltip"					text="Distanz die das Fahrzeug vorausschaut, um frühzeitig in das nächste Segment einzulenken." />
 		<text name="gui_ad_useFastestRoute"							text="Schnellste Strecke bevorzugen" />
@@ -137,9 +142,9 @@
 		<text name="gui_ad_autoConnect_end"							text="Automatisches verbinden (Ende)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Automatisch passenden Knoten beim Ende der Aufnahme verbinden." />
 		<text name="gui_ad_parkInField"								text="Parken im Feld" />
-		<text name="gui_ad_parkInField_tooltip"						text="Nach Drescher abladen im Feld parken - falls nicht in Frucht stehend." />
+		<text name="gui_ad_parkInField_tooltip"						text="Nach dem Abladen einer Erntemaschine im Feld parken - falls nicht in Frucht stehend." />
 		<text name="gui_ad_unloadFillLevel"							text="Abladen ab Level" />
-		<text name="gui_ad_unloadFillLevel_tooltip"					text="Nach Drescher abladen - direkt abfahren und nicht auf nächsten Drescher warten ab dieser Füllung." />
+		<text name="gui_ad_unloadFillLevel_tooltip"					text="Nach dem Abladen einer Erntemaschine - direkt abfahren und nicht auf die nächste Erntemaschine warten ab dieser Füllung." />
 		<text name="gui_ad_fpSiloEmptyWait" text="Beladung gestoppt: Abfahrt nach" />
 		<text name="gui_ad_fpSiloEmptyWait_tooltip" text="Wenn am Ladepunkt schon etwas geladen ist und in dieser Zeit nichts mehr dazukommt, fährt das Fahrzeug mit der aktuellen Ladung los. Nein: es wartet, bis der Wert 'Abladen ab Level' erreicht ist (zum Beispiel ein LKW am Feldrand, der von einem Überladewagen befüllt wird). Ein Rest unter 1 % gilt als leer." />
 		<text name="gui_ad_fpSiloEmptyWait_off" text="Nein" />
@@ -179,7 +184,7 @@
 		<text name="gui_ad_showNextPath"								text="Nächsten Pfad zeigen" />
 		<text name="gui_ad_showNextPath_tooltip"						text="Anzeige der nächsten 2 Wegpunkte an/ausschalten." />
 		<text name="gui_ad_avoidFruit"									text="Fruchtumfahrung" />
-		<text name="gui_ad_avoidFruit_tooltip"							text="Drescher-Abfahrer versucht möglichst die Frucht zu umfahren." />
+		<text name="gui_ad_avoidFruit_tooltip"							text="Abfahrer der Erntemaschine versucht möglichst die Frucht zu umfahren." />
 		<text name="gui_ad_pathFinderTime"								text="Pfadfindungs-Faktor" />
 		<text name="gui_ad_pathFinderTime_tooltip"						text="Legt fest wie weit ein Abfahrer nach einer kollisionsfreien Strecke suchen darf. Sollte nur langsam erhöht werden, wenn bei ausreichend Vorgewende die Fruchtumfahrung nicht funktioniert." />
 		<text name="gui_ad_lineHeight"									text="Linienhöhe" />
@@ -253,8 +258,18 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Während dem aktiven Abladen/Häckseln darf nicht über Feldgrenzen hinausgefahren werden." />
 		<text name="gui_ad_autoCallUnloaders" text="Abfahrer automatisch rufen" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Ja: der Drescher oder Häcksler wählt selbst einen freien Traktor mit Anhänger, wenn er ohne Abfahrer erntet. Nein: nur die vom Spieler gewählten Abfahrer." />
-		<text name="gui_ad_unloadCallMode" text="Harvester unloading" />
-		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode" text="Entleeren des Mähdreschers" />
+		<text name="gui_ad_unloadCallMode_root" text="Entleeren des Roders" />
+		<text name="gui_ad_unloadCallMode_chopper" text="Entleeren des Häckslers" />
+		<text name="gui_ad_unloadCallMode_vine" text="Entleeren des Traubenvollernters" />
+		<text name="gui_ad_unloadCallMode_cane" text="Entleeren des Zuckerrohrernters" />
+		<text name="gui_ad_unloadCallMode_other" text="Entleeren der Erntemaschine" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatisch: Ein Abfahrer entleert den Mähdrescher, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
+		<text name="gui_ad_unloadCallMode_tooltip_root" text="Automatisch: Ein Abfahrer entleert den Roder, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
+		<text name="gui_ad_unloadCallMode_tooltip_chopper" text="Automatisch: Ein Abfahrer entleert den Häcksler, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
+		<text name="gui_ad_unloadCallMode_tooltip_vine" text="Automatisch: Ein Abfahrer entleert den Traubenvollernter, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
+		<text name="gui_ad_unloadCallMode_tooltip_cane" text="Automatisch: Ein Abfahrer entleert den Zuckerrohrernter, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
+		<text name="gui_ad_unloadCallMode_tooltip_other" text="Automatisch: Ein Abfahrer entleert die Erntemaschine, sobald der Tank die Rufschwelle erreicht. Manuell: nur bei Linksklick auf die Entleeren-Taste im HUD oder bei ausgeklapptem Rohr." />
 		<text name="gui_ad_unloadCallAuto" text="Automatic" />
 		<text name="gui_ad_unloadCallManual" text="Manual" />
 		<text name="gui_ad_unloadCallAutoHud" text="Unloading: Automatic (right click: Manual)" />
@@ -282,7 +297,7 @@
 		<text name="gui_ad_autoTrailerCover"							text="Automatische Abdeckungen" />
 		<text name="gui_ad_autoTrailerCover_tooltip"					text="Ja - FarmPilot öffnet und schließt Abdeckungen von Anhängern wenn notwendig / Nein - die Abdeckungen werden von FarmPilot nicht geöffnet oder geschlossen." />
 		<text name="gui_ad_useForwardTurningManoeuvre"					text="Vorwärts Wendemanöver" />
-		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Ja - Abfahrer planen eine Vorwärtswende, wenn Drescher wendet. / Nein - Abfahrer setzen kurz zurück." />
+		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Ja - Abfahrer planen eine Vorwärtswende, wenn die Erntemaschine wendet. / Nein - Abfahrer setzen kurz zurück." />
 		<text name="gui_ad_ALUnload"									text="Autoload: Abladeposition" />
 		<text name="gui_ad_ALUnload_tooltip"							text="aus-kein Abladen, mittig-auf Ladefläche abladen, links-, rechts-auf Standard-Entladeposition (Positionen sind im Fahrzeug festgelegt, nicht in FarmPilot!)" />
 		<text name="gui_ad_Text_all"									text="Alle" />
@@ -496,10 +511,30 @@
 		<text name="AD_fpGoal_hitch_short" text="Anhänger ankuppeln" />
 		<text name="AD_fpGoal_hitch_tiny" text="Ankuppeln" />
 		<text name="AD_task_drive_to_vehicle"							text="Fahre zu Zielfahrzeug" />
-		<text name="AD_task_step_aside"							text="Weicht dem Häcksler aus" />
+		<text name="AD_task_step_aside"							text="Weicht dem Mähdrescher aus" />
+		<text name="AD_task_step_aside_root" text="Weicht dem Roder aus" />
+		<text name="AD_task_step_aside_chopper" text="Weicht dem Häcksler aus" />
+		<text name="AD_task_step_aside_vine" text="Weicht dem Traubenvollernter aus" />
+		<text name="AD_task_step_aside_cane" text="Weicht dem Zuckerrohrernter aus" />
+		<text name="AD_task_step_aside_other" text="Weicht der Erntemaschine aus" />
 		<text name="AD_task_drive_to_combine_pipe"						text="Fahre Drescher abladen" />
+		<text name="AD_task_drive_to_combine_pipe_root" text="Fahre Roder abladen" />
+		<text name="AD_task_drive_to_combine_pipe_chopper" text="Fahre Häcksler abladen" />
+		<text name="AD_task_drive_to_combine_pipe_vine" text="Fahre Traubenvollernter abladen" />
+		<text name="AD_task_drive_to_combine_pipe_cane" text="Fahre Zuckerrohrernter abladen" />
+		<text name="AD_task_drive_to_combine_pipe_other" text="Fahre Erntemaschine abladen" />
 		<text name="AD_task_unloading_combine"							text="Drescher abtanken" />
+		<text name="AD_task_unloading_combine_root" text="Roder abtanken" />
+		<text name="AD_task_unloading_combine_chopper" text="Häcksler abtanken" />
+		<text name="AD_task_unloading_combine_vine" text="Traubenvollernter abtanken" />
+		<text name="AD_task_unloading_combine_cane" text="Zuckerrohrernter abtanken" />
+		<text name="AD_task_unloading_combine_other" text="Erntemaschine abtanken" />
 		<text name="AD_task_reversing_from_combine"					text="Zurücksetzen von Drescher" />
+		<text name="AD_task_reversing_from_combine_root" text="Zurücksetzen von Roder" />
+		<text name="AD_task_reversing_from_combine_chopper" text="Zurücksetzen von Häcksler" />
+		<text name="AD_task_reversing_from_combine_vine" text="Zurücksetzen von Traubenvollernter" />
+		<text name="AD_task_reversing_from_combine_cane" text="Zurücksetzen von Zuckerrohrernter" />
+		<text name="AD_task_reversing_from_combine_other" text="Zurücksetzen von Erntemaschine" />
 		<text name="AD_task_waiting_for_space"							text="Warten auf Freiraum" />
 		<text name="AD_task_wait_for_combine_turn"						text="Drescher wenden lassen" />
 		<text name="AD_task_drive_to_load_point"						text="Fahre zu Aufladepunkt" />
@@ -606,6 +641,7 @@
 		<text name="AD_ty_crossing" text="Kreuzung, wartet:" />
 		<text name="AD_ty_queue" text="Wartet in der Schlange hinter" />
 		<text name="AD_ty_blockedBy" text="Blockiert durch" />
+		<text name="AD_ty_roadBlockedBy" text="Weg blockiert durch" />
 		<text name="AD_trafficYield_failed" text="hat keinen Platz zum Ausweichen gefunden" />
 		<text name="AD_trafficYield_giveUp" text="kann dem entgegenkommenden Fahrzeug nicht ausweichen, kein Platz und keine Abzweigung gefunden: bitte eingreifen" />
 		<text name="gui_ad_trafficYieldMargin" text="Abstand beim Ausweichen" />
@@ -615,7 +651,7 @@
 		<text name="gui_ad_trafficYieldDriveSide_right" text="Rechts" />
 		<text name="gui_ad_trafficYieldDriveSide_left" text="Links" />
 		<text name="gui_ad_fieldParkWhileWaiting" text="Im Feld warten" />
-		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Ein Überladefahrzeug, das auf den Ruf eines Dreschers wartet, fährt ins Feld und parkt auf einer freien Fläche ohne Bestand, abseits der Wege, damit es die Straße nicht blockiert" />
+		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Ein Überladefahrzeug, das auf den Ruf einer Erntemaschine wartet, fährt ins Feld und parkt auf einer freien Fläche ohne Bestand, abseits der Wege, damit es die Straße nicht blockiert" />
 		<text name="gui_ad_autonomousNoCp" text="Autonom ohne Courseplay" />
 		<text name="gui_ad_autonomousNoCp_tooltip" text="Was der Autonom-Modus tut, wenn Courseplay nicht installiert ist oder keinen Kurs mit der Arbeitsbreite auf dem Feld hat: der Fahrer hält an und wartet, oder der Helfer des Spiels übernimmt das Feld (klassischer Modus)" />
 		<text name="gui_ad_autonomousNoCp_wait" text="Warten" />
@@ -664,6 +700,10 @@
 		<text name="AD_task_park_in_field" text="Parkt im Feld" />
 		<text name="AD_task_hv_chopper" text="den Feldhäcksler" />
 		<text name="AD_task_hv_combine" text="den Mähdrescher" />
+		<text name="AD_task_hv_root" text="den Roder" />
+		<text name="AD_task_hv_vine" text="den Traubenvollernter" />
+		<text name="AD_task_hv_cane" text="den Zuckerrohrernter" />
+		<text name="AD_task_hv_other" text="die Erntemaschine" />
 		<text name="AD_task_look_for_spot" text="Sucht einen Parkplatz" />
 		<text name="AD_task_search_spot" text="Sucht einen Platz am Feldrand" />
 		<text name="AD_task_plan_to_spot" text="Plant den Weg zum Platz" />
@@ -673,6 +713,7 @@
 		<text name="AD_task_queued_behind" text="In der Reihe hinter" />
 		<text name="AD_task_waiting_call_short" text="wartet auf Anruf" />
 		<text name="AD_task_wait_roadside" text="Wartet am Straßenrand" />
+		<text name="AD_task_wait_blocking" text="Wartet auf einen Platz im Feld, blockiert den Weg" />
 		<text name="AD_task_no_spot_retry" text="Kein Platz, neuer Versuch in" />
 		<text name="AD_task_no_harvester_retry" text="Kein Erntefahrzeug auf diesem Feld, neuer Versuch in" />
 		<text name="AD_task_loaded_wait" text="Beladen, wartet auf Anruf" />
@@ -881,6 +922,7 @@
 		<text name="AD_autonomous_headerTimeout" text="die andere Maschine ist nicht gekommen, Stopp" />
 		<text name="AD_autonomous_headerNoTrailer" text="kein leerer Schneidwerkswagen zum Ablegen" />
 		<text name="AD_task_autonomous_headerPlace" text="Wagen beim Mähdrescher abstellen" />
+		<text name="AD_task_autonomous_headerPlace_chopper" text="Wagen bei dem Häcksler abstellen" />
 		<text name="AD_task_autonomous_headerYard" text="Wagen neben dem Weg abstellen" />
 		<text name="AD_task_autonomous_headerInField" text="Wagen im Feld abstellen" />
 		<text name="AD_task_autonomous_headerTurn" text="Wenden, damit die Schneidwerkseite frei ist" />
@@ -890,6 +932,7 @@
 		<text name="AD_autonomous_headerInField" text="kein Platz am Feldrand, stellt den Wagen im zu erntenden Feld ab" />
 		<text name="AD_autonomous_headerSideBlocked" text="keine freie Stelle gefunden, Warten am Ende der Route" />
 		<text name="AD_autonomous_headerNoWay" text="kein Weg im Feld bis zum Mähdrescher, neuer Versuch" />
+		<text name="AD_autonomous_headerNoWay_chopper" text="kein Weg im Feld bis zu dem Häcksler, neuer Versuch" />
 		<text name="AD_task_autonomous_headerBackIn" text="Anhänger rückwärts in die Feldeinfahrt stellen" />
 		<text name="AD_autonomous_headerBackIn" text="setzt den Schneidwerkswagen rückwärts in die Feldeinfahrt" />
 		<text name="AD_task_autonomous_headerRoadBack" text="Anhänger gerade bis zur Straße zurücksetzen" />
@@ -899,6 +942,7 @@
 		<text name="AD_autonomous_headerStuck" text="von einem festen Hindernis blockiert, bringt den Wagen an eine andere Stelle" />
 		<text name="AD_task_autonomous_headerGateBack" text="Gegenüber der Feldeinfahrt aufstellen" />
 		<text name="AD_task_autonomous_headerGateIn" text="Schneidwerk vor dem Mähdrescher anhalten" />
+		<text name="AD_task_autonomous_headerGateIn_chopper" text="Schneidwerk vor dem Häcksler anhalten" />
 		<text name="AD_autonomous_headerGate" text="wartet gegenüber der Feldeinfahrt auf das Schneidwerk, %s hält es vor ihm an" />
 		<text name="AD_autonomous_headerGateIn" text="hält das Schneidwerk vor %s an, gegenüber der Feldeinfahrt" />
 		<text name="AD_autonomous_headerClearWait" text="Schneidwerk angebaut, wartet bis %s mit dem leeren Wagen weg ist" />
@@ -923,6 +967,11 @@
 		<text name="AD_autonomous_unloadersAutoNoDest" text="kein Abladeort für %s (Hofsilo oder Verkaufsstelle bei einem Marker): kein Abfahrer automatisch ausgewählt" />
 		<text name="AD_autonomous_unloadersFollow" text="%d Abfahrer folgen nach « %s »" />
 		<text name="AD_autonomous_unloadersWait" text="%d Abfahrer folgen nach « %s », sobald der Mähdrescher wieder arbeitet" />
+		<text name="AD_autonomous_unloadersWait_root" text="%d Abfahrer folgen nach « %s », sobald der Roder wieder arbeitet" />
+		<text name="AD_autonomous_unloadersWait_chopper" text="%d Abfahrer folgen nach « %s », sobald der Häcksler wieder arbeitet" />
+		<text name="AD_autonomous_unloadersWait_vine" text="%d Abfahrer folgen nach « %s », sobald der Traubenvollernter wieder arbeitet" />
+		<text name="AD_autonomous_unloadersWait_cane" text="%d Abfahrer folgen nach « %s », sobald der Zuckerrohrernter wieder arbeitet" />
+		<text name="AD_autonomous_unloadersWait_other" text="%d Abfahrer folgen nach « %s », sobald die Erntemaschine wieder arbeitet" />
 		<text name="AD_autonomous_unloadersStay" text="die Abfahrer bleiben bei « %s » (andere Maschine)" />
 		<text name="AD_autonomous_unloadersRecall" text="%d Abfahrer ihres Teams vom Hof zurückgeholt, unterwegs nach « %s »" />
 		<text name="AD_autonomous_unloaderNoPark" text="kein Parkplatz (das P von AutoDrive): der Abfahrer bleibt am Feld" />
@@ -948,6 +997,7 @@
 		<text name="AD_autonomous_headerLeaveNoTrailer" text="Das Schneidwerk verlässt das Feld nie angebaut: kein Schneidwerkswagen für « %s », bleibt hier (leeren Schneidwerkswagen abstellen und neu starten)" />
 		<text name="AD_autonomous_headerLeaveStay" text="Das Schneidwerk verlässt das Feld nie angebaut: « %s » kann gerade nicht auf seinen Wagen gelegt werden, bleibt hier, neuer Versuch jede Minute" />
 		<text name="AD_autonomous_headerNeverLeave" text="Ein Mähdrescher verlässt nie ein Feld mit angebautem Schneidwerk (« %s »): Halt hier" />
+		<text name="AD_autonomous_headerNeverLeave_chopper" text="der Häcksler verlässt nie ein Feld mit angebautem Schneidwerk (« %s »): Halt hier" />
 		<text name="gui_ad_unloaderPick_title" text="Machine unloaders" />
 		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot chooses)" />
 		<text name="gui_ad_unloaderPick_attached" text="Attached trailer" />

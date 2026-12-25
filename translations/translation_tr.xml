@@ -87,6 +87,11 @@
 		<text name="AD_MODE_DELIVERTO"									text="Teslim etmek" />
 		<text name="AD_MODE_PICKUPANDDELIVER"							text="Toplama ve Teslim Etme" />
 		<text name="AD_MODE_UNLOAD"									text="Birleştirmeyi (Biçerdöveri) Kaldır" />
+		<text name="AD_MODE_UNLOAD_root" text="Kök bitkisi hasat makinesi boşaltma" />
+		<text name="AD_MODE_UNLOAD_chopper" text="Silaj makinesi boşaltma" />
+		<text name="AD_MODE_UNLOAD_vine" text="Üzüm hasat makinesi boşaltma" />
+		<text name="AD_MODE_UNLOAD_cane" text="Şeker kamışı hasat makinesi boşaltma" />
+		<text name="AD_MODE_UNLOAD_other" text="Hasat makinesi boşaltma" />
 		<text name="AD_MODE_LOAD"										text="Yükle" />
 		<text name="AD_MODE_BGA"										text="Bunker silosunu boşaltın" />
 		<text name="AD_synchronizing"									text="sunucudan ağ yükleniyor .." />
@@ -104,8 +109,8 @@
 		<text name="gui_ad_blinkValue_tooltip"							text="Evet: Viraj ve kavşaklardan önce (« Dönüş Sinyali Mesafesi » kadar uzakta) sinyal lambası yanar. Hayır: Otomatik sinyal verilmez." />
 		<text name="gui_ad_pipe_offset"								text="Boru Ofseti" />
 		<text name="gui_ad_pipe_offset_tooltip"						text="Algılanan boru konumuna ek kaydırma (ofset) uygulandı" />
-		<text name="gui_ad_followDistance"								text="Biçerdöver mesafesi" />
-		<text name="gui_ad_followDistance_tooltip"						text="Biçerdöverin arkasını takip ederken uzak durulan mesafe" />
+		<text name="gui_ad_followDistance"								text="Hasat makinesi mesafesi" />
+		<text name="gui_ad_followDistance_tooltip"						text="Hasat makinesinin arkasını takip ederken uzak durulan mesafe" />
 		<text name="gui_ad_lookahead_turning"							text="İleriye bakma mesafesi (dönüş)" />
 		<text name="gui_ad_lookahead_turning_tooltip"					text="Bir sonraki segmenti takip etmek için direksiyonu ayarlamak için aracın ileriye baktığı mesafe" />
 		<text name="gui_ad_useFastestRoute"							text="En hızlı Rotayı kullan" />
@@ -137,9 +142,9 @@
 		<text name="gui_ad_autoConnect_end"							text="Otomatik bağlan (son)" />
 		<text name="gui_ad_autoConnect_end_tooltip"					text="Kaydın sonunda uygun düğümü otomatik olarak bağlayın" />
 		<text name="gui_ad_parkInField"								text="Tarlaya park et" />
-		<text name="gui_ad_parkInField_tooltip"						text="Bir biçerdöverin boşaltılmasından sonra - ekili alana park edilmemişse" />
+		<text name="gui_ad_parkInField_tooltip"						text="Bir hasat makinesinin boşaltılmasından sonra - ekili alana park edilmemişse" />
 		<text name="gui_ad_unloadFillLevel"							text="Doldurma seviyesini boşalt" />
-		<text name="gui_ad_unloadFillLevel_tooltip"					text="Biçerdöver boşaldıktan sonra doğrudan bu doldurma seviyesinde dağıtıma gidin." />
+		<text name="gui_ad_unloadFillLevel_tooltip"					text="Hasat makinesi boşaldıktan sonra doğrudan bu doldurma seviyesinde dağıtıma gidin." />
 		<text name="gui_ad_fpSiloEmptyWait" text="Yükleme durduruldu: şu süreden sonra ayrıl" />
 		<text name="gui_ad_fpSiloEmptyWait_tooltip" text="Yükleme noktasında römorkta halihazırda bir şeyler varsa ve bu süre boyunca başka bir yük gelmezse araç mevcut yüküyle ayrılır. Hayır: 'Boşaltma doluluk seviyesi' ayarına kadar dolana kadar bekler (örneğin bir helezon vagon tarafından tarla kenarında doldurulan bir kamyon). Römorkta kalan %1'den az miktar boş kabul edilir." />
 		<text name="gui_ad_fpSiloEmptyWait_off" text="Hayır" />
@@ -179,7 +184,7 @@
 		<text name="gui_ad_showNextPath"								text="Sonraki yolu göster" />
 		<text name="gui_ad_showNextPath_tooltip"						text="Sonraki iki yolnoktasının görüntülenmesini Etkinleştir / Devre Dışı Bırak" />
 		<text name="gui_ad_avoidFruit"									text="Ekinden kaçının" />
-		<text name="gui_ad_avoidFruit_tooltip"							text="Kombine boşaltıcı, ekin tahribatını önlemeye çalışır" />
+		<text name="gui_ad_avoidFruit_tooltip"							text="Hasat makinesi boşaltıcısı, ekin tahribatını önlemeye çalışır" />
 		<text name="gui_ad_pathFinderTime"								text="Yol bulucu süresi (maks.)" />
 		<text name="gui_ad_pathFinderTime_tooltip"						text="Yol bulma algoritmasının birleştirmeye / birleştirmeden çarpışmasız yolu aramasına ne kadar süre izin verileceğini belirler. (Potansiyel fps etkisi)" />
 		<text name="gui_ad_lineHeight"									text="Satır yüksekliği" />
@@ -253,8 +258,18 @@
 		<text name="gui_ad_followOnlyOnField_tooltip"					text="Aktif olarak boşaltma sırasında boşaltıcıyı tarlayla kısıtlayın" />
 		<text name="gui_ad_autoCallUnloaders" text="Boşaltıcıları otomatik çağır" />
 		<text name="gui_ad_autoCallUnloaders_tooltip" text="Evet: Biçerdöver, boşaltıcı olmadan hasat yaparken boşta olan bir traktör ve römorku kendisi seçer. Hayır: Yalnızca oyuncunun seçtiği boşaltıcılar." />
-		<text name="gui_ad_unloadCallMode" text="Harvester unloading" />
-		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode" text="Unloading of the combine" />
+		<text name="gui_ad_unloadCallMode_root" text="Unloading of the root crop harvester" />
+		<text name="gui_ad_unloadCallMode_chopper" text="Unloading of the forage harvester" />
+		<text name="gui_ad_unloadCallMode_vine" text="Unloading of the grape harvester" />
+		<text name="gui_ad_unloadCallMode_cane" text="Unloading of the sugarcane harvester" />
+		<text name="gui_ad_unloadCallMode_other" text="Unloading of the harvester" />
+		<text name="gui_ad_unloadCallMode_tooltip" text="Automatic: a trailer comes to unload the combine when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_root" text="Automatic: a trailer comes to unload the root crop harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_chopper" text="Automatic: a trailer comes to unload the forage harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_vine" text="Automatic: a trailer comes to unload the grape harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_cane" text="Automatic: a trailer comes to unload the sugarcane harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
+		<text name="gui_ad_unloadCallMode_tooltip_other" text="Automatic: a trailer comes to unload the harvester when the tank reaches the call level. Manual: a trailer comes only on a left click on the unload button of the HUD or when the pipe is out." />
 		<text name="gui_ad_unloadCallAuto" text="Automatic" />
 		<text name="gui_ad_unloadCallManual" text="Manual" />
 		<text name="gui_ad_unloadCallAutoHud" text="Unloading: Automatic (right click: Manual)" />
@@ -282,7 +297,7 @@
 		<text name="gui_ad_autoTrailerCover"							text="Otomatik römork kapakları" />
 		<text name="gui_ad_autoTrailerCover_tooltip"					text="Evet - FarmPilot gerektiğinde römork kapaklarını açıp kapat / Hayır - römork kapakları FarmPilot tarafından açılmayacak veya kapanmayacak" />
 		<text name="gui_ad_useForwardTurningManoeuvre"					text="İleri Dönüş Manevrası" />
-		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Evet - FarmPilot boşaltıcıları, biçerdöverin 90°'lik dönüşlerine uyum sağlamak için ileri yönde bir rota planlamaya çalışır. / Hayır - Boşaltıcılar dönmeden önce geri vites yapar" />
+		<text name="gui_ad_useForwardTurningManoeuvre_tooltip"			text="Evet - FarmPilot boşaltıcıları, hasat makinesinin 90°'lik dönüşlerine uyum sağlamak için ileri yönde bir rota planlamaya çalışır. / Hayır - Boşaltıcılar dönmeden önce geri vites yapar" />
 		<text name="gui_ad_ALUnload"									text="AutoLoad: Boşaltma Konumu" />
 		<text name="gui_ad_ALUnload_tooltip"							text="Kapalı - Otomatik boşaltma yok, orta - yükleme platformunda ortadan boşalt, sol / sağ - araç boşaltma konumu (Konum araç ayarına bağlıdır, FarmPilot'a değil!)" />
 		<text name="gui_ad_Text_all"									text="Tümü" />
@@ -328,7 +343,7 @@
 		<text name="gui_ad_settingsPage_title"							text="Ayarlar - FarmPilot" />
 		<text name="gui_ad_userSettingsPage_title"						text="Kullanıcı Ayarları - FarmPilot" />
 		<text name="gui_ad_vehicleSettingsPage_title"					text="Araç Ayarları - FarmPilot" />
-		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Biçerdöver boşaltma ayarları - FarmPilot" />
+		<text name="gui_ad_combineUnloadSettingsPage_title"			text="Hasat makinesi boşaltma ayarları - FarmPilot" />
         <text name="gui_ad_debugSettingsPage_title"					text="Hata Ayıklama Ayarları - FarmPilot" />
         <text name="gui_ad_eFeaturesSettingsPage_title"				text="Deneysel Özellik Ayarları - FarmPilot" />
         <text name="gui_ad_environmentSettingsPage_title"				text="İşlevsel Olmayan Ayarlar - FarmPilot" />
@@ -502,9 +517,29 @@
         <text name="AD_fpGoal_hitch_tiny" text="bağlıyor" />
         <text name="AD_task_drive_to_vehicle"							text="Hedef araca sürülüyor" />
         <text name="AD_task_step_aside"							text="Biçerdöver için kenara çekiliyor" />
+        <text name="AD_task_step_aside_root" text="Kök bitkisi hasat makinesi için kenara çekiliyor" />
+        <text name="AD_task_step_aside_chopper" text="Silaj makinesi için kenara çekiliyor" />
+        <text name="AD_task_step_aside_vine" text="Üzüm hasat makinesi için kenara çekiliyor" />
+        <text name="AD_task_step_aside_cane" text="Şeker kamışı hasat makinesi için kenara çekiliyor" />
+        <text name="AD_task_step_aside_other" text="Hasat makinesi için kenara çekiliyor" />
         <text name="AD_task_drive_to_combine_pipe"						text="Biçerdöver borusuna sürülüyor" />
+        <text name="AD_task_drive_to_combine_pipe_root" text="Kök bitkisi hasat makinesinin borusuna sürülüyor" />
+        <text name="AD_task_drive_to_combine_pipe_chopper" text="Silaj makinesinin borusuna sürülüyor" />
+        <text name="AD_task_drive_to_combine_pipe_vine" text="Üzüm hasat makinesinin borusuna sürülüyor" />
+        <text name="AD_task_drive_to_combine_pipe_cane" text="Şeker kamışı hasat makinesinin borusuna sürülüyor" />
+        <text name="AD_task_drive_to_combine_pipe_other" text="Hasat makinesinin borusuna sürülüyor" />
         <text name="AD_task_unloading_combine"							text="Biçerdöver boşaltılıyor" />
+        <text name="AD_task_unloading_combine_root" text="Kök bitkisi hasat makinesi boşaltılıyor" />
+        <text name="AD_task_unloading_combine_chopper" text="Silaj makinesi boşaltılıyor" />
+        <text name="AD_task_unloading_combine_vine" text="Üzüm hasat makinesi boşaltılıyor" />
+        <text name="AD_task_unloading_combine_cane" text="Şeker kamışı hasat makinesi boşaltılıyor" />
+        <text name="AD_task_unloading_combine_other" text="Hasat makinesi boşaltılıyor" />
         <text name="AD_task_reversing_from_combine"					text="Biçerdöverden geri çıkılıyor" />
+        <text name="AD_task_reversing_from_combine_root" text="Kök bitkisi hasat makinesinden geri çıkılıyor" />
+        <text name="AD_task_reversing_from_combine_chopper" text="Silaj makinesinden geri çıkılıyor" />
+        <text name="AD_task_reversing_from_combine_vine" text="Üzüm hasat makinesinden geri çıkılıyor" />
+        <text name="AD_task_reversing_from_combine_cane" text="Şeker kamışı hasat makinesinden geri çıkılıyor" />
+        <text name="AD_task_reversing_from_combine_other" text="Hasat makinesinden geri çıkılıyor" />
         <text name="AD_task_waiting_for_space"							text="Manevra alanı bekleniyor" />
         <text name="AD_task_wait_for_combine_turn"						text="Biçerdöverin dönüşü bekleniyor" />
         <text name="AD_task_drive_to_load_point"						text="Yükleme noktasına sürülüyor" />
@@ -626,6 +661,7 @@
 		<text name="AD_ty_crossing" text="Kavşak, bekleniyor:" />
 		<text name="AD_ty_queue" text="Arkasında kuyruk olundu:" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
+		<text name="AD_ty_roadBlockedBy" text="Yol kapalı:" />
 		<text name="AD_trafficYield_failed" text="karşıdan gelen aracın geçmesi için boş alan bulunamadı" />
 		<text name="AD_trafficYield_giveUp" text="karşıdan gelen araç geçemiyor, ne boş alan ne de kavşak bulundu: lütfen müdahale edin" />
 		<text name="gui_ad_trafficYieldMargin" text="Geçiş boşluğu / payı" />
@@ -635,7 +671,7 @@
 		<text name="gui_ad_trafficYieldDriveSide_right" text="Sağ" />
 		<text name="gui_ad_trafficYieldDriveSide_left" text="Sol" />
 		<text name="gui_ad_fieldParkWhileWaiting" text="Tarlanın içinde bekle" />
-		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Biçerdöver çağrısı bekleyen bir boşaltıcı, yolu tıkamamak için tarlaya girer ve yollardan uzakta, ekin/mahsul olmayan boş bir alana park eder" />
+		<text name="gui_ad_fieldParkWhileWaiting_tooltip" text="Hasat makinesi çağrısı bekleyen bir boşaltıcı, yolu tıkamamak için tarlaya girer ve yollardan uzakta, ekin/mahsul olmayan boş bir alana park eder" />
 		<text name="gui_ad_autonomousNoCp" text="Courseplay olmadan otonom" />
 		<text name="gui_ad_autonomousNoCp_tooltip" text="Courseplay yüklü olmadığında Otonom modun yaptığı şey: sürücü durur ve bekler ya da temel oyun işçisi tarlayı devralır (klasik mod)" />
 		<text name="gui_ad_autonomousNoCp_wait" text="Bekle" />
@@ -684,6 +720,10 @@
 		<text name="AD_task_park_in_field" text="Tarlaya park ediliyor" />
 		<text name="AD_task_hv_chopper" text="silaj makinesi (chopper)" />
 		<text name="AD_task_hv_combine" text="biçerdöver" />
+		<text name="AD_task_hv_root" text="kök bitkisi hasat makinesi" />
+		<text name="AD_task_hv_vine" text="üzüm hasat makinesi" />
+		<text name="AD_task_hv_cane" text="şeker kamışı hasat makinesi" />
+		<text name="AD_task_hv_other" text="hasat makinesi" />
 		<text name="AD_task_look_for_spot" text="Park yeri aranıyor" />
 		<text name="AD_task_search_spot" text="Tarla boyunca uygun bir park yeri aranıyor" />
 		<text name="AD_task_plan_to_spot" text="Park yerine giden rota planlanıyor" />
@@ -693,6 +733,7 @@
 		<text name="AD_task_queued_behind" text="Arkasında sıraya girildi" />
 		<text name="AD_task_waiting_call_short" text="çağrı bekleniyor" />
 		<text name="AD_task_wait_roadside" text="Yol kenarında bekleniyor" />
+		<text name="AD_task_wait_blocking" text="Tarlada yer bekliyor, yolu kapatıyor" />
 		<text name="AD_task_no_spot_retry" text="Yer bulunamadı, sonraki deneme:" />
 		<text name="AD_task_no_harvester_retry" text="Bu tarlada hasat makinesi yok, sonraki deneme:" />
 		<text name="AD_task_loaded_wait" text="Yüklendi, çağrı bekleniyor" />
@@ -886,6 +927,7 @@
 		<text name="AD_autonomous_headerTimeout" text="diğer makine gelmedi, durduruluyor" />
 		<text name="AD_autonomous_headerNoTrailer" text="tablanın üzerine konulacağı boş tabla römorku yok" />
 		<text name="AD_task_autonomous_headerPlace" text="Römorku biçerdöverin yakınına park et" />
+		<text name="AD_task_autonomous_headerPlace_chopper" text="Römorku silaj makinesi yakınına park et" />
 		<text name="AD_task_autonomous_headerYard" text="Römorku yol dışına park et" />
 		<text name="AD_task_autonomous_headerInField" text="Römorku tarlanın içine bırak" />
 		<text name="AD_task_autonomous_headerTurn" text="Tabla tarafını boşa çıkarmak için U dönüşü yap" />
@@ -895,6 +937,7 @@
 		<text name="AD_autonomous_headerInField" text="tarla kenarında yer yok, römorku hasat edilecek tarlanın içine bırakıyor" />
 		<text name="AD_autonomous_headerSideBlocked" text="açık nokta bulunamadı, rotanın sonunda bekleniyor" />
 		<text name="AD_autonomous_headerNoWay" text="tarla içinden hasat makinesine geçiş yolu yok, tekrar deneniyor" />
+		<text name="AD_autonomous_headerNoWay_chopper" text="tarla içinden silaj makinesi konumuna geçiş yolu yok, tekrar deneniyor" />
 		<text name="AD_task_autonomous_headerBackIn" text="Römorku tarla girişine geri geri yanaştır" />
 		<text name="AD_autonomous_headerBackIn" text="tabla römorku tarla girişine geri geri yanaştırılıyor" />
 		<text name="AD_task_autonomous_headerRoadBack" text="Römorku yola kadar geri geri çıkar" />
@@ -904,6 +947,7 @@
 		<text name="AD_autonomous_headerStuck" text="sabit bir engelle tıkandı, römork başka bir yere götürülüyor" />
 		<text name="AD_task_autonomous_headerGateBack" text="Tablayı tarla girişinin karşısına hizala" />
 		<text name="AD_task_autonomous_headerGateIn" text="Tablayı biçerdöverin önünde durdur" />
+		<text name="AD_task_autonomous_headerGateIn_chopper" text="Tablayı silaj makinesi önünde durdur" />
 		<text name="AD_autonomous_headerGate" text="tablası tarla girişinin karşısında bekleniyor, %s aracı önünde durduruyor" />
 		<text name="AD_autonomous_headerGateIn" text="tablası tarla girişinin karşısında, %s aracının önünde durduruluyor" />
 		<text name="AD_autonomous_headerClearWait" text="tabla takıldı, boş römorkla %s aracının yolu açması bekleniyor" />
@@ -928,6 +972,11 @@
 		<text name="AD_autonomous_unloadersAutoNoDest" text="no unloading place for %s (farm silo or selling point near a marker): no trailer picked automatically" />
 		<text name="AD_autonomous_unloadersFollow" text="%d römork «%s» konumuna takip ediyor" />
 		<text name="AD_autonomous_unloadersWait" text="biçerdöver yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
+		<text name="AD_autonomous_unloadersWait_root" text="kök bitkisi hasat makinesi yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
+		<text name="AD_autonomous_unloadersWait_chopper" text="silaj makinesi yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
+		<text name="AD_autonomous_unloadersWait_vine" text="üzüm hasat makinesi yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
+		<text name="AD_autonomous_unloadersWait_cane" text="şeker kamışı hasat makinesi yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
+		<text name="AD_autonomous_unloadersWait_other" text="hasat makinesi yeniden çalışmaya başladığında %d römork «%s» konumunu takip edecek" />
 		<text name="AD_autonomous_unloadersStay" text="römorklar «%s» konumunda kalıyor (diğer makine)" />
 		<text name="AD_autonomous_unloadersRecall" text="ekipten %d römork sahadan geri çağrıldı, «%s» konumuna gidiyor" />
 		<text name="AD_autonomous_unloaderNoPark" text="no park destination (AutoDrive's P): the trailer stays at the field" />
@@ -953,6 +1002,7 @@
 		<text name="AD_autonomous_headerLeaveNoTrailer" text="Tabla tarladan asla takılı çıkmaz: « %s » için tabla römorku yok, burada bekliyor (boş bir tabla römorku park edin ve yeniden başlatın)" />
 		<text name="AD_autonomous_headerLeaveStay" text="Tabla tarladan asla takılı çıkmaz: « %s » şu an römorkuna konamıyor, burada bekliyor, her dakika yeniden deneme" />
 		<text name="AD_autonomous_headerNeverLeave" text="Biçerdöver tarladan asla tabla takılıyken çıkmaz (« %s »): burada duruyor" />
+		<text name="AD_autonomous_headerNeverLeave_chopper" text="Silaj makinesi tarladan asla tabla takılıyken çıkmaz (« %s »): burada duruyor" />
 		<text name="gui_ad_unloaderPick_title" text="Machine unloaders" />
 		<text name="gui_ad_unloaderPick_auto" text="Auto (FarmPilot chooses)" />
 		<text name="gui_ad_unloaderPick_attached" text="Attached trailer" />

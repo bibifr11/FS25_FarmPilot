@@ -67,6 +67,7 @@ function WaitForCallTask:goRoadside(harvester)
     self.spots = ADFieldPark.findRoadsideSpots(self.vehicle, harvester, x, z)
     module:log("field park: waiting beside the road, %d places found (entrance %.0f,%.0f)", #self.spots, x, z)
     self.spotIndex = 0
+    if #self.spots == 0 and self:startVergeFromHere(harvester, true) then return true end -- [FP benne-bord-du-chemin]
     if #self.spots == 0 then
         self.state = WaitForCallTask.STATE_WAITING
         self.retryTime = 0
@@ -110,6 +111,7 @@ end
 -- leaves its roadside place for the field: back on the network to the field point first, the search of a place
 -- in the field starts there as for any arrival (25/10)
 function WaitForCallTask:leaveRoadside()
+    if self:startTertiaryBackOff(self.parkedSpot) then return end -- [FP benne-bord-du-chemin] d'un chemin tertiaire, d'abord en reculant
     self.parkedSpot = nil
     -- keeps its roadside place until the search reserves one in the field
     self.state = WaitForCallTask.STATE_CHECK
@@ -144,6 +146,7 @@ function WaitForCallTask:moveUpRoadside()
         self:leaveRoadside()
         return true
     end
+    if spot.verge or spot.tertiary then return false end -- [FP benne-bord-du-chemin] déjà la place la plus proche de sa route
     local spots = ADFieldPark.findRoadsideSpots(self.vehicle, spot.harvester, spot.entrance.x, spot.entrance.z)
     local best = spots[1]
     if best ~= nil and best.distance < spot.distance - 5 then

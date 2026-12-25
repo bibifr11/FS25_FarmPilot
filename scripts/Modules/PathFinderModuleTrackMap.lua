@@ -13,6 +13,9 @@
 --     trace proche dans son axe -> traces (chaîne, ou saut vers une passe voisine en biais d'au plus LINK_ANGLE) ->
 --     point de trace proche de la cible -> cible. Chaque virage respecte le rayon du train ; chaque tronçon est
 --     contrôlé comme d'habitude (obstacle, culture, bord du champ : isStretchClear).
+--   - trace dans la culture debout (machine passée outil levé, en manœuvre) : elle ne sert pas tant que la culture y est
+--     (trackCropClear), la benne prend une autre trace ; un îlot oublié ne compte pas. Pas de contrôle quand le réglage
+--     permet la culture, comme isStretchClear.
 --   - pas pour la vigne (monde à part, fpSkipPlants) ni l'ensileuse. Trouvé : pris comme la courbe
 --     directe (pas de grille). Pas trouvé : calcul habituel (grille), rien ne change.
 --   - la carte de culture (PathFinderModuleCropMap.lua) reste le contrôle de la culture ; les capteurs restent.
@@ -371,7 +374,7 @@ function ADTrackMap.stepEnd()
 end
 
 function ADTrackMap.newMemo()
-    return {near = {}, offTrack = {}, links = {}, dead = {}}
+    return {near = {}, offTrack = {}, links = {}, dead = {}, crop = {}}
 end
 
 -- un point de la carte à moins de radius (sans liste : appelé des milliers de fois)
@@ -453,6 +456,57 @@ local function turnOk(fx, fz, vx, vz, tx, tz, radius)
     local arc = math.min(math.sqrt(ax * ax + az * az), math.sqrt(bx * bx + bz * bz))
     return turn <= arc / (radius * ADTrackMap.RADIUS_TOLERANCE)
 end
+
+-- [FP-DEBUT benne-trace-dans-culture]
+-- Une trace est l'endroit où la machine a roulé, pas forcément récolté : en manœuvre elle passe outil levé sur la culture.
+-- Culture debout sous la bande du train de a à b, lue sur la carte du champ (relue chaque seconde autour des machines) ;
+-- même part permise que les autres contrôles (CELL_MAX_RATIO), sans la marge : le long de la dernière passe, la culture
+-- est à une demi-coupe de la trace.
+ADTrackMap.CROP_SLICE = 4 -- m
+function ADTrackMap.standingOnTrack(a, b, half, filter, field)
+    local vx, vz = b.x - a.x, b.z - a.z
+    local length = math.sqrt(vx * vx + vz * vz)
+    if length < 0.05 then
+        return false
+    end
+    local scan = field ~= nil and ADTrackMap.scans[field] or nil
+    local islands = scan ~= nil and scan.islandSet or nil
+    local c = ADTrackMap.SCAN_CELL
+    local ux, uz = vx / length, vz / length
+    local slices = math.max(1, math.ceil(length / ADTrackMap.CROP_SLICE))
+    local along = math.max(1, math.ceil(length / slices))
+    local across = math.max(1, math.ceil(half * 2))
+    for s = 0, slices - 1 do
+        local hits = 0
+        for i = 0, along - 1 do
+            local d = (s + (i + 0.5) / along) * length / slices
+            local px, pz = a.x + ux * d, a.z + uz * d
+            for j = 0, across - 1 do
+                local o = ((j + 0.5) / across * 2 - 1) * half
+                local x, z = px - uz * o, pz + ux * o
+                local crop = PathFinderModule.getMapCropAt(x, z)
+                if crop ~= 0 and (filter == nil or crop == filter)
+                    and not (islands ~= nil and islands[math.floor(x / c) * 100000 + math.floor(z / c)]) then
+                    hits = hits + 1
+                end
+            end
+        end
+        if hits / (along * across) > PathFinderModule.CELL_MAX_RATIO then
+            return true
+        end
+    end
+    return false
+end
+
+-- morceau de trace a -> b utilisable par la benne : réglage « éviter la culture » respecté comme dans isStretchClear
+function PathFinderModule:trackCropClear(a, b, field)
+    if not self.avoidFruitSetting or self.fallBackMode3 then
+        return true
+    end
+    local half = math.max(1, (self.trainHalfWidth or 2.2) - self:getTrainMargin())
+    return not ADTrackMap.standingOnTrack(a, b, half, self:getCropFilter(), field)
+end
+-- [FP-FIN benne-trace-dans-culture]
 
 -- [FP-DEBUT benne-recherche-etalee] avance la recherche jusqu'à l'heure stopAt (ms, nil : jusqu'au bout) ; rend fini,
 -- trajet, texte. rawget : la recherche d'une place (probe) ne prend pas celle, en cours, du calculateur derrière elle
@@ -595,14 +649,30 @@ function PathFinderModule:trackRouteJob(memo)
         end
         return list[key]
     end
-    -- saut du point i au point n : sur les traces (vrai, sans contrôle) ou tronçon contrôlé
+    -- [FP-DEBUT benne-trace-dans-culture] morceau de trace : lu une fois (memo), pas de culture debout dessous
+    local cropLinks, cropRefused = memo.crop, 0
+    local function trackOk(i, n)
+        local key = math.min(i, n) * 200000 + math.max(i, n)
+        if cropLinks[key] == nil then
+            cropLinks[key] = self:trackCropClear(P[i], P[n], field)
+        end
+        if not cropLinks[key] then
+            cropRefused = cropRefused + 1
+        end
+        return cropLinks[key]
+    end
+    -- [FP-FIN benne-trace-dans-culture]
+    -- saut du point i au point n : sur les traces (culture seulement, pas de contrôle de boîte) ou tronçon contrôlé
     local links, offTrack = memo.links, memo.offTrack
     local function linkOk(i, n)
         local key = i * 200000 + n
         if offTrack[key] == nil then
             offTrack[key] = not onTracks(P[i], P[n])
         end
-        return not offTrack[key] or clearOnce(links, key, P[i], P[n])
+        if not offTrack[key] then
+            return trackOk(i, n) -- [FP benne-trace-dans-culture]
+        end
+        return clearOnce(links, key, P[i], P[n])
     end
     -- états vus par une recherche ratée vers la même cible : pas repris
     local targetKey = string.format("%.0f_%.0f", tx, tz)
@@ -714,8 +784,12 @@ function PathFinderModule:trackRouteJob(memo)
                     local step = math.sqrt((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2)
                     local link = not (n == p.next or n == p.prev)
                     local ok = link or turnOk(fx, fz, p.x, p.z, q.x, q.z, radius)
-                    if ok and link then
-                        ok = linkOk(cur, n)
+                    if ok then
+                        if link then
+                            ok = linkOk(cur, n)
+                        else
+                            ok = trackOk(cur, n) -- [FP benne-trace-dans-culture]
+                        end
                     end
                     if ok then
                         local ng = g[curK] + step + (link and 2 or 0)
@@ -759,7 +833,7 @@ function PathFinderModule:trackRouteJob(memo)
         end
         if found == nil then
             forget()
-            text = string.format("aucun passage propre (%d points vus sur %d, %d controles)", expanded, map.count, checks)
+            text = string.format("aucun passage propre (%d points vus sur %d, %d controles, %d morceaux de trace dans la culture)", expanded, map.count, checks, cropRefused)
         end
         return true
     end
@@ -800,7 +874,7 @@ function PathFinderModule:trackRouteJob(memo)
             addTo(p.x, p.z)
         end
         addTo(tx, tz)
-        return route, string.format("%d m, %d points de trace, %d vus, %d controles", #route, #chain, expanded, checks)
+        return route, string.format("%d m, %d points de trace, %d vus, %d controles, %d morceaux de trace dans la culture refuses", #route, #chain, expanded, checks, cropRefused)
     end
     return job
 end

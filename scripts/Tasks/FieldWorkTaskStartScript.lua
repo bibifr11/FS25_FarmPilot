@@ -25,6 +25,7 @@ FieldWorkTaskStartScript = {}
 local SS = FieldWorkTaskStartScript
 
 SS.HUD_TEXT = "Dégagement de l'entrée"
+SS.GO_ON_MAX = 15      -- [FP arracheuse-entree-zone] m du 1er tour déjà faits au plus pour continuer sans raccord
 SS.OBST_HALF = 2       -- m : demi-largeur de la sonde des obstacles fixes (comme au plan)
 SS.NO_DRIVE = { calcul = true, depli = true, pause = true, carburant = true, fini = true, fin = true, vide = true }
 
@@ -551,6 +552,20 @@ function SS.planEntry(task)
     end
     task.fpEntryJoined = true
     local k = SS.firstUncut(task.wps, E + 1)
+    -- [FP-DEBUT arracheuse-entree-zone] dernier couloir qui continue dans le 1er tour, coupe baissée : pas de raccord, sauf
+    -- début du tour déjà fait sur plus de SS.GO_ON_MAX m
+    if why == nil and task.wps[E].reverse ~= true and task.wps[E].ring ~= nil and task.toolCmd == "down" then
+        local far = 0
+        for i = E + 2, k or 0 do
+            local a, b = task.wps[i - 1], task.wps[i]
+            far = far + sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2)
+        end
+        if far <= SS.GO_ON_MAX then
+            log("%s : dégagement de l'entrée du plan fini (points 1 à %d) : le dernier couloir continue dans le 1er tour, coupe baissée", task:name(), E)
+            return false
+        end
+    end
+    -- [FP-FIN arracheuse-entree-zone]
     local j = k ~= nil and task:joinIndexFrom(k + 1) or task:joinIndexFrom(E + 2)
     log("%s : dégagement de l'entrée du plan %s (points 1 à %d) : départ du parcours au point %s (%s)", task:name(), why or "fini", E, tostring(j),
         k ~= nil and "premier point avec la culture debout depuis le début du parcours" or "culture debout pas trouvée : début du parcours")

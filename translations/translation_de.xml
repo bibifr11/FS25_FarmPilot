@@ -551,6 +551,9 @@
 		<text name="AD_task_chase_side_rear"							text="hinten" />
 		<text name="AD_task_chase_side_right"							text="rechts" />
 		<text name="AD_task_waiting_for_room"							text="Warte auf Platz" />
+		<text name="AD_task_arm_too_low" text="Überladearm zu niedrig um" />
+		<text name="AD_task_asks_to_move" text="Bittet um Platz:" />
+		<text name="AD_task_moves_for" text="Macht Platz für" />
 		<text name="AD_task_exiting_field"								text="Verlasse Feld" />
 		<text name="AD_task_reversing_from_collision"					text="Freiraum suchen" />
 		<text name="AD_task_drive_to_park"								text="Fahre zum Parkplatz" />
@@ -639,8 +642,15 @@
 		<text name="AD_ty_reverseFor" text="Setzt zurück für" />
 		<text name="AD_ty_parkFor" text="Weicht aus für" />
 		<text name="AD_ty_crossing" text="Kreuzung, wartet:" />
-		<text name="AD_ty_queue" text="Wartet in der Schlange hinter" />
+		<text name="AD_ty_queue" text="Wartet, bis" />
+		<text name="AD_ty_queue_end" text="den Weg freimacht" />
+		<text name="AD_task_empties_row_end" text="Abladen am Reihenende" />
+		<text name="AD_task_empties_next_row" text="Abladen in der nächsten Reihe" />
+		<text name="AD_task_waits_row_end" text="wartet am Reihenende" />
+		<text name="AD_task_waits_row_end_for" text="wartet am Reihenende auf %s" />
 		<text name="AD_ty_blockedBy" text="Blockiert durch" />
+		<text name="AD_ty_backToPass" text="Setzt zurück, um vorbeizufahren an" />
+		<text name="AD_ty_passBeside" text="Fährt vorbei an" />
 		<text name="AD_ty_roadBlockedBy" text="Weg blockiert durch" />
 		<text name="AD_trafficYield_failed" text="hat keinen Platz zum Ausweichen gefunden" />
 		<text name="AD_trafficYield_giveUp" text="kann dem entgegenkommenden Fahrzeug nicht ausweichen, kein Platz und keine Abzweigung gefunden: bitte eingreifen" />
@@ -710,6 +720,14 @@
 		<text name="AD_task_go_park" text="Fährt zum Parken" />
 		<text name="AD_task_back_off_spot" text="Setzt zurück, um Platz zu machen" />
 		<text name="AD_task_parked_wait" text="Geparkt, wartet auf Anruf" />
+		<text name="AD_task_parked_wait_leave" text="Geparkt, wartet, bis der Roder weiterfährt" />
+		<text name="AD_task_below_level_1" text="Nicht voll genug" />
+		<text name="AD_task_below_level_2" text="Abfahrt bei" />
+		<text name="AD_task_nearest_exit_plan" text="Kein Weg zur Einfahrt, plant den Ausgang" />
+		<text name="AD_task_nearest_exit_go" text="Kein Weg zur Einfahrt, verlässt das Feld" />
+		<text name="AD_task_exit_mark_entrance" text="Einfahrt" />
+		<text name="AD_task_exit_mark_nearest" text="nächster Ausgang" />
+		<text name="AD_task_no_exit_retry_both" text="Kein Ausgang gefunden (Einfahrt und nächster), neuer Versuch in" />
 		<text name="AD_task_queued_behind" text="In der Reihe hinter" />
 		<text name="AD_task_waiting_call_short" text="wartet auf Anruf" />
 		<text name="AD_task_wait_roadside" text="Wartet am Straßenrand" />
@@ -726,6 +744,11 @@
 		<text name="AD_task_near" text="Near" />
 		<text name="AD_task_wait_behind" text="wartet, um sich dahinter zu setzen" />
 		<text name="AD_task_reverse_by" text="Setzt zurück um" />
+		<text name="AD_task_back_blocked" text="Kann nicht zurücksetzen, Hindernis hinten" />
+		<text name="AD_task_retry_in" text="neuer Versuch in" />
+		<text name="AD_task_exit_aside_left" text="Fährt links am Hindernis vorbei, verlässt das Feld" />
+		<text name="AD_task_exit_aside_right" text="Fährt rechts am Hindernis vorbei, verlässt das Feld" />
+		<text name="AD_task_exit_no_side" text="Hindernis voraus, kein Platz zum Vorbeifahren" />
 		<text name="AD_task_tracks_open_angle" text="in seiner Spur, um den Winkel zu öffnen" />
 		<text name="AD_task_band_turn_rescue" text="Wenden im Streifen (Notlösung)" />
 		<text name="AD_task_clear_way_for" text="Macht den Weg frei für" />

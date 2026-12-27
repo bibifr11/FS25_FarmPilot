@@ -198,6 +198,17 @@ function T:angleBuild(g, o)
         chopper = self.chopper ~= nil or nil, strict = strict, outside = o.fieldOff and function() return true end or self.opts.outside,
         obstacleAt = FPPlanBorder ~= nil and FPPlanBorder.obstacleAt or nil, obstacleCache = self.obstacleCache, radius = bld.radius,
         noFan = self.geo.trailed or nil, noCornerFan = (harvest and width < 5) or nil }
+    -- [FP outil-place-capteur] Strict : place de l'outil hors du champ lue sur le terrain (arracheuse : ses schémas)
+    if self:turnSettings() == "strict" and FPPlanBorder ~= nil and FPPlanBorder.toolRoomCached ~= nil and not isRoot(self) then
+        g.toolRoom = g.toolRoom or FPPlanBorder.toolRoomCached()
+        bld.job.toolRoom = g.toolRoom
+    end
+    if self.chopper ~= nil then -- formes de l'ensileuse gardées d'un essai à l'autre de cet angle
+        local k = (o.fieldOff and "h" or "") .. (o.cropOff and "c" or "")
+        g.chop = g.chop or {}
+        g.chop[k] = g.chop[k] or {}
+        bld.job.chopperCache = g.chop[k]
+    end
     -- culture : la vraie, sauf la bande du côté qui arrive (travaillée avant la manœuvre)
     local free = not o.cropOff and self.liveFree ~= nil and self:liveFree() or nil
     if free ~= nil then
@@ -228,6 +239,7 @@ function T:angleBuild(g, o)
     local ahead = o.far and g.far or g.ahead
     bld.cornerRoom = { back = g.back, ahead = ahead }
     bld.cornerConcave = g.concave
+    bld.outerCorner = not harvest and g.concave or nil
     bld:point(g.a.x, g.a.z, "headland", { ring = b.ring, island = b.island, lower = true })
     local plain = O.PLAN_CORNERS
     O.PLAN_CORNERS = true
@@ -262,6 +274,7 @@ end
 -- garde l'état ; renvoie les résultats de fn, ou FPPlan.PAUSE en premier quand le temps de l'image est passé
 T.CALC_FIRST_MS = 40 -- ms : première image (la plupart des calculs y tiennent : la machine ne s'arrête pas)
 T.CALC_NEXT_MS = 10  -- ms : images suivantes, machine arrêtée
+T.CALC_HELD_MS = 15  -- ms : demi-tour, machine arrêtée et pose de départ gardée
 T.CALC_AHEAD_MS = 6  -- ms : angle préparé en roulant
 T.CALC_FRESH_MS = 12 -- ms : angle refait en approchant (objet vu au dernier moment)
 
@@ -284,7 +297,7 @@ local function sliced(keep, ms, fn, ...)
 end
 
 -- angle du repère b0..b1, calculé une fois (noArc : refait depuis le sommet, sans forme qui commence avant) ; ahead :
--- préparation en roulant, un morceau du calcul par image (renvoie nil tant que ce n'est pas fini)
+-- préparation en roulant, un morceau du calcul par image (renvoie nil tant que ce n'est pas fini) ; nombre = ms par image
 function T:liveAngle(b0, b1, noArc, ahead)
     self.angleMemo = self.angleMemo or {}
     local key = b0 * 2 + (noArc and 1 or 0)
@@ -347,7 +360,7 @@ function T:liveAngle(b0, b1, noArc, ahead)
         local o = calc.tries[calc.i]
         local pts, start, kind, valid, reason, soft
         if ahead then
-            pts, start, kind, valid, reason, soft = sliced(calc, self.freshAt == b0 and T.CALC_FRESH_MS or T.CALC_AHEAD_MS, self.angleBuild, self, g, o)
+            pts, start, kind, valid, reason, soft = sliced(calc, ahead ~= true and ahead or self.freshAt == b0 and T.CALC_FRESH_MS or T.CALC_AHEAD_MS, self.angleBuild, self, g, o)
             if reason ~= nil and reason == FPPlan.PAUSE then
                 return nil
             end
@@ -463,7 +476,67 @@ function T:liveAngleStart(b0, b1)
             return k
         end
     end
-    return g.ka
+    return self:angleBeforeBend(g, at) or g.ka
+end
+
+-- bout droit avant l'angle plus court que la manœuvre : départ pris avant le pli, tant que la passe tourne peu
+-- (sinon la machine arrivait trop tard pour la manœuvre et roulait jusqu'au sommet, tracteur hors du champ)
+T.ANGLE_BEND_SIDE = 1.0 -- m : passe écartée de l'axe du côté au plus d'autant au départ
+function T:angleBeforeBend(g, at)
+    local wps, b = self.wps, g.b
+    for k = g.ka - 1, 2, -1 do
+        local w, q = wps[k], wps[k + 1]
+        if w.reverse or F.isManeuverPoint(w) or w.ring ~= b.ring then
+            return nil
+        end
+        local dx, dz = q.x - w.x, q.z - w.z
+        local d = sqrt(dx * dx + dz * dz)
+        local s = (w.x - b.x) * g.ux + (w.z - b.z) * g.uz
+        if d > 0.05 and abs(F.angle(dx / d, dz / d, g.ux, g.uz)) > T.ANGLE_BEND then
+            return nil
+        end
+        if s <= at then
+            local e = abs(-(w.x - b.x) * g.uz + (w.z - b.z) * g.ux)
+            return e <= T.ANGLE_BEND_SIDE + T.ANGLE_TAKE * math.sin(T.ANGLE_BEND) and k or nil
+        end
+    end
+    return nil
+end
+
+-- en Strict, passe vers un angle dont la manœuvre ne part pas avant le sommet : la passe s'arrête là où le tracteur
+-- (attelé devant l'outil) arriverait au bord, et la manœuvre part de la vraie pose ; renvoie true (lancée), ou false
+-- et le tronçon raccourci, ou nil (rien à changer)
+function T:angleStopShort(leg, b0, b1)
+    if not self:liveAngleAt(b0) or self:turnSettings() ~= "strict" or self.io.onField == nil or (self.geo.behind or 0) <= 0 then
+        return nil
+    end
+    local wps, ahead = self.wps, self.geo.behind + T.ANGLE_NOSE
+    local last = nil
+    for k = b0 - 1, max(leg.k0, 2), -1 do
+        local w, v = wps[k], wps[k - 1]
+        local dx, dz = w.x - v.x, w.z - v.z
+        local d = sqrt(dx * dx + dz * dz)
+        if d > 0.05 and self.io:onField(w.x + dx / d * ahead, w.z + dz / d * ahead) then
+            last = k
+            break
+        end
+    end
+    if last == b0 - 1 then
+        return nil
+    end
+    if last ~= nil and last > leg.k0 then
+        local short = F.buildLeg(wps, self.an, leg.k0, self.geo, last)
+        if short ~= nil and short.k1 <= last then
+            log("%s : angle (point %d) : passe arrêtée au point %d, le tracteur sortirait du champ plus loin", self:name(), b0 - 1, last)
+            return false, short
+        end
+    end
+    local ox, oz = self.io:toolPose()
+    log("%s : angle (point %d) : manœuvre lancée %.1f m avant le sommet, le tracteur sortirait du champ plus loin", self:name(), b0 - 1,
+        sqrt((ox - wps[b0 - 1].x) ^ 2 + (oz - wps[b0 - 1].z) ^ 2))
+    self.maneuverChecked[b0] = true
+    self:onLiveTurn(b0, b1, wps[b0].maneuver)
+    return true
 end
 
 -- outil large (pas la récolte) et grand virage arrondi commencé loin du sommet : l'extérieur de l'angle resterait à
@@ -552,17 +625,37 @@ function T:liveAngleGo(b0, b1)
     local wps = self.wps
     -- petite course de l'angle : de l'outil au côté suivant
     local s0 = min(s, m.start - 0.05)
-    local cw = { { x = b.x + g.ux * s0, z = b.z + g.uz * s0, kind = "headland", lower = true, raise = false, reverse = false, ring = b.ring } }
+    local cw = {}
+    local function pass(x, z)
+        cw[#cw + 1] = { x = x, z = z, kind = "headland", lower = true, raise = false, reverse = false, ring = b.ring }
+    end
+    if s < -g.back - 0.5 then
+        -- départ avant le pli : la passe elle-même jusqu'au bout droit
+        pass(ox, oz)
+        for k = g.ka - 1, 2, -1 do
+            local w = wps[k]
+            if (w.x - b.x) * g.ux + (w.z - b.z) * g.uz <= s + 0.3 then
+                for i = k + 1, g.ka do
+                    if (wps[i].x - b.x) * g.ux + (wps[i].z - b.z) * g.uz < m.start - 0.35 then
+                        pass(wps[i].x, wps[i].z)
+                    end
+                end
+                break
+            end
+        end
+        s0 = m.start - 0.05
+    end
+    pass(b.x + g.ux * s0, b.z + g.uz * s0)
     local two, islands, beyond, before = self:angleTwoPasses(m), nil, 0, 0
     if two then
         -- 1re passe tout droit jusqu'au bord, recul droit dans ses traces, puis le virage outil levé
         islands = self:turnIslands({ fixe = true })
         local p = self.geo.profile
         beyond = self:angleReach(b.x, b.z, g.ux, g.uz, T.ANGLE_NOSE - ((tonumber(p.frontMarker) or 0) + (tonumber(p.backMarker) or 0)) / 2, islands)
-        cw[2] = { x = b.x + g.ux * beyond, z = b.z + g.uz * beyond, kind = "headland", lower = false, raise = true, reverse = false, ring = b.ring }
+        cw[#cw + 1] = { x = b.x + g.ux * beyond, z = b.z + g.uz * beyond, kind = "headland", lower = false, raise = true, reverse = false, ring = b.ring }
         local sb = m.start - T.ANGLE_BACK_MORE
-        cw[3] = { x = b.x + g.ux * sb, z = b.z + g.uz * sb, kind = "turn", maneuver = m.kind, lower = false, raise = false, reverse = true, ring = b.ring }
-        cw[4] = { x = b.x + g.ux * (m.start - 0.3), z = b.z + g.uz * (m.start - 0.3), kind = "turn", maneuver = m.kind, lower = false, raise = false, reverse = false, ring = b.ring }
+        cw[#cw + 1] = { x = b.x + g.ux * sb, z = b.z + g.uz * sb, kind = "turn", maneuver = m.kind, lower = false, raise = false, reverse = true, ring = b.ring }
+        cw[#cw + 1] = { x = b.x + g.ux * (m.start - 0.3), z = b.z + g.uz * (m.start - 0.3), kind = "turn", maneuver = m.kind, lower = false, raise = false, reverse = false, ring = b.ring }
         s0 = m.start - 0.3
     end
     local on = false
@@ -677,8 +770,36 @@ T.TURN_BEHIND = 1.5 -- m : manœuvre qui commence plus loin que ça derrière l'
 T.TURN_SKEW_MIN = math.rad(2)
 T.TURN_SKEW = math.rad(10) -- au-delà : coin (FPManeuver.CORNER_MIN)
 
+-- pose de départ gardée dès que la machine est arrêtée : à l'arrêt elle pivote encore un peu (0,1° par seconde), et
+-- chaque essai déjà fait était jeté au moindre centimètre, le calcul étalé repartait de zéro
+T.HOLD_KMH = 0.1            -- km/h : machine arrêtée
+T.HOLD_SLOW_KMH = 0.5       -- km/h : presque arrêtée depuis HOLD_SLOW_MS : gardée aussi
+T.HOLD_SLOW_MS = 3000
+T.HOLD_DIST = 0.3           -- m : elle a bougé plus que ça depuis : nouvelle pose, calcul repris au début
+T.HOLD_ANGLE = math.rad(3)
+
 local function everywhere()
     return true
+end
+
+-- contexte du calcul (pose, attelage, culture) : celui de l'image tant que la machine roule, gardé ensuite
+local function heldContext(self, calc, ctx)
+    local k = calc.held
+    if k ~= nil then
+        local a, b = k.from, ctx.from
+        if sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) <= T.HOLD_DIST and abs(F.angle(a.dir.x, a.dir.z, b.dir.x, b.dir.z)) <= T.HOLD_ANGLE then
+            k.free = ctx.free -- culture : lue de nouveau à chaque image, comme avant
+            return k
+        end
+        calc.moved, calc.i = (calc.moved or 0) + 1, 1
+    else
+        local v = self.io.speed ~= nil and abs(self.io:speed() or 0) or math.huge
+        if v > T.HOLD_KMH and (v > T.HOLD_SLOW_KMH or self.io:now() - calc.t0 < T.HOLD_SLOW_MS) then
+            return ctx
+        end
+    end
+    calc.held, calc.rp = ctx, nil
+    return ctx
 end
 
 -- première manœuvre valide du catalogue qui ne commence pas derrière l'outil ; renvoie ok, manœuvre, raison
@@ -726,6 +847,7 @@ function T:turnBest(ctx, L)
     self.turnCalc = nil
     calc.n = calc.n + 1
     local all, fixed, seen = calc.all, calc.fixed, calc.seen
+    ctx = heldContext(self, calc, ctx)
     local fOff, cOff = field == false, crop == false
     local tries = { { islands = all, fieldOff = fOff, cropOff = cOff, txt = "" } }
     if seen.engin > 0 then
@@ -757,14 +879,14 @@ function T:turnBest(ctx, L)
         if o.cropOff then
             c.free = nil
         end
-        ok, cand, why = sliced(calc, calc.n == 1 and T.CALC_FIRST_MS or T.CALC_NEXT_MS, bestAhead, c)
+        ok, cand, why = sliced(calc, calc.n == 1 and T.CALC_FIRST_MS or calc.held ~= nil and T.CALC_HELD_MS or T.CALC_NEXT_MS, bestAhead, c)
         if not ok and FPPlan ~= nil and cand == FPPlan.PAUSE then
             self.turnCalc = calc
             return "suite"
         end
         if ok and cand ~= nil and cand.valid ~= false then
-            log("%s : manœuvre du catalogue : %s, %d objet(s) fixe(s) et %d engin(s) au radar%s, calcul en %d image(s), %.1f s", self:name(),
-                tostring(cand.kind), seen.fixe, seen.engin, o.txt, calc.n, (self.io:now() - calc.t0) / 1000)
+            log("%s : manœuvre du catalogue : %s, %d objet(s) fixe(s) et %d engin(s) au radar%s, calcul en %d image(s), %.1f s, pose gardée %s, reprise %d fois", self:name(),
+                tostring(cand.kind), seen.fixe, seen.engin, o.txt, calc.n, (self.io:now() - calc.t0) / 1000, calc.held ~= nil and "oui" or "non", calc.moved or 0)
             return ok, cand, why, c, o.fieldOff
         end
         calc.i = calc.i + 1
@@ -774,6 +896,8 @@ function T:turnBest(ctx, L)
             return "suite"
         end
     end
+    log("%s : aucune manœuvre du catalogue ne tient : %d essai(s) de réglage, calcul en %d image(s), %.1f s, pose gardée %s, reprise %d fois",
+        self:name(), #tries, calc.n, (self.io:now() - calc.t0) / 1000, calc.held ~= nil and "oui" or "non", calc.moved or 0)
     return ok, cand, why, c, false
 end
 
@@ -888,6 +1012,9 @@ function T:bareTurn(leg)
         return false
     end
     -- travail des deux côtés : angle calculé avant d'y arriver
+    if both and self:angleWait(k + 1, k) then
+        return "suite"
+    end
     local kS = k
     if both then
         kS = min(self:liveAngleStart(k + 1, k) or k, k)
@@ -937,11 +1064,11 @@ local planCheck = T.checkManeuver
 function T:checkManeuver(leg)
     local done, short = self:bareTurn(leg)
     if done then
-        return true
+        return done
     end
     local replaced, s = planCheck(self, short or leg)
     if replaced then
-        return true
+        return replaced
     end
     return false, s or short
 end

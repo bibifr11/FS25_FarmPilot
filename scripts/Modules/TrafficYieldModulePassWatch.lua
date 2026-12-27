@@ -5,7 +5,7 @@
 --
 -- Règle :
 -- - En REVERSER_PASS ou PARKER_PASS, arrêté plus de PASSER_STOPPED_MS sans attente expliquée (carrefour, portail
---   qui s'ouvre, file derrière un autre véhicule qui n'est pas le partenaire, écart en cours, 3e véhicule en face,
+--   qui s'ouvre, file derrière un autre véhicule qui n'est pas le partenaire, recul avant l'écart, 3e véhicule en face,
 --   partenaire pas encore garé) : trace de tout ce qui retient le véhicule, puis les rôles sont inversés
 --   (restartWithRolesSwapped) : celui qui était garé passe, l'autre se range.
 -- - Le cas courant : le partenaire garé reste dans le couloir et l'écart n'a pas trouvé de place à côté
@@ -28,8 +28,10 @@ function ADTrafficYieldModule:getPasserStopReason()
         return true, "portail qui s'ouvre"
     end
     local avoid = vehicle.ad.avoidModule
-    if avoid ~= nil and avoid:isActive() then
-        return true, "ecart en cours"
+    -- backing up before the shift (it has its own timeout). Shifted but stopped (27/12): nothing explains it, the reasons
+    -- below decide, so that a shift that cannot go on does not wait for the 90 s of the plan
+    if avoid ~= nil and avoid:isActive() and avoid:isControlling() then
+        return true, "recul avant l'ecart"
     end
     if self.otherConflict ~= nil then
         return true, "3e vehicule en face"

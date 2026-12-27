@@ -12,7 +12,8 @@
 -- - Seulement sur le réseau de routes : jamais dans un champ, jamais pendant un plan de face à face (TrafficYield)
 --   ni pendant un contournement d'obstacle. Exception (17/11) : celui qui passe dans un croisement s'écarte d'un objet
 --   fixe, ou de son partenaire garé (ou reculé) qui l'attend, si le couloir décalé est libre (isParkedPartner). Un véhicule ne compte comme obstacle qu'après VEHICLE_STILL_TIME à
---   l'arrêt.
+--   l'arrêt ; le partenaire garé pour moi compte tout de suite (27/12), même trop près (recul puis écart), et l'écart
+--   est tenu jusqu'à ce que les deux attelages se soient dépassés (passLength).
 -- - Voiture du trafic arrêtée devant, en travers du couloir (nez à nez : elle nous attend et on l'attend) :
 --   changement de voie. Le véhicule recule juste ce qu'il faut (STATE_BACKING, comme le contournement), se décale
 --   d'une voie entière (LANE_OFFSETS, côté droit d'abord) et passe ; la voiture repart une fois sa voie libre.
@@ -53,6 +54,7 @@ ADAvoidModule.HOLD_RANGE = 15                 -- m, the shifted corridor is watc
 ADAvoidModule.RATE = 0.3                      -- m of offset per metre driven
 ADAvoidModule.LANE_RATE = 0.5                 -- m of offset per metre driven for a lane change
 ADAvoidModule.PASS_MARGIN = 4                 -- m driven past the obstacle before coming back
+ADAvoidModule.PASS_HELD_MS = 15000            -- ms stopped beside the parked partner without a plan before the shift is given up
 ADAvoidModule.SPEED = 12                      -- km/h cap while shifted
 ADAvoidModule.START_SPEED = 20                -- km/h, the manoeuvre starts only below this
 ADAvoidModule.VEHICLE_STILL_TIME = 5000       -- ms a vehicle must stand still to be avoided
@@ -110,6 +112,10 @@ function ADAvoidModule:reset()
     self.travelled = 0
     self.passTravel = nil
     self.passerShift = nil
+    self.passLength = nil
+    self.passPartner = nil
+    self.passHeld = nil
+    self.passHeldSince = nil
     self.passerLogged = nil
     self.stillObject = nil
     self.stillSince = nil
@@ -170,17 +176,63 @@ function ADAvoidModule:logLimited(hit, text)
     end
 end
 
-function ADAvoidModule:getTrainLength()
-    local length = self.vehicle.size ~= nil and self.vehicle.size.length or 6
-    local units = AutoDrive.getAllUnits(self.vehicle)
+-- vehicle: the train measured, mine when omitted
+function ADAvoidModule:getTrainLength(vehicle)
+    vehicle = vehicle or self.vehicle
+    local length = vehicle.size ~= nil and vehicle.size.length or 6
+    local units = AutoDrive.getAllUnits(vehicle)
     if units ~= nil then
         for _, unit in pairs(units) do
-            if unit ~= self.vehicle and unit.size ~= nil and unit.size.length ~= nil then
+            if unit ~= vehicle and unit.size ~= nil and unit.size.length ~= nil then
                 length = length + unit.size.length
             end
         end
     end
     return length
+end
+
+-- m driven before coming back on the line: my whole train past the obstacle, and past the whole parked train
+function ADAvoidModule:getPassTravel(distance)
+    return distance + self:getTrainLength() + (self.passLength or 0) + ADAvoidModule.PASS_MARGIN
+end
+
+-- m of shifted corridor that must be free. Beside the partner parked for me, the length of the two trains is enough:
+-- nobody else comes (a third vehicle is watched by the head-on plan), and a tree beside the road further on does not count
+function ADAvoidModule:getClearRange(distance)
+    if (self.passLength or 0) > 0 then
+        return self:getPassTravel(distance)
+    end
+    return math.max(ADAvoidModule.CLEAR_RANGE, self:getPassTravel(distance))
+end
+
+-- the vehicle parked for me that I am passing (or backing up to pass), nil otherwise (HUD text)
+function ADAvoidModule:getPassedPartner()
+    if self:isActive() and (self.passLength or 0) > 0 then
+        return self.passPartner
+    end
+    return nil
+end
+
+-- what closes the shifted corridor (last isCorridorClear) is the train parked for me
+function ADAvoidModule:isPassedPartnerInWay()
+    local partner, object = self:getPassedPartner(), self.vehicle.ad.approachModule.scanHitObject
+    if partner == nil or object == nil then
+        return false
+    end
+    return (object.getRootVehicle ~= nil and object:getRootVehicle() or object) == partner
+end
+
+-- beside the parked partner the shifted corridor is no longer free: a larger shift on the same side, nil when none is free
+function ADAvoidModule:findWiderShift()
+    local sign = self.target < 0 and -1 or 1
+    for _, list in ipairs({ADAvoidModule.OFFSETS, ADAvoidModule.LANE_OFFSETS}) do
+        for _, e in ipairs(list) do
+            if e > math.abs(self.target) + 0.05 and self.vehicle.ad.approachModule:isCorridorClear(sign * e, ADAvoidModule.HOLD_RANGE) then
+                return sign * e
+            end
+        end
+    end
+    return nil
 end
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -218,6 +270,11 @@ function ADAvoidModule:isParkedPartner(root)
         return false
     end
     local tym = self.vehicle.ad.trafficYieldModule
+    -- parked for me in a plan I left for another vehicle (handOverTo): it still waits until I have passed
+    local other = root.ad.trafficYieldModule
+    if other.state == ADTrafficYieldModule.STATE_WAIT_DETACHED and other.waitFor == self.vehicle then
+        return tym == nil or tym.state == ADTrafficYieldModule.STATE_IDLE or self:isPasserInPlan()
+    end
     if tym == nil or tym.partner ~= root or not self:isPasserInPlan() then
         return false
     end
@@ -297,6 +354,11 @@ function ADAvoidModule:isVehicleStill(hit, dt)
     if still and not parkedPartner and self:isWaitingMyWay(root) then
         self:logLimited(hit, "attend son tour dans mon sens, je reste derriere")
         still = false
+    end
+    -- 27/12 16:26 (7R Gen2 350 in front of the MF 7S.210 pulled over for it): it stands there for me, no need to watch it
+    -- for VEHICLE_STILL_TIME. The 7R kept driving meanwhile and ended against it, too close to swing out
+    if parkedPartner and still then
+        return true
     end
     if object ~= self.stillObject or not still then
         self.stillObject = object
@@ -485,6 +547,13 @@ function ADAvoidModule:tryStart(dt)
     if distance > ADAvoidModule.TRIGGER_DISTANCE then
         return
     end
+    local parkedPartner = self:isParkedPartnerHit(hit)
+    self.passLength = 0
+    self.passHeld = nil
+    if parkedPartner then
+        self.passPartner = hit.object.getRootVehicle ~= nil and hit.object:getRootVehicle() or hit.object
+        self.passLength = self:getTrainLength(self.passPartner)
+    end
     local speed = math.abs(self.vehicle.lastSpeedReal or 0) * 3600
     if speed > ADAvoidModule.START_SPEED then
         return
@@ -504,17 +573,18 @@ function ADAvoidModule:tryStart(dt)
             self:logLimited(hit, string.format("voiture arretee dans mon sens depuis %.0f s, rien devant elle : je la double", standing / 1000))
         end
     end
-    if hit.side == 0 and (hit.isTraffic or not hit.isVehicle or self:isParkedPartnerHit(hit)) then
+    if hit.side == 0 and (hit.isTraffic or not hit.isVehicle or parkedPartner) then
         -- traffic car stopped across my line (it waits for me), or an object across the corridor (service kit,
         -- pallet, bale on the road): a lane change, after backing up when too close. A wall or a gate across the
         -- road fails the corridor test and goes to the detour as before
         if not self:isBusyElsewhere(hit) and not self:isOnField() then
-            self.passerShift = (not hit.isVehicle and not hit.isTraffic and self:isPasserInPlan()) or self:isParkedPartnerHit(hit)
+            self.passerShift = (not hit.isVehicle and not hit.isTraffic and self:isPasserInPlan()) or parkedPartner
             self:tryLaneChange(hit, distance, speed)
         end
         return
     end
-    if distance < ADAvoidModule.MIN_DISTANCE then
+    -- the partner parked for me: never too close, the shift backs up first (startBacking "side")
+    if distance < ADAvoidModule.MIN_DISTANCE and not parkedPartner then
         return
     end
     if hit.side == 0 then
@@ -526,16 +596,16 @@ function ADAvoidModule:tryStart(dt)
     if self:isBusyElsewhere(hit) or self:isOnField() then
         return
     end
-    self.passerShift = (not hit.isVehicle and not hit.isTraffic and self:isPasserInPlan()) or self:isParkedPartnerHit(hit)
+    self.passerShift = (not hit.isVehicle and not hit.isTraffic and self:isPasserInPlan()) or parkedPartner
     local sign = -hit.side
-    local range = math.max(ADAvoidModule.CLEAR_RANGE, distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN)
+    local range = self:getClearRange(distance)
     for _, e in ipairs(ADAvoidModule.OFFSETS) do
         local clear, reason = approach:isCorridorClear(sign * e, range)
         if clear then
             self.target = sign * e
             self.rate = ADAvoidModule.RATE
             self.travelled = 0
-            self.passTravel = distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN
+            self.passTravel = self:getPassTravel(distance)
             -- (08/11, 7R 350: a 1 m shift started 4 m before a pole, the tyre hit it) the shift must be done when the
             -- nose reaches the obstacle: quicker when it is close, after backing up when it is too close
             if distance < e / ADAvoidModule.RATE + ADAvoidModule.SHIFT_LAG then
@@ -562,7 +632,7 @@ end
 -- lane change beside a stopped traffic car: right side first (local +x is left in GIANTS: right is a negative offset)
 function ADAvoidModule:findLane(hit, distance)
     local approach = self.vehicle.ad.approachModule
-    local range = math.max(ADAvoidModule.CLEAR_RANGE, distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN)
+    local range = self:getClearRange(distance)
     for _, sign in ipairs({-1, 1}) do
         for _, e in ipairs(ADAvoidModule.LANE_OFFSETS) do
             local clear, reason = approach:isCorridorClear(sign * e, range)
@@ -588,7 +658,7 @@ function ADAvoidModule:tryLaneChange(hit, distance, speed)
     self.travelled = 0
     self.hitDistance = distance
     self.hitName = hit.name
-    self.passTravel = distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN
+    self.passTravel = self:getPassTravel(distance)
     if distance >= needed then
         self.state = ADAvoidModule.STATE_SHIFTING
         self:log("%s '%s' %.1f m ahead across my line: lane change %.1f m, back after %.0f m (%.0f km/h)",
@@ -635,6 +705,9 @@ function ADAvoidModule:startFromPush()
     end
     if self.vehicle.ad.approachModule == nil or self:isBusyElsewhere() or self:isOnField() then
         return false
+    end
+    if not self:isActive() then
+        self.passLength = 0 -- beside the parked partner, its length still counts
     end
     local range = math.max(ADAvoidModule.HOLD_RANGE, self:getTrainLength() + 10)
     local target = self:findPushOffset(range)
@@ -693,10 +766,10 @@ function ADAvoidModule:handle(dt)
         local target
         if self.backKind == "sensor" and self.retargetAfterSensorBacking ~= nil then
             -- arrêté par le capteur avant (AvoidModuleSensor.lua) : du même côté seulement
-            local range = math.max(ADAvoidModule.CLEAR_RANGE, distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN)
+            local range = self:getClearRange(distance)
             target = self:retargetAfterSensorBacking(range)
         elseif self.backKind == "side" or self.backKind == "push" then
-            local range = math.max(ADAvoidModule.CLEAR_RANGE, distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN)
+            local range = self:getClearRange(distance)
             if self.backKind == "side" and self.vehicle.ad.approachModule:isCorridorClear(self.target, range) then
                 target = self.target
             else
@@ -714,7 +787,7 @@ function ADAvoidModule:handle(dt)
         end
         self.target = target
         self.travelled = 0
-        self.passTravel = distance + self:getTrainLength() + ADAvoidModule.PASS_MARGIN
+        self.passTravel = self:getPassTravel(distance)
         self.state = ADAvoidModule.STATE_SHIFTING
         self:log("backed up %.1f m (rear blocked %s, timeout %s): lane change %.1f m, car %.1f m ahead, back after %.0f m",
             reversed, tostring(rearStop), tostring(timedOut), self.target, distance, self.passTravel)
@@ -772,7 +845,21 @@ function ADAvoidModule:update(dt)
     if self.state == ADAvoidModule.STATE_SHIFTING then
         if ((g_updateLoopIndex + self.vehicle.id) % ADAvoidModule.CHECK_FRAMES) == 0 then
             local clear, reason = self.vehicle.ad.approachModule:isCorridorClear(self.target, ADAvoidModule.HOLD_RANGE)
-            if not clear then
+            if not clear and self:isPassedPartnerInWay() then
+                -- coming back would lead into the parked train: further out, or stopped until it is free again (the head-on
+                -- plan swaps the roles after PASSER_STOPPED_MS)
+                local wider = self:findWiderShift()
+                if wider ~= nil then
+                    self:log("shifted corridor no longer free (%s): shifting %.1f m instead of %.1f m", tostring(reason), wider, self.target)
+                    self.target = wider
+                    self.rate = ADAvoidModule.LANE_RATE
+                elseif not self.passHeld then
+                    self:log("shifted corridor no longer free (%s) beside the parked vehicle: stopping", tostring(reason))
+                end
+                self.passHeld = wider == nil
+            elseif clear then
+                self.passHeld = false
+            else
                 self:log("shifted corridor no longer free (%s): coming back", tostring(reason))
                 self.target = 0
                 self.state = ADAvoidModule.STATE_RETURNING
@@ -803,6 +890,17 @@ function ADAvoidModule:update(dt)
         self:log("back on the line")
         return math.huge
     end
+    if self.passHeld and self.state == ADAvoidModule.STATE_SHIFTING then
+        -- no plan any more (partner in WAIT_DETACHED): PassWatch does not run, give up here so that the usual moves take over
+        self.passHeldSince = self.passHeldSince or g_time
+        if g_time - self.passHeldSince > ADAvoidModule.PASS_HELD_MS and not self:isPasserInPlan() then
+            self:log("stopped beside the parked vehicle for %.0f s without a plan: shift given up", ADAvoidModule.PASS_HELD_MS / 1000)
+            self:reset()
+            self.cooldownUntil = g_time + ADAvoidModule.COOLDOWN
+        end
+        return 0
+    end
+    self.passHeldSince = nil
     return ADAvoidModule.SPEED
 end
 

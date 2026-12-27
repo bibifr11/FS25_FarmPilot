@@ -272,6 +272,7 @@ function ADAvoidModule:startFromFrontSensor()
     self.target = target
     self.rate = ADAvoidModule.LANE_RATE
     self.passerShift = false
+    self.passLength = 0
     self.passTravel = nil
     local needed = math.abs(target) / ADAvoidModule.LANE_RATE + ADAvoidModule.SHIFT_LAG
     local back = math.min(ADAvoidModule.BACK_MAX, math.max(ADAvoidModuleSensor.MIN_BACK, needed - distance))

@@ -25,7 +25,7 @@
 --   au châssis), sans le garder ; même chose pour la longueur de la goulotte ;
 -- - sortie du champ : ROOT_CANDIDATE_MAX de calcul au plus par point de sortie, puis le point suivant ; plus aucun
 --   point ou ROOT_EXIT_MAX dépassé : secours en ligne droite sans culture vers un point du réseau (dans l'axe du
---   réseau quand il tient) ; jamais à travers la culture ;
+--   réseau quand il tient) ; jamais à travers la culture ; l'entrée du champ seulement, sans obstacle (ADLeaveRule) ;
 -- - benne suivante : ROOT_FOLLOW_PLAN_MAX de calculs sans rouler vers la 1re, puis elle attend sur place sans plus
 --   calculer, jusqu'à passer 1re (elle part alors à l'arracheuse comme avant).
 --
@@ -303,7 +303,7 @@ function ADRootHarvester.straightExit(task, why)
                     if a ~= nil then
                         tx, tz = a.x, a.z
                     end
-                    if ExitFieldTask.getCropCrossing(vx, vz, tx, tz, halfWidth) < 0.5 then
+                    if ExitFieldTask.getCropCrossing(vx, vz, tx, tz, halfWidth) < 0.5 and (ADLeaveRule == nil or ADLeaveRule.straightOk(vehicle, c, tx, tz)) then
                         chosen, chosenIndex, approach, appended = c, index, a, list
                         break
                     end

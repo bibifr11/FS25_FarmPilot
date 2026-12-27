@@ -364,6 +364,11 @@ end
 -- lues ici seulement
 function D.computed(e)
     local task = e.task
+    local pocket = FieldWorkTaskPocketDraw ~= nil and FieldWorkTaskPocketDraw.computed(e) or nil -- vidage de la trémie
+    if pocket ~= nil then
+        e.comp = nil
+        return pocket
+    end
     local leg = task.leg
     local first = (leg ~= nil and leg.virtual) and leg or (task.queue ~= nil and task.queue[1]) or nil
     if first == nil or not first.virtual then

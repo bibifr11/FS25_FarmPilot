@@ -11,8 +11,10 @@
 --     côté goulotte récolté              -> vidage en roulant (inchangé : FieldWorkTaskHarvest.lua), jamais au
 --                                           1er tour de fourrière ;
 --     côté goulotte en culture ou dehors,
---       autre côté en culture            -> POCHE ;
---       autre côté récolté ou dehors     -> RECUL DE CÔTÉ (bordure permise acceptée pour la machine) ;
+--       autre côté en culture            -> POCHE ; impossible -> DÉGAGEMENT aussi ;
+--       autre côté récolté ou dehors     -> RECUL DE CÔTÉ (bordure permise acceptée pour la machine) ; impossible
+--                                           et culture sous la goulotte -> DÉGAGEMENT, avant d'être
+--                                           pleine (FieldWorkTaskPipeClear.lua) ;
 -- - là où la goulotte ne donne pas sur du récolté : jamais de vidage en roulant (benne pas appelée, goulotte rentrée) ;
 --   trémie à FILL (90 %) : on se crée l'espace ;
 -- - POCHE (forme à nous, géométrie calculée) :
@@ -101,6 +103,11 @@ local function PS()
     return FieldWorkTaskPocketSense
 end
 
+-- nom de la manœuvre au journal
+local function kindName(kind)
+    return kind == "poche" and "poche" or (kind == "degage" and "dégagement de la place" or "recul de côté")
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Outils : repère de la ligne (origine = tracteur à l'arrêt, u le long, v à gauche)
 -- ------------------------------------------------------------------------------------------------------------
@@ -184,6 +191,7 @@ function P.track(task, h)
     local last = tr[#tr]
     if last == nil then
         tr[1] = { x = x, z = z }
+        FieldWorkTaskPipeClear.seedTrail(task, tr, P.TRAIL_STEP)
         return
     end
     local d = sqrt((x - last.x) ^ 2 + (z - last.z) ^ 2)
@@ -269,6 +277,9 @@ end
 -- ------------------------------------------------------------------------------------------------------------
 -- renvoie le projet (étapes) ou nil + raison
 function P.build(task, h, kind)
+    if kind == "degage" then
+        return FieldWorkTaskPipeClear.build(task, h)
+    end
     local io = task.io
     local g = task.geo
     if g.trailed then
@@ -475,7 +486,7 @@ local function waitStep(task, h, st, dt)
         pk.waiting = true
         h.pipeSince = now
         log("%s : %s en place, trémie %d %% : goulotte sortie, attend une benne (elle arrive par l'arrière dans la trace)",
-            task:name(), pk.kind == "poche" and "poche" or "recul de côté", math.floor((h.fill or 0) * 100 + 0.5))
+            task:name(), kindName(pk.kind), math.floor((h.fill or 0) * 100 + 0.5))
     end
     if io:isDischarging() then
         st.flowAt = now
@@ -487,7 +498,7 @@ local function waitStep(task, h, st, dt)
         pk.waiting = false
         pk.emptiedAt = now
         h.stats.pocketWaitMs = (h.stats.pocketWaitMs or 0) + (now - st.start)
-        log("%s : vidée dans la %s (trémie %d %%, %.0f s d'attente)", task:name(), pk.kind == "poche" and "poche" or "place du recul",
+        log("%s : vidée, %s (trémie %d %%, %.0f s d'attente)", task:name(), pk.kind == "recul" and "place du recul" or kindName(pk.kind),
             math.floor(fill * 100 + 0.5), (now - st.start) / 1000)
         return true
     end
@@ -569,8 +580,10 @@ local function handback(task, h)
     local fr = pk.project.frame
     local u, v = toLine(fr, ox, oz)
     log("%s : %s finie : coupe sur la ligne à %.1f m avant le repère, %.2f m de côté ; reprise au point %d", task:name(),
-        pk.kind == "poche" and "poche" or "recul de côté", pk.project.uX - u, abs(v), best)
-    h.stats[pk.kind == "poche" and "pockets" or "reculs"] = (h.stats[pk.kind == "poche" and "pockets" or "reculs"] or 0) + 1
+        kindName(pk.kind), pk.project.uX - u, abs(v), best)
+    local stat = pk.kind == "poche" and "pockets" or (pk.kind == "degage" and "clears" or "reculs")
+    h.stats[stat] = (h.stats[stat] or 0) + 1
+    h.clearNext = nil
     h.pocket = nil
     h.anticipLogged = nil
     h.trail = nil
@@ -609,12 +622,14 @@ local function runStep(task, h, dt)
         end
     elseif st.op == "raise" then
         io:hold(dt)
-        task:toolUp(pk.kind == "poche" and "poche" or "recul de côté", task.idx)
+        task:toolUp(kindName(pk.kind), task.idx)
         done = task:toolRaised()
     elseif st.op == "lower" then
         io:hold(dt)
-        task:toolDown(pk.kind == "poche" and "poche" or "retour sur la ligne", task.idx)
+        task:toolDown(pk.kind == "recul" and "retour sur la ligne" or kindName(pk.kind), task.idx)
         done = task:toolReady()
+    elseif st.op == "drive" and pk.kind == "degage" and FieldWorkTaskPipeClear.prepareStep(task, h, st) then
+        done = true
     elseif st.op == "drive" then
         done = driveStep(task, h, st, dt)
         if done and st.label ~= nil then
@@ -653,14 +668,16 @@ function P.isActive(task)
 end
 
 -- la benne vient vider la machine arrêtée dans sa poche (ou à la place du recul) : attente ou départ de la benne
-function P.inPocket(task)
+-- filling : seulement tant que la trémie n'est pas vidée (goulotte sortie) ; vidée, la goulotte rentre sans attendre le
+-- départ de la benne
+function P.inPocket(task, filling)
     local h = task ~= nil and task.harvest or nil
     local pk = h ~= nil and h.pocket or nil
     if pk == nil then
         return false
     end
     local st = pk.steps[pk.i]
-    return st ~= nil and (st.op == "wait" or st.op == "clear")
+    return st ~= nil and (st.op == "wait" or (st.op == "clear" and not filling))
 end
 
 function P.isWaiting(task)
@@ -706,15 +723,34 @@ function P.cornerTooSoon(task, h)
     if h.rate == nil or h.rate <= 1e-6 then
         return false
     end
+    local ahead = P.cornerAhead(task)
+    if ahead == nil then
+        return false
+    end
+    local to90 = (P.FILL - h.fill) / h.rate
+    local toFull = (FieldWorkTaskHarvest.FULL - h.fill) / h.rate
+    if to90 > ahead and toFull < ahead + P.AFTER_CORNER then
+        if not h.anticipLogged then
+            h.anticipLogged = true
+            log("%s : trémie %d %% : pleine dans ≈ %.0f m, prochain coin à %.0f m : poche avant le coin", task:name(),
+                math.floor(h.fill * 100 + 0.5), toFull, ahead)
+        end
+        return true
+    end
+    return false
+end
+
+-- m de plan jusqu'au prochain coin ; nil : aucun avant AHEAD_MAX, ou illisible
+function P.cornerAhead(task)
     local wps = task.wps
     local k = math.max(2, task.idx)
     if wps[k] == nil then
-        return false
+        return nil
     end
     local hx, hz = wps[k].x - wps[k - 1].x, wps[k].z - wps[k - 1].z
     local hl = sqrt(hx * hx + hz * hz)
     if hl < 1e-3 then
-        return false
+        return nil
     end
     hx, hz = hx / hl, hz / hl
     local cosMax = math.cos(math.rad(P.CORNER_DEG))
@@ -732,20 +768,7 @@ function P.cornerTooSoon(task, h)
         ahead = ahead + d
         k = k + 1
     end
-    if ahead >= P.AHEAD_MAX then
-        return false
-    end
-    local to90 = (P.FILL - h.fill) / h.rate
-    local toFull = (FieldWorkTaskHarvest.FULL - h.fill) / h.rate
-    if to90 > ahead and toFull < ahead + P.AFTER_CORNER then
-        if not h.anticipLogged then
-            h.anticipLogged = true
-            log("%s : trémie %d %% : pleine dans ≈ %.0f m, prochain coin à %.0f m : poche avant le coin", task:name(),
-                math.floor(h.fill * 100 + 0.5), toFull, ahead)
-        end
-        return true
-    end
-    return false
+    return ahead < P.AHEAD_MAX and ahead or nil
 end
 
 -- essai : renvoie true si la manœuvre commence
@@ -796,6 +819,15 @@ function P.update(task, h, dt)
         return false
     end
     P.measureRate(task, h)
+    -- la trémie tient jusqu'au prochain rang dans le bon sens : elle vide là-bas (FieldWorkTaskGoodSide.lua)
+    if FieldWorkTaskGoodSide ~= nil and onWorkLine(task) and FieldWorkTaskGoodSide.holds(task, h) then
+        return false
+    end
+    -- ni poche ni recul de côté possible : la place de la benne se récolte, avant d'être pleine
+    if (h.zone == "recul" or h.zone == "poche") and FieldWorkTaskPipeClear ~= nil and onWorkLine(task) and FieldWorkTaskPipeClear.start(task, h) then
+        runStep(task, h, dt)
+        return true
+    end
     if h.zone == nil or h.zone == "roule" or h.fill == nil or h.fill < P.ANTICIPATE or not onWorkLine(task) then
         return false
     end

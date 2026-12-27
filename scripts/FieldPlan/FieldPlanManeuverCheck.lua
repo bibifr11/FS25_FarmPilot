@@ -33,6 +33,7 @@ local C = FPManeuverCheck
 C.BAND = 2.0           -- m, hauteur des bandes de l'index de polygone
 C.SAMPLE_STEP = 0.5    -- m, pas de la simulation le long du tracé
 C.CHECK_EVERY = 2      -- contrôle de l'enveloppe une pose sur CHECK_EVERY (+ la dernière et les rebroussements)
+C.CHECK_COARSE = 12    -- essai dont seule la validité compte : une pose sur CHECK_COARSE d'abord (multiple de CHECK_EVERY)
 C.EDGE_TOL = 0.5       -- m, débord toléré de l'outil (retrait de son rectangle pour le contrôle)
 C.CORRIDOR_TOL = 0.3   -- m, marge des couloirs de passe
 C.RAY_MAX = 60         -- m, portée de la mesure de place
@@ -410,13 +411,14 @@ end
 -- zone = { from = { x, z, dx, dz, u }, to = { x, z, dx, dz, u }, halfW, toolLen, working }
 -- renvoie bad (nombre de poses fautives : on passe à la pose suivante dès le premier point fautif), raison du
 -- premier, avancée max (m, le long de frame)
+-- every : une pose sur every, arrêt à la première faute (essai dont seule la validité compte) ; nil : tout le tracé
 C.LANE_BACK_SIN = math.sin(math.rad(3)) -- recul droit dans l'axe du couloir (outil traîné en vigne) : écart de cap toléré
 
 -- [FP-DEBUT arracheuse-demi-tours] arracheuse (arracheur devant) qui entre en avant dans le rang en finissant son
 -- virage, arracheur baissé : débord toléré de ses roues sur le rang voisin (m), comme conduit à la main
 C.ROOT_ENTRY_SPILL = 1.0
 -- [FP-FIN arracheuse-demi-tours]
-function C.sweep(ctx, m, poses, zone, frame)
+function C.sweep(ctx, m, poses, zone, frame, every)
     local bad, reason, maxU, rowConflict = 0, nil, -math.huge, nil
     local xs, zs, isTool = {}, {}, {}
     local hw = zone.halfW + C.CORRIDOR_TOL
@@ -440,7 +442,11 @@ function C.sweep(ctx, m, poses, zone, frame)
     -- outil traîné seulement (prétailleuse, vendangeuse : sur le rang ou le long du rang, c'est leur travail)
     local rowsT = m.trailed and type(ctx.vineRows) == "function" and ctx.vineRows or nil
     local fwdSeen = false
+    local step = every or C.CHECK_EVERY
     for i = 1, np do
+        if every ~= nil and bad > 0 then
+            break
+        end
         local pose = poses[i]
         if not pose.reverse then
             fwdSeen = true
@@ -448,7 +454,7 @@ function C.sweep(ctx, m, poses, zone, frame)
         local laneBack = backLane and pose.reverse and not fwdSeen and pose.h ~= nil
             and math.abs(math.sin(pose.h) * frame.ux - math.cos(pose.h) * frame.uz) < C.LANE_BACK_SIN
             and math.cos(pose.h) * frame.ux + math.sin(pose.h) * frame.uz > 0
-        if (i - 1) % C.CHECK_EVERY == 0 or i == np or (i < np and poses[i + 1].reverse ~= pose.reverse) then
+        if (i - 1) % step == 0 or i == np or (i < np and poses[i + 1].reverse ~= pose.reverse) then
             local n = C.K.samples(m, pose, C.EDGE_TOL, xs, zs, isTool)
             local poseBad = false
             if rowsT ~= nil and i > 1 and (rowsT(pose.x, pose.z) or (pose.tx ~= nil and rowsT(pose.tx, pose.tz))) then
@@ -475,6 +481,12 @@ function C.sweep(ctx, m, poses, zone, frame)
                             why = "hors du champ"
                         elseif not C.outsideOk(ctx, x, z, fieldIdx) then
                             why = "hors de la bordure permise"
+                        end
+                        -- [FP outil-place-capteur] outil levé (ou coupe) : pas de limite fixe, la place est lue sur le
+                        -- terrain (6 m au plus) ; un objet fixe le refuse juste après. Le tracteur reste dans le champ
+                        if why ~= nil and isTool[j] == true and ctx.toolRoom ~= nil and ctx.obstacleAt ~= nil and (not zone.working or ctx.harvest)
+                            and C.distIdx(fieldIdx, x, z, C.OUTSIDE_BAND) <= C.OUTSIDE_BAND and ctx.toolRoom(x, z) then
+                            why = nil
                         end
                     end
                     if why == nil then

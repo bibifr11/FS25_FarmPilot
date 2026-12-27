@@ -564,6 +564,16 @@ function ADFieldWorkMode.straightStartIndex(mode, ctx, pv, index, from, to)
         return index
     end
     local name = nameOf(vehicle)
+    -- [FP-DEBUT arracheuse-entree-premier-point]
+    -- (26/12 11h06, 1.8.2.8, OptiTraxx champ 27 : arrêtée à 5 m du repère, coupe 1 m avant le point 1 ; il faut ici 14 m
+    -- devant le point de conduite : points 1 à 9 sautés, coupe posée au point 10, 6 m de culture laissés debout à l'entrée)
+    -- arracheuse, plan qui commence par le dégagement de l'entrée : aucun point sauté, le 1er couloir part du bord
+    local first = pv.waypoints ~= nil and pv.waypoints[from] or nil
+    if first ~= nil and first.rootEntry == true then
+        trace("%s : départ au point %d, début du dégagement de l'entrée : aucun point sauté", name, index)
+        return index
+    end
+    -- [FP-FIN arracheuse-entree-premier-point]
     local k, lat, along = ADFieldWorkMode.straightStartPoint(pv.waypoints, from, to, pos.x, pos.z, hx, hz)
     -- (04/12 soir, vigne 249 : départ tout droit au point 9, 26 m devant, début de la ligne 1 jamais traité) vigne :
     -- aucun morceau outil baissé sauté au départ, sinon départ habituel au début de la part

@@ -556,6 +556,9 @@
 		<text name="AD_task_chase_side_rear"							text="zadní" />
 		<text name="AD_task_chase_side_right"							text="pravá" />
 		<text name="AD_task_waiting_for_room"							text="Čekání na prostor" />
+		<text name="AD_task_arm_too_low" text="Vykládací rameno je příliš nízko o" />
+		<text name="AD_task_asks_to_move" text="Žádá o uvolnění cesty:" />
+		<text name="AD_task_moves_for" text="Uhýbá, aby projel" />
 		<text name="AD_task_exiting_field"								text="Opouštím pole" />
 		<text name="AD_task_reversing_from_collision"					text="Vyhledávám čistou oblast" />
 		<text name="AD_task_drive_to_park"								text="Jedu na parkovací místo" />
@@ -659,8 +662,15 @@
 		<text name="AD_ty_reverseFor" text="Backing up for" />
 		<text name="AD_ty_parkFor" text="Pulling over for" />
 		<text name="AD_ty_crossing" text="Junction, waiting:" />
-		<text name="AD_ty_queue" text="Queuing behind" />
+		<text name="AD_ty_queue" text="Čeká, až" />
+		<text name="AD_ty_queue_end" text="uvolní cestu" />
+		<text name="AD_task_empties_row_end" text="Vykládka na konci řádku" />
+		<text name="AD_task_empties_next_row" text="Vykládka v dalším řádku" />
+		<text name="AD_task_waits_row_end" text="čeká na konci řádku" />
+		<text name="AD_task_waits_row_end_for" text="čeká na %s na konci řádku" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
+		<text name="AD_ty_backToPass" text="Backing up to pass beside" />
+		<text name="AD_ty_passBeside" text="Passing beside" />
 		<text name="AD_ty_roadBlockedBy" text="Road blocked by" />
 		<text name="AD_trafficYield_failed" text="found no space to pass the oncoming vehicle" />
 		<text name="AD_trafficYield_giveUp" text="cannot pass the oncoming vehicle, no space and no junction found: please intervene" />
@@ -730,6 +740,14 @@
 		<text name="AD_task_go_park" text="Going to park" />
 		<text name="AD_task_back_off_spot" text="Backing off to leave room" />
 		<text name="AD_task_parked_wait" text="Parked, waiting for a call" />
+		<text name="AD_task_parked_wait_leave" text="Parked, waiting for the root crop harvester to leave" />
+		<text name="AD_task_below_level_1" text="Not full enough" />
+		<text name="AD_task_below_level_2" text="leaves at" />
+		<text name="AD_task_nearest_exit_plan" text="No way to the entrance, planning the way out" />
+		<text name="AD_task_nearest_exit_go" text="No way to the entrance, exiting field" />
+		<text name="AD_task_exit_mark_entrance" text="entrance" />
+		<text name="AD_task_exit_mark_nearest" text="nearest" />
+		<text name="AD_task_no_exit_retry_both" text="No way out found (entrance and nearest), next try in" />
 		<text name="AD_task_queued_behind" text="In line behind" />
 		<text name="AD_task_waiting_call_short" text="waiting for a call" />
 		<text name="AD_task_wait_roadside" text="Waiting beside the road" />
@@ -746,6 +764,11 @@
 		<text name="AD_task_near" text="Near" />
 		<text name="AD_task_wait_behind" text="waiting to get behind it" />
 		<text name="AD_task_reverse_by" text="Backing up" />
+		<text name="AD_task_back_blocked" text="Nemůže couvat, překážka vzadu" />
+		<text name="AD_task_retry_in" text="nový pokus za" />
+		<text name="AD_task_exit_aside_left" text="Objíždí překážku zleva, výjezd z pole" />
+		<text name="AD_task_exit_aside_right" text="Objíždí překážku zprava, výjezd z pole" />
+		<text name="AD_task_exit_no_side" text="Překážka vpředu, není místo na objetí" />
 		<text name="AD_task_tracks_open_angle" text="along its tracks to open the angle" />
 		<text name="AD_task_band_turn_rescue" text="U-turn in the strip (fallback)" />
 		<text name="AD_task_clear_way_for" text="Clearing the way for" />

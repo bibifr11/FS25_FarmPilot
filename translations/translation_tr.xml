@@ -556,6 +556,9 @@
         <text name="AD_task_chase_side_rear"							text="arka" />
         <text name="AD_task_chase_side_right"							text="sağ" />
         <text name="AD_task_waiting_for_room"							text="Boş Alan bekleniyor" />
+        <text name="AD_task_arm_too_low" text="Boşaltma kolu çok alçak:" />
+        <text name="AD_task_asks_to_move" text="Yol vermesini istiyor:" />
+        <text name="AD_task_moves_for" text="Şunun için kenara çekiliyor:" />
         <text name="AD_task_exiting_field"								text="Tarladan çıkılıyor" />
         <text name="AD_task_reversing_from_collision"					text="Temiz alan aranıyor" />
         <text name="AD_task_drive_to_park"								text="Park yerine sürülüyor" />
@@ -659,8 +662,15 @@
 		<text name="AD_ty_reverseFor" text="Geri gitme nedeni:" />
 		<text name="AD_ty_parkFor" text="Kenara çekme nedeni:" />
 		<text name="AD_ty_crossing" text="Kavşak, bekleniyor:" />
-		<text name="AD_ty_queue" text="Arkasında kuyruk olundu:" />
+		<text name="AD_ty_queue" text="Bekliyor:" />
+		<text name="AD_ty_queue_end" text="yolu açsın" />
+		<text name="AD_task_empties_row_end" text="Sıra sonunda boşaltma" />
+		<text name="AD_task_empties_next_row" text="Sonraki sırada boşaltma" />
+		<text name="AD_task_waits_row_end" text="sıra sonunda bekliyor" />
+		<text name="AD_task_waits_row_end_for" text="sıra sonunda %s bekleniyor" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
+		<text name="AD_ty_backToPass" text="Backing up to pass beside" />
+		<text name="AD_ty_passBeside" text="Passing beside" />
 		<text name="AD_ty_roadBlockedBy" text="Yol kapalı:" />
 		<text name="AD_trafficYield_failed" text="karşıdan gelen aracın geçmesi için boş alan bulunamadı" />
 		<text name="AD_trafficYield_giveUp" text="karşıdan gelen araç geçemiyor, ne boş alan ne de kavşak bulundu: lütfen müdahale edin" />
@@ -730,6 +740,14 @@
 		<text name="AD_task_go_park" text="Park etmeye gidiliyor" />
 		<text name="AD_task_back_off_spot" text="Yer açmak için geri çekiliyor" />
 		<text name="AD_task_parked_wait" text="Park edildi, çağrı bekleniyor" />
+		<text name="AD_task_parked_wait_leave" text="Park edildi, kök bitkisi hasat makinesinin ayrılması bekleniyor" />
+		<text name="AD_task_below_level_1" text="Yeterince dolu değil" />
+		<text name="AD_task_below_level_2" text="kalkış" />
+		<text name="AD_task_nearest_exit_plan" text="Tarla girişine yol yok, çıkış planlanıyor" />
+		<text name="AD_task_nearest_exit_go" text="Tarla girişine yol yok, tarladan çıkılıyor" />
+		<text name="AD_task_exit_mark_entrance" text="giriş" />
+		<text name="AD_task_exit_mark_nearest" text="en yakın" />
+		<text name="AD_task_no_exit_retry_both" text="Çıkış yolu bulunamadı (giriş ve en yakın), sonraki deneme:" />
 		<text name="AD_task_queued_behind" text="Arkasında sıraya girildi" />
 		<text name="AD_task_waiting_call_short" text="çağrı bekleniyor" />
 		<text name="AD_task_wait_roadside" text="Yol kenarında bekleniyor" />
@@ -746,6 +764,11 @@
 		<text name="AD_task_near" text="Yakınında" />
 		<text name="AD_task_wait_behind" text="arkasına geçmek için bekleniyor" />
 		<text name="AD_task_reverse_by" text="Geri gidiliyor" />
+		<text name="AD_task_back_blocked" text="Geri gidemiyor, arkada engel var" />
+		<text name="AD_task_retry_in" text="yeni deneme:" />
+		<text name="AD_task_exit_aside_left" text="Engelin solundan geçiyor, tarladan çıkıyor" />
+		<text name="AD_task_exit_aside_right" text="Engelin sağından geçiyor, tarladan çıkıyor" />
+		<text name="AD_task_exit_no_side" text="Önde engel var, yanından geçecek yer yok" />
 		<text name="AD_task_tracks_open_angle" text="açıyı açmak için izleri takip edilerek" />
 		<text name="AD_task_band_turn_rescue" text="Şerit içinde U dönüşü (yedek yöntem)" />
 		<text name="AD_task_clear_way_for" text="Yol açılıyor:" />

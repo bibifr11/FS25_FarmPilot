@@ -233,6 +233,31 @@ function B.obstacleAt(x, z, half, high, skipPlants)
     return nil
 end
 
+-- [FP-DEBUT outil-place-capteur] coin en Strict : l'outil (jamais le tracteur) peut-il passer hors du champ en (x, z) ?
+-- Oui si le sol est lisible, sans culture en croissance ni eau ; les objets fixes sont sondés ensuite par le contrôle
+-- (FPManeuverCheck.obstacle). Lecture impossible = non.
+function B.toolRoom(x, z)
+    if overlapBox == nil or CollisionFlag == nil or ADFieldPark == nil or ADFieldPark.hasGrowingCrop == nil or terrainY(x, z) == nil then
+        return false
+    end
+    local ok, crop = call(ADFieldPark.hasGrowingCrop, x, z)
+    return ok == true and crop ~= true and not B.isWater(x, z)
+end
+
+-- même réponse, gardée par case de 0,5 m
+function B.toolRoomCached()
+    local seen = {}
+    return function(x, z)
+        local gx, gz = math.floor(x * 2), math.floor(z * 2)
+        local key = gx * 1000000 + gz
+        if seen[key] == nil then
+            seen[key] = B.toolRoom((gx + 0.5) / 2, (gz + 0.5) / 2)
+        end
+        return seen[key]
+    end
+end
+-- [FP-FIN outil-place-capteur]
+
 -- (01/12) sonde d'obstacles d'une vigne : même chose sans les pieds de vigne ; f = sonde de base (x, z, half, high)
 function B.vineProbe(f)
     if type(f) ~= "function" then

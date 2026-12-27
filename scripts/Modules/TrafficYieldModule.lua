@@ -37,7 +37,7 @@
 --
 -- Branché par : Specialization.lua (ADTrafficYieldModule:new, vehicle.ad.trafficYieldModule),
 -- DrivePathModuleObstacles.lua (handle à chaque image, côté serveur, dans ADDrivePathModule:handleDrivingModules),
--- TaskModule.lua (getWaitInfo, texte du HUD). L'état du module et ses outils (getPosition, getTrainExtents, getWidth,
+-- TaskModule.lua (getWaitInfo, withTaskText, texte du HUD). L'état du module et ses outils (getPosition, getTrainExtents, getWidth,
 -- overlapHit, reverseTowards, resyncWayPoints…) servent aussi à FieldParkModule, AvoidModule, IntersectionModule,
 -- ApproachModule, ObstacleDetourModule, DrivePathModuleStuck, BandTurnModule, PathFinderModulePark/Guided,
 -- WaitForCallTask*, DriveToDestinationTaskArrival, CatchCombinePipeTaskClear, FollowCombineTaskChopperUTurn et
@@ -650,7 +650,8 @@ end
 -- Texte d'état (28/10) : ce que le véhicule attend et pour qui (HUD)
 -- ------------------------------------------------------------------------------------------------------------
 -- what the vehicle waits for, or the manoeuvre it drives for another one, as an AutoDrive text ($l10n_ keys and names);
--- nil when it just drives. ADTaskModule shows it instead of the text of the task while it lasts
+-- nil when it just drives. ADTaskModule shows it instead of the text of the task while it lasts ; second valeur vraie :
+-- avec le texte de la tâche (withTaskText)
 function ADTrafficYieldModule.getWaitInfo(vehicle)
     if vehicle == nil or vehicle.ad == nil then
         return nil
@@ -709,6 +710,12 @@ function ADTrafficYieldModule.getWaitInfo(vehicle)
                 return waitFor(partner, "toPark")
             end
         end
+        -- 27/12: the passer backs up, then drives beside the vehicle parked for it
+        local avoid = vehicle.ad.avoidModule
+        local passed = avoid ~= nil and avoid.getPassedPartner ~= nil and avoid:getPassedPartner() or nil
+        if passed ~= nil and (avoid:isControlling() or not stopped) then
+            return doing(avoid:isControlling() and "backToPass" or "passBeside", passed)
+        end
         if m.anticipationHoldFor ~= nil and stopped then
             return waitFor(m.anticipationHoldFor, "toPass")
         end
@@ -728,7 +735,7 @@ function ADTrafficYieldModule.getWaitInfo(vehicle)
     if c ~= nil and c.holding and c.lastReason ~= nil then
         return "$l10n_AD_ty_crossing; " .. tostring(c.lastReason)
     end
-    -- queue behind another AutoDrive vehicle
+    -- arrêté derrière un autre véhicule conduit par le mod : qui doit libérer le passage
     local am = vehicle.ad.approachModule
     if stopped and am ~= nil and am.shouldStop ~= nil and am:shouldStop() then
         local hit = am:getHit()
@@ -741,7 +748,24 @@ function ADTrafficYieldModule.getWaitInfo(vehicle)
         if name == "?" and hit ~= nil and hit.name ~= nil then
             name = tostring(hit.name)
         end
-        return "$l10n_AD_ty_queue; " .. name
+        return "$l10n_AD_ty_queue; " .. name .. " $l10n_AD_ty_queue_end;", true
     end
     return nil
+end
+
+-- 27/12 : « Fait la file derrière X » ne disait ni où va l'engin ni ce qu'il attend. Le texte de la tâche reste, avec
+-- l'attente. L'ATH empile les parties de bas en haut : la tâche, ajoutée en dernier, se lit au-dessus de l'attente.
+-- Tâche garée ou en calcul : son texte seul, ce n'est pas l'autre véhicule qui la retient
+local STILL_TEXTS = {"^%$l10n_AD_task_plan", "^%$l10n_AD_task_nearest_exit_plan", "^%$l10n_AD_task_fpField_plan", "^%$l10n_AD_task_parked_wait",
+    "^%$l10n_AD_task_loaded_wait", "^%$l10n_AD_task_below_level", "^%$l10n_AD_task_full_parked", "^%$l10n_AD_task_no_[%a_]*retry"}
+function ADTrafficYieldModule.withTaskText(waitInfo, taskInfo)
+    if taskInfo == nil or taskInfo == "" then
+        return waitInfo
+    end
+    for _, pattern in ipairs(STILL_TEXTS) do
+        if string.find(taskInfo, pattern) ~= nil then
+            return taskInfo
+        end
+    end
+    return waitInfo .. " - " .. taskInfo
 end

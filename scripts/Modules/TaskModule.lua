@@ -61,6 +61,7 @@ function ADTaskModule:setCurrentTaskFinished(stoppedFlag)
 
     if self.activeTask ~= nil then
         self:onTaskChange()
+        if ADFoldGuard ~= nil then FarmPilotCall(ADFoldGuard.beforeRoadTask, self.vehicle, self.activeTask) end -- plein ou atelier : outil replié avant de partir, voir AutoDriveFoldGuard.lua
         self.activeTask:setUp()
         self.currentMode = self.vehicle.ad.stateModule:getCurrentMode()
     end
@@ -100,9 +101,9 @@ function ADTaskModule:update(dt)
         -- 28/10 18:28: while it waits (two-way track, red points, queue) or manoeuvres for another vehicle, the HUD says
         -- what for and for whom instead of the text of the task
         if ADTrafficYieldModule ~= nil and ADTrafficYieldModule.getWaitInfo ~= nil then
-            local ok, waitInfo = FarmPilotCall(ADTrafficYieldModule.getWaitInfo, self.vehicle)
+            local ok, waitInfo, withTask = FarmPilotCall(ADTrafficYieldModule.getWaitInfo, self.vehicle)
             if ok and waitInfo ~= nil then
-                taskInfo = waitInfo
+                taskInfo = withTask and ADTrafficYieldModule.withTaskText(waitInfo, taskInfo) or waitInfo
             end
         end
         if self.lastTaskInfo ~= taskInfo then
@@ -120,6 +121,7 @@ function ADTaskModule:update(dt)
         end
         
         if self.activeTask ~= nil then
+            if ADFoldGuard ~= nil then FarmPilotCall(ADFoldGuard.beforeRoadTask, self.vehicle, self.activeTask) end -- plein ou atelier : outil replié avant de partir, voir AutoDriveFoldGuard.lua
             self.activeTask:setUp()
             self.currentMode = self.vehicle.ad.stateModule:getCurrentMode()
         end

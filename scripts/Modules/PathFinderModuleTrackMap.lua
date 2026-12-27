@@ -26,7 +26,8 @@
 --     RESCAN_MS pour ajouter le sol récolté depuis (mise à jour permanente).
 --   - pas sauvegardée : refaite au rechargement (scan + traces).
 --   - version privée seulement (traces privées allumées, ADTraces.isOn) : la carte est écrite dans
---     logs_test/releves/carte_passages_champ<N>.csv (x;z;sorte : T trace, R récolté, C culture), au plus toutes les
+--     logs_test/releves/carte_passages_champ<N>.csv (x;z;sorte : T trace, R récolté, C culture,
+--     M machine, B benne, P place refusée sous le bras), au plus toutes les
 --     DUMP_MS, pour la voir (image faite hors jeu). Rien chez les joueurs.
 -- Logs : lignes [AD-Fin] (section bennes).
 -- ============================================================================================================
@@ -174,6 +175,7 @@ function ADTrackMap.startScan(field, x, z)
     local c = ADTrackMap.SCAN_CELL
     scan = {outline = fieldObj, minIx = math.floor(outline.minX / c), maxIx = math.ceil(outline.maxX / c),
         minIz = math.floor(outline.minZ / c), maxIz = math.ceil(outline.maxZ / c), harvested = {}, cropKeys = {}, crop = 0, ok = 0, pass = 0}
+    ADOneGround.widenScan(scan, field) -- [FP benne-champs-reunis] champs du même sol : un seul scan
     scan.ix, scan.iz = scan.minIx, scan.minIz
     ADTrackMap.scans[field] = scan
     print(string.format("[AD-Fin] carte des passages : champ %s sans trace, scan du champ lance (%d x %d cases de %d m)",
@@ -198,8 +200,8 @@ function ADTrackMap.scanStep()
             if not scan.harvested[key] then
                 budget = budget - 1
                 local x, z = ix * c + c / 2, iz * c + c / 2
-                if PathFinderModule.getFieldAtPosition(x, z) == scan.outline and PathFinderModule.getMapOnFieldAt(x, z) then
-                    if PathFinderModule.getMapCropAt(x, z) ~= 0 then
+                if ADOneGround.inScan(scan, x, z, field) and PathFinderModule.getMapOnFieldAt(x, z) then -- [FP benne-champs-reunis]
+                    if PathFinderModule.getMapCropAt(x, z) ~= 0 and not ADOtherStage.isHarvested(x, z) then
                         scan.crop = scan.crop + 1
                         scan.cropKeys[#scan.cropKeys + 1] = key
                     else
@@ -265,6 +267,7 @@ function ADTrackMap.dump(field)
             lines[#lines + 1] = string.format("%.1f;%.1f;C", ix * c + c / 2, iz * c + c / 2)
         end
     end
+    ADOneGround.dumpVehicles(lines, field) -- [FP benne-champs-reunis]
     local f = createFile(dir .. "carte_passages_champ" .. tostring(field) .. ".csv", FileAccess.WRITE)
     if f ~= nil and f ~= 0 then
         fileWrite(f, table.concat(lines, "\n") .. "\n")

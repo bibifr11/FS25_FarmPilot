@@ -220,11 +220,11 @@ end
 
 local baseStayParked = WaitForCallTask.stayParked
 function WaitForCallTask:stayParked(module)
-    self.fpStay = nil
+    self.fpStay, self.fpMachineHere = nil, nil
     if self.loaded then
         local ok, spot, why = pcall(ADFieldPark.stayPlace, self.vehicle)
         if ok and spot ~= nil then
-            self.fpStay = true
+            self.fpStay, self.fpMachineHere = true, true -- texte : la machine n'est pas encore partie (WaitForCallTaskNextPass.lua)
             self.parkedSpot = spot
             ADFieldPark.setParked(self.vehicle, spot, false)
             print(string.format("[AD-File] %s: pas pleine : je reste ici (%.0f,%.0f) jusqu'au prochain appel de %s", vname(self.vehicle), spot.x, spot.z, vname(spot.harvester)))

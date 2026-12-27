@@ -47,7 +47,7 @@ local function otherFieldAt(x, z, field, area)
         return nil
     end
     local f = PathFinderModule.getFieldAtPosition(x, z)
-    if field ~= nil and f ~= nil and f ~= field then
+    if field ~= nil and f ~= nil and f ~= field and not ADOneGround.same(f, field) then -- [FP benne-champs-reunis]
         return string.format("autre champ (%s)", tostring(fieldIdAt(x, z) or "?"))
     end
     if area ~= nil and PathFinderModule.isInFieldArea ~= nil and not PathFinderModule.isInFieldArea(area, x, z) then

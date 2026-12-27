@@ -307,7 +307,7 @@ function FH.updatePipe(task, h)
     local now = io:now()
     local d = io:unloaderDistance()
     local reason = nil
-    if PK() ~= nil and PK().inPocket(task) then
+    if PK() ~= nil and PK().inPocket(task, true) then
         reason = "poche"
     elseif h.waiting and not h.noPlace then
         reason = "trémie pleine"
@@ -369,6 +369,7 @@ function FH.update(task, h, dt)
     end
     -- (18/11) poche / recul de côté : la manœuvre prend l'image (FieldWorkTaskPocket.lua)
     local taken = PK() ~= nil and PK().update(task, h, dt)
+    io.waitsFull = h.waiting == true -- [FP goulotte-pleine-sans-place] lu par FieldWorkTaskPipeFold.lua
     FH.updatePipe(task, h)
     if taken then
         return true
@@ -411,6 +412,7 @@ function FH.update(task, h, dt)
         if FH.keepForUnloader(task, h, benne, benneName, bennePlace) then
             stay = true -- [FP arracheuse-videe-jusqu-au-bout]
         end
+        stay = FieldWorkTaskFullStop.keepUntilEmpty(task, h) or stay
         if stay then
             h.stats.waitMs = h.stats.waitMs + (dt or 0)
             if now - (h.waitLogged or 0) >= FH.FULL_LOG_GAP then
@@ -472,7 +474,7 @@ function FH.update(task, h, dt)
         return false
     end
     if full then
-        if task:inManeuver() then
+        if task:inManeuver() and not FieldWorkTaskFullStop.stopNow(task) then
             if not h.pending then
                 h.pending = true
                 h.savedEmptyPending = task.emptyPending
@@ -802,6 +804,9 @@ end
 
 -- dans une manœuvre de bout de rang : le rang suivant (coupe baissée jusqu'à sa levée) remplirait la trémie
 function FH.rowTooLong(task, h)
+    if task.an ~= nil and FieldWorkTaskFullStop.beforeCorner(task, h) then
+        return true
+    end
     if h.fhRate == nil or h.fhRate <= 0 or h.fill == nil or not task:inManeuver() or task.wps == nil or task.an == nil then
         return false
     end
@@ -880,6 +885,9 @@ if FieldWorkTask ~= nil then
             return "Trémie pleine : attend une benne"
         end
         if self.harvest ~= nil and PK() ~= nil and PK().isActive(self) then
+            if self.harvest.pocket ~= nil and self.harvest.pocket.kind == "degage" then
+                return PK().isWaiting(self) and "Place dégagée : attend une benne" or "Dégage la place pour la benne"
+            end
             return PK().isWaiting(self) and "Poche : attend une benne" or "Poche de vidage"
         end
         return baseInfo(self)

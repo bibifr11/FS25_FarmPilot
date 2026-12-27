@@ -12,16 +12,18 @@
 --      AHEAD_MIN m au moins, dans le sens de marche) : toujours, même si une benne attend (jamais de vidage dans un
 --      arbre) ;
 --   2) bout ou milieu du tapis déplié hors du contour du champ (1er tour, bordure) : sauf si la récolte veut vider
---      (benne là, vidage en cours) ;
+--      (benne là, vidage en cours, ou machine arrêtée trémie pleine) ;
 -- - déplié quand plus aucune raison depuis FREE_MS ;
 -- - pendant le repli, la place du tapis est lue sur sa position dépliée (GM:pipePlace ; GM:pipeBar aussi, sauf bras trouvé
 --   par son nom, dont le capteur suit le vrai bras) : capteurs,
 --   place de la benne et écart restent ceux d'avant ;
 -- - tâche arrêtée ou finie : tapis remis déplié ;
 -- - tapis à plusieurs états dans le jeu : rien ici (le jeu le rentre, FieldWorkTaskPipe.lua) ;
+-- - bras à un seul état sans noeud déclaré (Ventor 4150, OptiTraxx) : cherché par son nom, relevé pendant tout le 1er
+--   tour tant qu'aucune benne n'est proche, donc aussi après chaque vidage de ce tour ;
 -- - journal [FP-Plan] : pièces du tapis (une fois par machine), repli / dépli et pourquoi, hauteur du bout atteinte.
 --
--- Branché par : enveloppes posées au chargement de ce fichier sur FieldWorkTaskGame:drive et :pipeBar,
+-- Branché par : enveloppes posées au chargement de ce fichier sur FieldWorkTaskGame:drive, :hold et :pipeBar,
 -- FieldWorkTask:abort. Chargé par register.lua après FieldWorkTaskPipe.lua.
 -- ============================================================================================================
 
@@ -96,6 +98,48 @@ local function armFoot(h)
     return foot
 end
 
+-- [FP-DEBUT bras-un-seul-etat]
+-- (26/12, OptiTraxx champ 27, 18:32:05 : « goulotte rentrée », bras encore sorti à 18:32:43 : le jeu ne lui donne qu'un
+-- état, sans noeud déclaré, et le bras n'était cherché par son nom que si la coupe est loin devant, comme sur la Ventor)
+-- Sur l'OptiTraxx le pied du bras est aussi l'outil mobile qui règle sa hauteur pour la benne (RootHarvesterArm.lua) :
+-- ad.fpArmFold = bras relevé ici, le réglage de hauteur attend, et la voie de la benne se lit sur le bras déplié.
+-- outil mobile du jeu, réglable, sur ce noeud ; nil si aucun
+local function footTool(h, foot)
+    local spec = h.spec_cylindered
+    local tools = foot ~= nil and spec ~= nil and spec.nodesToMovingTools or nil
+    local t = type(tools) == "table" and tools[foot] or nil
+    return t ~= nil and t.rotSpeed ~= nil and t or nil
+end
+
+-- fn(...) avec le bras relevé f remis déplié le temps de la lecture (même image, rien n'est affiché)
+local function unfolded(f, fn, ...)
+    if f == nil or f.node == nil or not entityExists(f.node) then
+        return fn(...)
+    end
+    local x, y, z, w = getQuaternion(f.node)
+    setQuaternion(f.node, f.q0[1], f.q0[2], f.q0[3], f.q0[4])
+    local ok, r = pcall(fn, ...)
+    setQuaternion(f.node, x, y, z, w)
+    if not ok then
+        error(r, 0)
+    end
+    return r
+end
+FD.unfolded = unfolded
+
+-- le bras relevé f a bougé : son vérin le suit ; done = remis déplié, le réglage de hauteur reprend
+local function toolMoved(f, done)
+    local h = f.machine
+    if f.tool == nil or h == nil then
+        return
+    end
+    safe(h.setMovingToolDirty, h, f.node)
+    if h.ad ~= nil then
+        h.ad.fpArmFold = not done and f or nil
+    end
+end
+-- [FP-FIN bras-un-seul-etat]
+
 -- bras déplié pour de bon (animation de dépliage finie)
 local function armOpen(h)
     if h.getIsUnfolded ~= nil then
@@ -116,15 +160,16 @@ function GM:pipeFoldAble()
     local h = self.harvester ~= nil and self:harvester() or nil
     local sp = h ~= nil and h.spec_pipe or nil
     local n1 = sp ~= nil and type(sp.nodes) == "table" and sp.nodes[1] ~= nil and sp.nodes[1].node or nil
-    if n1 == nil and sp ~= nil and self.longFront ~= true then
+    local nStates = sp ~= nil and tonumber(sp.numStates or (type(sp.pipeStates) == "table" and #sp.pipeStates)) or nil
+    if n1 == nil and sp ~= nil and self.longFront ~= true and (nStates == nil or nStates > 1) then -- [FP bras-un-seul-etat]
         return false -- [FP ventor-bras-1er-tour] coupe pas encore mesurée (premières images) : relu plus tard
     end
-    if n1 == nil and sp ~= nil and self.longFront == true then -- [FP ventor-bras-1er-tour]
+    local root = ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(self.vehicle, false) == true
+    if n1 == nil and sp ~= nil and (self.longFront == true or root) then -- [FP ventor-bras-1er-tour] [FP bras-un-seul-etat]
         n1 = armFoot(h)
         self.pipeFoldArm = n1
+        self.pipeFoldTool = footTool(h, n1)
     end
-    local nStates = sp ~= nil and tonumber(sp.numStates or (type(sp.pipeStates) == "table" and #sp.pipeStates)) or nil
-    local root = ADFieldWorkMode ~= nil and ADFieldWorkMode.isRootHarvester ~= nil and ADFieldWorkMode.isRootHarvester(self.vehicle, false) == true
     self.pipeFoldOk = root and n1 ~= nil and n1 ~= 0 and entityExists(n1) and nStates ~= nil and nStates <= 1 and rootOf(h) ~= nil
     if root then
         local parts = {}
@@ -189,6 +234,9 @@ end
 function GM:pipeFoldSet(f, a)
     local x, y, z, w = qAxis(f.ax, f.ay, f.az, a)
     setQuaternion(f.node, qMul(x, y, z, w, f.q0[1], f.q0[2], f.q0[3], f.q0[4]))
+    if a ~= f.angle then
+        toolMoved(f) -- [FP bras-un-seul-etat]
+    end
     f.angle = a
 end
 
@@ -231,7 +279,7 @@ function GM:pipeFoldStart(why)
     -- sens réel autour de l'axe dans le parent : vérifié sur le bout (petit essai)
     local x0, y0, z0, w0 = getQuaternion(n1)
     self.pipeFold = { node = n1, root = root, bar0 = bar, q0 = { x0, y0, z0, w0 }, ax = ax, ay = ay, az = az, angle = 0,
-        target = sgn * turn, why = why, since = g_time or 0, tip0 = dy }
+        target = sgn * turn, why = why, since = g_time or 0, tip0 = dy, machine = h, tool = self.pipeFoldTool } -- [FP bras-un-seul-etat]
     local f = self.pipeFold
     local dn = AutoDrive ~= nil and AutoDrive.getDischargeNode ~= nil and safe(AutoDrive.getDischargeNode, h) or nil
     if dn ~= nil and dn ~= 0 then
@@ -253,6 +301,7 @@ function GM:pipeFoldReset(why)
     end
     if entityExists(f.node) then
         setQuaternion(f.node, f.q0[1], f.q0[2], f.q0[3], f.q0[4])
+        toolMoved(f, true) -- [FP bras-un-seul-etat]
     end
     self.pipeFold = nil
     log("%s : tapis de vidange remis déplié (%s)", tostring(self.vehicle ~= nil and self.vehicle:getName() or "?"), tostring(why))
@@ -323,6 +372,7 @@ function GM:pipeFoldUpdate()
                 end
             end
             if a == 0 and f.unfolding then
+                toolMoved(f, true) -- [FP bras-un-seul-etat]
                 self.pipeFold = nil
                 log("%s : tapis de vidange DÉPLIÉ (%s)", tostring(self.vehicle:getName()), tostring(f.unfoldWhy))
                 return
@@ -338,7 +388,9 @@ function GM:pipeFoldUpdate()
         return
     end
     local why, hard = self:pipeFoldReason(bar, root)
-    local unload = self.pipeWanted == true or (self.isDischarging ~= nil and self:isDischarging())
+    -- [FP goulotte-pleine-sans-place] pleine et arrêtée, même sans place dégagée : bras sorti, une benne amenée par le joueur est remplie
+    local full = self.waitsFull == true
+    local unload = full or self.pipeWanted == true or (self.isDischarging ~= nil and self:isDischarging())
     if why ~= nil and not hard and unload then
         why = nil -- la benne est là : vidage
     end
@@ -361,7 +413,7 @@ function GM:pipeFoldUpdate()
         f.freeAt = f.freeAt or now
         if now - f.freeAt >= FD.FREE_MS then
             f.unfolding = true
-            f.unfoldWhy = unload and "benne là, vidage" or "place du tapis libre et dans le champ"
+            f.unfoldWhy = full and "trémie pleine, machine arrêtée" or unload and "benne là, vidage" or "place du tapis libre et dans le champ"
             f.moveAt = now
         end
     end
@@ -387,8 +439,7 @@ if not FD.wrapped then
         end
     end
     -- [FP-FIN ventor-bras-1er-tour]
-    local baseDrive = GM.drive
-    function GM:drive(dt, ...)
+    local function foldTick(self)
         local ok, err = pcall(self.pipeFoldUpdate, self)
         if not ok and not self.pipeFoldErr then
             self.pipeFoldErr = true
@@ -396,8 +447,28 @@ if not FD.wrapped then
             pcall(self.pipeFoldReset, self, "erreur")
             log("tapis de vidange : repli coupé, erreur (%s)", tostring(err))
         end
+    end
+    local baseDrive = GM.drive
+    function GM:drive(dt, ...)
+        foldTick(self)
         return baseDrive(self, dt, ...)
     end
+    -- [FP-DEBUT goulotte-machine-arretee]
+    -- machine arrêtée (attente du dégagement, trémie pleine) : un bras déjà relevé finit son mouvement et redescend pour
+    -- vider. Un relevage ne commence jamais ici : dépliage de départ ou repli pour la route en cours, le jeu bouge le bras
+    local baseHold = GM.hold
+    if baseHold ~= nil then
+        function GM:hold(dt, ...)
+            if self.pipeFold ~= nil then
+                local h = safe(self.harvester, self)
+                if h ~= nil and armOpen(h) then
+                    foldTick(self)
+                end
+            end
+            return baseHold(self, dt, ...)
+        end
+    end
+    -- [FP-FIN goulotte-machine-arretee]
 
     if FieldWorkTask ~= nil then
         local baseAbort = FieldWorkTask.abort

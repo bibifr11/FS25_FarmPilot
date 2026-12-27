@@ -218,7 +218,7 @@ function ExitFieldTask:startExitPlanning()
         self.entranceTries = (self.entranceTries or 0) + 1
         -- (15/11, champ 77) benne de moissonneuse : sortie TOUJOURS par l'entrée du champ, jamais au plus court, sauf
         -- réglage « Sortie de champ » sur « Le plus proche » ; pas de trajet : elle attend et réessaie l'entrée
-        if ExitFieldTask.entranceOnly(self.vehicle) then
+        if ExitFieldTask.entranceOnly(self.vehicle) and not ADNearestExit.allowed(self) then
             print(string.format("[AD-Exit] %s: sortie toujours par l'entree du champ (point %s), pas de trajet pour l'instant (essai %d), nouvel essai dans %d s", tostring(self.vehicle:getName()), tostring(self.candidates[1].wp.id), self.entranceTries, ExitFieldTask.RETRY_DELAY / 1000))
             self.candidates = nil
             self.retryDelay = ExitFieldTask.RETRY_DELAY

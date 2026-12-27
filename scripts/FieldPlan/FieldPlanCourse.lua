@@ -383,7 +383,7 @@ function C.build(job, d, input, tick)
     local w = v.width
     local hov = v.headlandOverlap or 0
     local ov = v.overlap or 0
-    local outer = tonumber(input.outerOverlap) or 0
+    local outer = tonumber(input.outerOverlap) or (FPPlanHeadlands ~= nil and FPPlanHeadlands.OUTER_OVERLAP) or 0 -- pas réglé : 0,2 m, comme les autres machines
     local nRings = math.max(0, math.floor(tonumber(input.headlandCount) or 0)) -- réglage du joueur, sans minimum
     local clockwise = d.clockwise
     if FPPlanDirection ~= nil and d.dirMode == FPPlanDirection.AUTO and FPPlanHarvest ~= nil and FPPlanHarvest.side(input) ~= nil then

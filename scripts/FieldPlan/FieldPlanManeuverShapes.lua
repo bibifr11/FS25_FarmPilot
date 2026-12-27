@@ -345,6 +345,32 @@ function S.cornerClose(P1, d0, P2, d1, mid, r)
 end
 -- [FP-FIN arracheuse-coin-formes]
 
+-- [FP-DEBUT angle-par-dehors] angle rentrant (bord au creux du virage) sans grande boucle dans le champ : recul droit
+-- dans ses traces, virage en avant par l'extérieur (écart du bord, grand arc, retour en ligne), recul droit
+-- jusqu'à l'angle. out : le virage passe à cette distance (m) du sommet, côté champ ; lean (rad) : + = écart plus petit
+-- sur le côté fini (recul plus court) et plus grand sur l'autre, - = l'inverse ; rr : rayon de l'écart et du retour
+-- (grand = départ doux, l'arrière de l'outil ne part pas vers le bord) ; align : droite en avant avant de reculer.
+-- Renvoie segs ou nil + raison
+function S.cornerOuter(P1, d0, P2, d1, r, out, lean, rr, align)
+    local th = abs(atan2(d0.x * d1.z - d0.z * d1.x, dot(d0.x, d0.z, d1.x, d1.z)))
+    local e1 = max(0, r - (r - out) * sin((PI - th) / 2 + lean)) -- écart à la ligne finie, au plus loin
+    local e2 = max(0, r - (r - out) * sin((PI - th) / 2 - lean)) -- écart à la ligne suivante
+    if max(e1, e2) > r + rr then
+        return nil, "virage trop serré"
+    end
+    local a1, a2 = math.acos(1 - e1 / (r + rr)), math.acos(1 - e2 / (r + rr))
+    local mid = S.append({}, { S.arc(-1, a1, false, rr), S.arc(1, th + a1 + a2), S.arc(-1, a2, false, rr), S.line(align) })
+    local segs, s, b = S.cornerClose(P1, d0, P2, d1, mid, r)
+    if segs == nil then
+        return nil, s
+    end
+    if s > 0 or b > 0 then
+        return nil, "pas de recul"
+    end
+    return segs
+end
+-- [FP-FIN angle-par-dehors]
+
 -- boucle 270° : avance s1, tour complet du côté opposé au virage (2 pi - angle), arrivée sur la ligne de la passe
 -- suivante puis avance jusqu'à P2, ou plus loin si l'entrée droite manque (l'outil baisse alors plus tard).
 -- Si la boucle devait commencer avant P1 (outil traîné long), elle commence plus tôt : l'outil lève avant le coin.

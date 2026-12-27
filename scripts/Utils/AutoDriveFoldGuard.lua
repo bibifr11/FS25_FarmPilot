@@ -37,6 +37,10 @@
 -- « pas de mise à jour des tâches, arrêter le véhicule » tant qu'il retient le départ.
 -- ============================================================================================================
 
+-- (26/12) Plein ou atelier lancé sans arrêt du chauffeur (réservoir bas à la fin du plan, ou pendant le travail) : le
+-- repli n'était demandé qu'au démarrage du chauffeur (startAutoDrive), le tracteur partait sur la route outil déplié.
+-- Le même contrôle qu'au démarrage est redemandé au départ de ces tâches (ADFoldGuard.beforeRoadTask).
+
 ADFoldGuard = {}
 
 -- ------------------------------------------------------------------------------------------------------------
@@ -195,6 +199,61 @@ function ADFoldGuard.isFieldTask(task)
         end
     end
     return false
+end
+
+-- tâches qui quittent le champ sans repasser par le démarrage du chauffeur
+ADFoldGuard.ROAD_TASKS = {"RefuelTask", "RepairTask", "ExitFieldTask"}
+
+function ADFoldGuard.isRoadTask(task)
+    local mt = task ~= nil and getmetatable(task) or nil
+    local class = mt ~= nil and mt.__index or nil
+    if class == nil then
+        return false
+    end
+    for _, name in ipairs(ADFoldGuard.ROAD_TASKS) do
+        if rawget(_G, name) == class then
+            return true
+        end
+    end
+    return false
+end
+
+-- outil repliable encore déplié (mêmes exceptions que le contrôle du démarrage : presse et ramasseuse, machine pleine
+-- que le jeu refuse de replier)
+function ADFoldGuard.isToolUnfolded(objects)
+    for _, object in pairs(objects) do
+        local spec = object.spec_foldable
+        if spec ~= nil and spec.foldingParts ~= nil and #spec.foldingParts > 0 and object.spec_baler == nil and object.spec_baleLoader == nil
+            and not AutoDrive.isVehicleFolded(object) then
+            local ok, full = FarmPilotCall(ADFoldGuard.filledNoFold, object)
+            if not (ok and full) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- (hook ADTaskModule, juste avant setUp de la nouvelle tâche) mode Autonome, outil encore déplié : repli demandé, le
+-- départ est retenu par ADFoldGuard.update dès l'image suivante. Réglage « Replier les outils » = non : rien.
+function ADFoldGuard.beforeRoadTask(vehicle, task)
+    local ad = vehicle.ad
+    if not ADFoldGuard.isRoadTask(task) or ad.stateModule:getMode() ~= AutoDrive.MODE_AUTONOMOUS
+        or AutoDrive.getSetting("FoldImplements", vehicle) ~= true then
+        return false
+    end
+    local objects = AutoDrive.getAllImplements(vehicle, true) or {}
+    if not ADFoldGuard.isToolUnfolded(objects) then
+        return false
+    end
+    AutoDrive.resetFoldState(vehicle)
+    local seen = {}
+    for _, object in pairs(objects) do
+        seen[object] = true
+    end
+    print(string.format("[AD-Repli] %s: depart vers la route avec l'outil deplie : repli d'abord (%s)", ADFoldGuard.nameOf(vehicle),
+        ADFoldGuard.describe({parts = seen})))
+    return true
 end
 
 -- (21/11) tâche de tassage au silo (SiloCompactorTask.lua) : outils dépliés par la tâche

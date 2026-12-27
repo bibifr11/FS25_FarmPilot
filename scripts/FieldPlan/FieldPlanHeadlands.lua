@@ -42,6 +42,9 @@
 --   arrondi au moins au décalage du tour (arc centré sur le sommet du champ : tours concentriques, pas de bande oubliée).
 -- - (18/12) tour 2 collé au bord intérieur réel du 1er tour (débord compris) : plus de liseré de 0,1 m entre les deux.
 --
+-- - (26/12) tour entier : si l'arrondi au rayon coupe une poche, une pointe ou un passage, ou sort du champ, le tour
+--   suit le bord en entier (H.cutsTrack) ; virage de plus de WHOLE_CORNER_DEG ou sans place pour l'arrondi = coin droit.
+--
 -- Branché par : FieldPlanGenerator.lua (table globale FPPlanHeadlands).
 -- ============================================================================================================
 
@@ -78,7 +81,9 @@ end
 -- chacun recevait une manœuvre de coin pour un virage net de 5°. Ici : deux sommets voisins de sens contraires,
 -- arête plus courte que leurs deux arrondis au rayon, virage net sous FLAT_DEG -> un seul sommet (croisement des
 -- deux côtés, au plus à une arête + un rayon du milieu, sinon le milieu). Renvoie le polygone et le nombre fusionné.
-function H.flatten(poly, radius)
+-- maxMove : (tour entier) pas de fusion si le sommet obtenu est à plus de maxMove m d'un des deux (pointe gardée)
+-- field (facultatif) : contour du champ, une marche n'est pas fusionnée si le tour en sortait
+function H.flatten(poly, radius, maxMove, field)
     local geo = G()
     local flat = math.rad(H.FLAT_DEG)
     local pts = {}
@@ -110,14 +115,20 @@ function H.flatten(poly, radius)
                         q = { x = ix, z = iz }
                     end
                 end
-                if b.corner or c.corner then
-                    q.corner = true
+                local ok = maxMove == nil or (geo.dist(q, b) <= maxMove and geo.dist(q, c) <= maxMove) -- [FP plan-tour-entier]
+                if ok and field ~= nil then
+                    ok = geo.segInside(field, a, q) and geo.segInside(field, q, d) -- [FP plan-dans-le-champ]
                 end
-                pts[i] = q
-                table.remove(pts, j)
-                merged = merged + 1
-                changed = true
-                break
+                if ok then
+                    if b.corner or c.corner then
+                        q.corner = true
+                    end
+                    pts[i] = q
+                    table.remove(pts, j)
+                    merged = merged + 1
+                    changed = true
+                    break
+                end
             end
         end
     end
@@ -294,7 +305,8 @@ local function sharpPiece(A, Q, B, ccw, radius)
 end
 
 -- coins saillants rapprochés d'un tour fermé fusionnés (même règle que l'ouverture au rayon), sans rien couper
-function H.mergeSharp(poly, radius)
+-- field (facultatif) : contour du champ, deux coins ne sont pas fusionnés si le coin obtenu en sort
+function H.mergeSharp(poly, radius, field)
     local geo = G()
     local q = {}
     for _, p in ipairs(poly) do
@@ -319,7 +331,12 @@ function H.mergeSharp(poly, radius)
             local pu, pv = turn(a, u, v), turn(u, v, b)
             if isConvex(pu) and isConvex(pv) and math.abs(pu) + math.abs(pv) < math.rad(H.SHARP_PAIR_MAX_DEG) then
                 local d = geo.dist(u, v) / (math.tan(math.abs(pu) / 2) + math.tan(math.abs(pv) / 2))
-                if d < radius and d < bestD then
+                local fits = d < radius and d < bestD
+                if fits and field ~= nil then
+                    local X = crossLines(a, u, v, b) -- [FP plan-dans-le-champ]
+                    fits = X ~= nil and geo.segInside(field, a, X) and geo.segInside(field, X, b)
+                end
+                if fits then
                     bestK, bestD = k, d
                 end
             end
@@ -629,6 +646,36 @@ function H.fullRing(path, raw, prevPath, step, radius, boundary, width, index, s
     return path, done, failed
 end
 
+-- [FP-DEBUT plan-tour-entier] (26/12, champ 56, décompacteur 6 m, rayon 11,1 m) l'ouverture du tour au rayon jetait la
+-- poche ouest, sa pointe, et le 1er tour sortait du champ à l'angle rentrant
+H.WHOLE_CORNER_DEG = 45  -- virage plus fermé d'un tour entier : coin droit (point d'arrêt)
+H.WHOLE_STEP = 2         -- m entre deux points comparés
+
+-- true si le tour arrondi (opened) laisse un bout du tracé décalé (loop) à plus d'une largeur d'outil, ou s'en
+-- écarte d'une demi-largeur vers le bord (1er tour : hors du champ) ; + la raison
+function H.cutsTrack(loop, opened, width, tick)
+    local geo = G()
+    for _, p in ipairs(geo.densify(loop, H.WHOLE_STEP, true)) do
+        local d = geo.distToPoly(opened, p.x, p.z)
+        if d > width then
+            return true, string.format("le tour arrondi passe à %.1f m de (%.0f, %.0f)", d, p.x, p.z)
+        end
+    end
+    for _, p in ipairs(geo.densify(opened, H.WHOLE_STEP, true)) do
+        if not geo.inside(loop, p.x, p.z) then
+            local d = geo.distToPoly(loop, p.x, p.z)
+            if d > width / 2 then
+                return true, string.format("le tour arrondi sort de %.1f m vers le bord en (%.0f, %.0f)", d, p.x, p.z)
+            end
+        end
+    end
+    if tick then
+        tick(#loop + #opened)
+    end
+    return false
+end
+-- [FP-FIN plan-tour-entier]
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonctions principales
 -- ------------------------------------------------------------------------------------------------------------
@@ -666,12 +713,30 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             openR = math.min(radius, H.AUTO_GAP_WIDTHS * wv.width)
         end
         local opened, parts = nil, 0
+        local whole = false -- [FP plan-tour-entier]
         if harvest and cornerStyle == "droit" then
             -- [FP plan-pointe-coins-vifs] arracheuse, coins à manœuvre : tour gardé entier (pointes et goulets
             -- compris), seuls les coins saillants rapprochés sont fusionnés comme par l'ouverture
-            sharp = H.mergeSharp(sharp, openR)
+            sharp = H.mergeSharp(sharp, openR, boundary)
         else
             opened, parts = H.open(sharp, openR, tick)
+            -- [FP-DEBUT plan-tour-entier] comparé une fois les marches fusionnées, comme il sera roulé
+            local why = "aucun tour arrondi ne tient"
+            if opened ~= nil then
+                whole, why = H.cutsTrack(sharp, H.flatten(opened, radius), wv.width, tick)
+                if not whole and not geo.loopInside(boundary, (H.flatten(opened, radius, nil, boundary))) then
+                    whole, why = true, "le tour arrondi sort du champ" -- [FP plan-dans-le-champ]
+                end
+            else
+                whole = true
+            end
+            if whole then
+                opened = nil
+                if FPPlan ~= nil and FPPlan.log ~= nil then
+                    FPPlan.log("fourrière %d : tour entier le long du bord, coins droits où l'arrondi ne passe pas (%s)", k, tostring(why))
+                end
+            end
+            -- [FP-FIN plan-tour-entier]
         end
         if opened ~= nil then
             if parts > 1 then
@@ -680,7 +745,7 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             sharp = opened
         end
         local nFlat
-        sharp, nFlat = H.flatten(sharp, radius)
+        sharp, nFlat = H.flatten(sharp, radius, whole and wv.width / 2 or nil, boundary) -- [FP plan-tour-entier]
         if nFlat > 0 and FPPlan ~= nil and FPPlan.log ~= nil then
             FPPlan.log("fourrière %d : %d marche(s) du contour sous %d° fusionnée(s) (pas de coin à manœuvrer)", k, nFlat, H.FLAT_DEG)
         end
@@ -691,6 +756,7 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
             vehicle = wv.vehicle,
             sharp = sharp,
             raw = loop,
+            whole = whole, -- [FP plan-tour-entier]
         }
         -- [FP plan-tour2-colle] (18/12) tour suivant collé au bord intérieur réel de celui-ci : le débord du 1er tour le
         -- décale de OUTER_OVERLAP vers l'extérieur ; compté depuis la largeur seule, il restait un liseré de 0,1 m
@@ -709,6 +775,13 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
         local path, sharp = geo.roundCorners(sh, function(i, convex)
             if convex then
                 local r = radius + extra
+                -- [FP plan-tour-entier] coin fermé d'un tour entier : droit (sauf coins « arrondi » choisis)
+                if ring.whole and cornerStyle ~= "arrondi" then
+                    local a, b, c = sh[(i - 2) % m + 1], sh[i], sh[i % m + 1]
+                    if math.abs(geo.wrap(geo.heading(b, c) - geo.heading(a, b))) > math.rad(H.WHOLE_CORNER_DEG) then
+                        return H.SHARP_RADIUS
+                    end
+                end
                 if fanCorners and ring.index == 1 and FPPlanOrder ~= nil and FPPlanOrder.CORNER_FAN_MIN_DEG ~= nil then
                     -- (21/11, 1.2.0.0) récolte, 1er tour : coin gardé vif quel que soit le réglage « Coins », il est
                     -- fait en éventail (FieldPlanOrder.cornerFan) ; s'il ne passe pas, coin habituel
@@ -761,8 +834,9 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
         local before = rings[ring.index - 1]
         -- [FP plan-pointe-recolte] récolte aussi : le tour mord sur le tour précédent, déjà récolté (champ 56 : la
         -- pointe ouest restait à personne, tours 5 et 6 coupés au goulet)
-        if before ~= nil and before.loopPath ~= nil and ring.raw ~= nil then
+        if before ~= nil and before.loopPath ~= nil and ring.raw ~= nil and not ring.whole then -- [FP plan-tour-entier] déjà entier
             local n, failed
+            local kept = path -- [FP plan-dans-le-champ]
             path, n, failed = H.fullRing(path, ring.raw, before.loopPath, o - before.offset, radius, boundary, ring.width, ring.index,
                 harvest and cornerStyle == "droit") -- [FP plan-pointe-coins-vifs] arracheuse : coins vifs à manœuvre
             -- (28/11) pointe pas faite au rayon avec marge : 2e essai au rayon de l'attelage seul (tour plus serré
@@ -775,6 +849,9 @@ function H.buildField(boundary, widths, radius, clockwise, tick, warnings, corne
                 if n2 > 0 and FPPlan ~= nil and FPPlan.log ~= nil then
                     FPPlan.log("fourrière %d : %d pointe(s) finie(s) au rayon de l'attelage %.1f m (%.1f m avec la marge ne passe pas)", ring.index, n2, tight, radius)
                 end
+            end
+            if n > 0 and not geo.loopInside(boundary, path) and geo.loopInside(boundary, kept) then
+                path, n = kept, 0 -- [FP plan-dans-le-champ] pointe complétée hors du champ : tour d'avant gardé
             end
             ring.loopPath = path
             if n > 0 then

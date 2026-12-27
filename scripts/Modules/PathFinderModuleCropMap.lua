@@ -185,7 +185,8 @@ function PathFinderModule.readCropSample(x, z)
     if PathFinderModule.getFruitRatio(fruitTypeIndex, x - 0.25, z - 0.25, x + 0.25, z - 0.25, x - 0.25, z + 0.25) <= 0 then
         return 0
     end
-    return fruitTypeIndex
+    -- troisième valeur (26/12) : stade, pour les bandes que la machine ne ramasse pas (PathFinderModuleOtherStage.lua)
+    return fruitTypeIndex, nil, ADOtherStage.stageOf(fruit, growthState)
 end
 
 function PathFinderModule.getMapCell(ix, iz)
@@ -198,11 +199,12 @@ function PathFinderModule.getMapCell(ix, iz)
     if cell == nil then
         PathFinderModule.fieldMapCount = PathFinderModule.fieldMapCount + 1
     end
-    cell = {t = now, field = {}, grass = {}}
+    cell = {t = now, field = {}, grass = {}, stage = {}}
     local cx, cz = ix * PathFinderModule.MAP_CELL, iz * PathFinderModule.MAP_CELL
     for k, offset in ipairs(PathFinderModule.MAP_SAMPLE_OFFSETS) do
-        local crop, grass = PathFinderModule.readCropSample(cx + offset[1], cz + offset[2])
+        local crop, grass, stage = PathFinderModule.readCropSample(cx + offset[1], cz + offset[2])
         cell[k] = crop
+        cell.stage[k] = stage
         cell.grass[k] = grass == true
         cell.field[k] = AutoDrive.checkIsOnField(cx + offset[1], 0, cz + offset[2]) == true
         cell.onField = cell.onField or cell.field[k]
@@ -227,13 +229,14 @@ function PathFinderModule.getFineCell(cell, ix, iz)
     local size, step = PathFinderModule.MAP_CELL, PathFinderModule.FINE_STEP
     local n = math.floor(size / step + 0.5)
     local x0, z0 = ix * size - size / 2 + step / 2, iz * size - size / 2 + step / 2
-    local fine = {crop = {}, field = {}, grass = {}, n = n}
+    local fine = {crop = {}, field = {}, grass = {}, stage = {}, n = n}
     for j = 0, n - 1 do
         for i = 0, n - 1 do
             local k = j * n + i + 1
             local x, z = x0 + i * step, z0 + j * step
-            local crop, grass = PathFinderModule.readCropSample(x, z)
+            local crop, grass, stage = PathFinderModule.readCropSample(x, z)
             fine.crop[k] = crop
+            fine.stage[k] = stage
             fine.grass[k] = grass == true
             fine.field[k] = AutoDrive.checkIsOnField(x, 0, z) == true
         end
@@ -377,10 +380,15 @@ function PathFinderModule.getMapCropAt(x, z)
     if crop ~= 0 and PathFinderModule.ignoreIsolatedCrop and PathFinderModule.isIsolatedCrop(x, z) then
         return 0
     end
+    -- (26/12) bande à un autre stade que celui récolté : comptée comme récoltée pour une benne
+    if crop ~= 0 and (ADOtherStage.active or PathFinderModule.ignoreIsolatedCrop) and ADOtherStage.isHarvested(x, z) then
+        return 0
+    end
     return crop
 end
 
--- crop at a position from the map (nearest of the 4 samples of its cell, 0.5 m sample in the border band)
+-- crop at a position from the map (nearest of the 4 samples of its cell, 0.5 m sample in the border band) ; second value :
+-- its stage (PathFinderModuleOtherStage.lua)
 function PathFinderModule.getMapCropRawAt(x, z)
     local size = PathFinderModule.MAP_CELL
     local ix, iz = math.floor(x / size + 0.5), math.floor(z / size + 0.5)
@@ -388,7 +396,7 @@ function PathFinderModule.getMapCropRawAt(x, z)
     local fk = PathFinderModule.getFineIndex(ix, iz, x, z)
     if fk ~= nil then
         local fine = PathFinderModule.getFineCell(cell, ix, iz)
-        return fine.crop[fk]
+        return fine.crop[fk], fine.stage[fk]
     end
     local k = 1
     if x >= ix * size then
@@ -397,7 +405,7 @@ function PathFinderModule.getMapCropRawAt(x, z)
     if z >= iz * size then
         k = k + 2
     end
-    return cell[k]
+    return cell[k], cell.stage[k]
 end
 
 -- (16/11) cells around a position read again at the next use: the tracks a train just left behind it

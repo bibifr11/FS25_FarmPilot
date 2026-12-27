@@ -666,6 +666,146 @@ function G.offsetLeft(poly, d, tick)
 end
 
 -- décalage vers l'intérieur (d > 0) d'un polygone quel que soit son sens
+-- [FP-DEBUT plan-dans-le-champ]
+G.INSIDE_TOL = 0.05   -- m : au ras du bord compte encore comme dedans
+G.INSIDE_STEP = 0.25  -- m entre deux points vérifiés d'un segment
+-- true si tout le segment a-b reste dans le contour (pas seulement ses bouts)
+function G.segInside(poly, a, b)
+    local n = math.max(1, math.ceil(G.dist(a, b) / G.INSIDE_STEP))
+    -- parti de l'intérieur, rien à vérifier avant le premier bord croisé (aucun bord croisé : tout est dedans)
+    local k0 = 0
+    if G.inside(poly, a.x, a.z) then
+        local first = 2
+        local rx, rz = b.x - a.x, b.z - a.z
+        local m = #poly
+        for i = 1, m do
+            local c, d = poly[i], poly[i < m and i + 1 or 1]
+            local sx, sz = d.x - c.x, d.z - c.z
+            local den = rx * sz - rz * sx
+            local qx, qz = c.x - a.x, c.z - a.z
+            if den > 1e-12 or den < -1e-12 then
+                local t, u = (qx * sz - qz * sx) / den, (qx * rz - qz * rx) / den
+                if t > -1e-6 and t < first and u > -1e-6 and u < 1 + 1e-6 then
+                    first = t
+                end
+            elseif math.abs(qx * rz - qz * rx) < 1e-6 then
+                first = 0 -- bord sur la même droite : tout vérifier
+            end
+        end
+        if first > 1 + 1e-6 then
+            return true
+        end
+        k0 = math.max(0, math.floor(first * n) - 1)
+    end
+    for k = k0, n do
+        local x, z = a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n
+        if not G.inside(poly, x, z) and G.distToPoly(poly, x, z, true) > G.INSIDE_TOL then
+            return false
+        end
+    end
+    return true
+end
+
+-- true si tout le contour fermé pts reste dans poly
+function G.loopInside(poly, pts)
+    for i, p in ipairs(pts) do
+        if not G.segInside(poly, p, pts[i % #pts + 1]) then
+            return false
+        end
+    end
+    return true
+end
+
+-- true si le segment a-b garde margin m avec le bord, sauf à moins de near m d'un des deux bouts du chemin (p0, p1)
+function G.segClear(poly, a, b, margin, p0, p1, near)
+    local n = math.max(1, math.ceil(G.dist(a, b)))
+    for k = 0, n do
+        local p = { x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n }
+        if G.dist(p, p0) > near and G.dist(p, p1) > near and G.distToPoly(poly, p.x, p.z, true) < margin - 0.1 then
+            return false
+        end
+    end
+    return true
+end
+
+G.PATH_BIG = 10000 -- points du contour x points du chemin : au-delà, chemin calculé en plusieurs images
+-- f() fait une fois et gardé (calcul étalé sans coroutine : une image peut s'arrêter entre deux morceaux) ; petit
+-- contour, ou hors calcul étalé : appel simple
+G.PATH_STEP = 15    -- points essayés d'un coup, au plus
+local function piece(big, sig, f)
+    if not big or FPPlan == nil or FPPlan.rp == nil then
+        return f()
+    end
+    local ok, res = FPPlan.memoCall(sig, false, f)
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+
+-- chemin de a à b sans sortir du contour, à margin m du bord (demi-largeur de l'outil) sauf près de ses deux bouts :
+-- droit s'il passe, sinon le long du bord à cette distance, par le côté le plus court, puis raccourci là où une droite
+-- passe ; passage trop étroit : moitié de la marge, puis 1 m, puis juste dans le champ
+-- -> points après a (b compris) ; nil si aucun chemin (a ou b hors du champ)
+function G.insidePath(poly, a, b, margin, tick)
+    margin = margin or 0
+    for _, m in ipairs({ margin, margin / 2, 1, 0.3, 0 }) do
+        if m <= margin then
+            local near = 2 * m
+            local function fits(p, q)
+                return G.segInside(poly, p, q) and (m == 0 or G.segClear(poly, p, q, m, a, b, near))
+            end
+            if fits(a, b) then
+                return { b }
+            end
+            -- 0 : le contour lui-même, toujours possible
+            local huge = #poly * #poly > G.PATH_BIG
+            local loops = m == 0 and { poly } or piece(huge, "bord|" .. m, function()
+                return G.offsetInside(poly, m, tick)
+            end)
+            for li, loop in ipairs(loops) do
+                local pts = { a }
+                for _, p in ipairs((G.shortArc(loop, a, b))) do
+                    pts[#pts + 1] = p
+                end
+                pts[#pts + 1] = b
+                local big = #pts * #poly > G.PATH_BIG
+                local out, i, ok = {}, 1, true
+                while i < #pts and ok do
+                    if tick then
+                        tick(#poly)
+                    end
+                    local i0 = i
+                    -- plus loin point visible d'ici, cherché par paquets de G.PATH_STEP points
+                    local j, found = #pts, false
+                    while not found do
+                        local k0 = j
+                        local k = piece(big, string.format("chemin|%s|%d|%d|%d", m, li, i0, k0), function()
+                            local k = k0
+                            while k > i0 and k > k0 - G.PATH_STEP and not fits(pts[i0], pts[k]) do
+                                k = k - 1
+                            end
+                            return k
+                        end)
+                        found = k <= i0 or k > k0 - G.PATH_STEP
+                        j = k
+                    end
+                    ok = j > i
+                    if ok then
+                        out[#out + 1] = pts[j]
+                        i = j
+                    end
+                end
+                if ok then
+                    return out
+                end
+            end
+        end
+    end
+    return nil
+end
+-- [FP-FIN plan-dans-le-champ]
+
 function G.offsetInside(poly, d, tick)
     if G.signedArea(poly) >= 0 then
         return G.offsetLeft(poly, d, tick)

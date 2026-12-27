@@ -78,6 +78,11 @@ local function fieldIdAt(x, z)
     end
     return nil
 end
+-- [FP benne-champs-reunis] champs réunis sur un même sol : un seul numéro
+local gameFieldIdAt = fieldIdAt
+fieldIdAt = function(x, z)
+    return ADOneGround.of(gameFieldIdAt(x, z))
+end
 ADUnloaderOtherField.fieldIdAt = fieldIdAt
 
 local function fieldAtNode(object)
@@ -108,7 +113,7 @@ local function fieldIdFromMarkerName(marker)
     end
     for _, field in pairs(g_fieldManager.fields) do
         if idOf(field) == n then
-            return n
+            return ADOneGround.of(n) -- [FP benne-champs-reunis]
         end
     end
     return nil

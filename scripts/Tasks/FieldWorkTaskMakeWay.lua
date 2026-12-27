@@ -11,7 +11,8 @@
 -- - la machine se dit bloquée (aucun chemin, obstacle au demi-tour ou sur le rang) : chaque benne FarmPilot arrêtée
 --   qui attend l'appel (WaitForCallTask) à moins de RADIUS m d'elle recule de BACK m sur son tracé, puis cherche à
 --   nouveau sa place (pleine : elle reste où elle a reculé) ;
--- - pas la place de reculer (moins de STUCK m faits) : une benne chargée part vider (comme le bouton Continuer) ; une
+-- - pas la place de reculer (moins de STUCK m faits) : une benne à son seuil de déchargement part vider (comme le bouton
+--   Continuer) ; sous le seuil elle reste au champ et cherche à se pousser du côté récolté (ADLeaveRule.stayAndMove) ; une
 --   benne vide reste et le dit dans le journal ;
 -- - une même benne n'est relancée qu'après ASK_AGAIN ms ; la machine réessaie son chemin comme avant (10 s).
 --
@@ -83,8 +84,11 @@ local function hasLoad(task)
     return ok and loaded == true
 end
 
--- benne trop près, pas la place de reculer : chargée, elle part vider (comme le bouton Continuer)
-local function sendAway(v, task, mine)
+-- benne trop près, pas la place de reculer : à son seuil de déchargement, elle part vider (comme le bouton Continuer)
+local function sendAway(v, task, mine, machine)
+    if ADLeaveRule ~= nil and ADLeaveRule.stayAndMove(v, task, machine) then
+        return -- sous son seuil : elle ne quitte pas le champ (ExitFieldTaskEntrance.lua)
+    end
     if not hasLoad(task) then
         log("%s : %s bloque le passage et ne peut pas reculer (vide) : elle reste", mine, nameOf(v))
         return
@@ -150,7 +154,7 @@ function MW.clearWay(self)
                     elseif not asked.away and task.state ~= WaitForCallTask.STATE_BACKING_OFF
                         and MathUtil.vector2Length(vx - asked.x, vz - asked.z) < MW.STUCK then
                         asked.away = true
-                        sendAway(v, task, mine)
+                        sendAway(v, task, mine, self)
                     end
                 end
             end

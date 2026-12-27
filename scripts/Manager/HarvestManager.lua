@@ -412,7 +412,7 @@ function ADHarvestManager:hasHarvesterPotentialUnloaders(harvester)
         end
     end
     for _, other in pairs(AutoDrive.getAllVehicles()) do
-        if other ~= self.vehicle and other.ad ~= nil and other.ad.stateModule ~= nil and other.ad.stateModule:isActive() and other.ad.stateModule:getFirstMarker() == harvester.ad.stateModule:getFirstMarker() and other.ad.stateModule:getMode() == AutoDrive.MODE_UNLOAD then
+        if other ~= self.vehicle and other.ad ~= nil and other.ad.stateModule ~= nil and other.ad.stateModule:isActive() and other.ad.stateModule:getFirstMarker() == harvester.ad.stateModule:getFirstMarker() and other.ad.stateModule:getHudMode() == AutoDrive.MODE_UNLOAD then -- [FP benne-message-moissonneuse] mode du joueur, aussi pendant l'échange de masse
             return true
         end
     end

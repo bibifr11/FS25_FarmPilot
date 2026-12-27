@@ -24,6 +24,9 @@
 --   ordre fixe ; pour chacun, l'angle du recul braqué est cherché (pas SCAN_STEP puis dichotomie) pour que la
 --   machine finisse sur la ligne de la passe suivante ; on s'arrête au premier recul de départ qui donne une
 --   forme valide (les suivants coûtent plus de recul) ;
+-- - calcul étalé (FPPlan.memoCall) : une famille et son recul de départ = une unité gardée d'une image à l'autre ;
+-- - angle calculé sur place (ctx.chopperCache) : le style de coin ne change rien aux formes d'ici, elles sont calculées
+--   une fois et rendues en copie aux essais suivants du même angle ;
 -- - journal [FP-Plan] dans les traces privées (via FPManeuver.log).
 --
 -- Branché par : FieldPlanManeuverCatalog.lua (coins : une ligne dans corners), FieldPlanManeuverCheck.lua
@@ -134,13 +137,25 @@ local function families(sg)
     return list, four
 end
 
+-- une unité du calcul étalé, gardée d'une image à l'autre ; hors calcul étalé : appel simple
+local function unit(sig, fn, ...)
+    if FPPlan == nil or FPPlan.rp == nil then
+        return fn(...)
+    end
+    local ok, res = FPPlan.memoCall(sig, false, fn, ...)
+    if not ok then
+        error(res, 0)
+    end
+    return res
+end
+
 -- ------------------------------------------------------------------------------------------------------------
 -- Fonction principale : candidats de coin pour l'ensileuse
 -- ------------------------------------------------------------------------------------------------------------
 -- P = contexte préparé par le catalogue (ctx, m, r, d0, d1, h0, entry) ; X = coin des lignes de l'outil ;
 -- c1 = centre du bec au point de levée (au ras du bord) ; evaluate(P, t) = contrôle du catalogue ;
 -- toTractor(m, p, d) = point de conduite pour un centre d'outil. Renvoie la liste des candidats évalués.
-function CC.candidates(P, X, c1, evaluate, toTractor)
+local function search(P, X, c1, evaluate, toTractor)
     local S = FPManeuverShapes
     local ctx, m, r = P.ctx, P.m, P.r
     local out = {}
@@ -163,6 +178,7 @@ function CC.candidates(P, X, c1, evaluate, toTractor)
     local inward = { x = -d0.x + k01 * d1.x, z = -d0.z + k01 * d1.z }
     local nl = math.sqrt(inward.x * inward.x + inward.z * inward.z)
     inward = nl > 1e-6 and { x = inward.x / nl, z = inward.z / nl } or { x = -d0.x, z = -d0.z }
+    local found = nil -- formes de l'unité en cours
     local function scan(fam, s0, shift)
         local P2t = { x = P2.x + shift * inward.x, z = P2.z + shift * inward.z }
         local function err(a)
@@ -210,7 +226,6 @@ function CC.candidates(P, X, c1, evaluate, toTractor)
                     end
                     list[#list + 1] = { segs = segs, endTool = L2 }
                     for _, v in ipairs(list) do
-                        tried = tried + 1
                         local cand = evaluate(P, { kind = CC.KIND, start = P1, segs = v.segs, startTool = c1,
                             endTool = v.endTool, corner = X, workFwd = true })
                         if cand.valid and v.endTool ~= L2 and cand.missed > CC.MISS_OK and curLater == 0 then
@@ -226,10 +241,7 @@ function CC.candidates(P, X, c1, evaluate, toTractor)
                             cand.reason = "bord touche (" .. tostring(cand.rowConflict) .. ")"
                             cand.violations = cand.violations + 1
                         end
-                        out[#out + 1] = cand
-                        if cand.valid then
-                            valid = valid + 1
-                        end
+                        found[#found + 1] = cand
                     end
                 end
             end
@@ -249,10 +261,21 @@ function CC.candidates(P, X, c1, evaluate, toTractor)
         end
         local steps = li > 1 and CC.RECUL_STEPS_LONG or CC.RECUL_STEPS
         for _, shift in ipairs(CC.END_SHIFT) do
-            for _, group in ipairs({ three, four }) do
+            for ig, group in ipairs({ three, four }) do
                 for _, s0 in ipairs(steps) do
-                    for _, fam in ipairs(group) do
-                        scan(fam, s0, shift)
+                    local forms = unit(string.format("ens|%d|%.2f|%d|%.1f", later, shift, ig, s0), function()
+                        found = {}
+                        for _, fam in ipairs(group) do
+                            scan(fam, s0, shift)
+                        end
+                        return found
+                    end)
+                    for _, cand in ipairs(forms) do
+                        tried = tried + 1
+                        out[#out + 1] = cand
+                        if cand.valid then
+                            valid = valid + 1
+                        end
                     end
                     if valid > 0 then
                         break
@@ -276,6 +299,34 @@ function CC.candidates(P, X, c1, evaluate, toTractor)
             usedLater > 0 and string.format(", reprise %.0f m plus loin (pointe)", usedLater) or "")
     end
     return out
+end
+
+-- mêmes formes pour tous les essais d'un angle (coin droit, arrondi, passe raccourcie) : ctx.chopperCache les garde.
+-- Copie à chaque fois : le catalogue note et coupe les formes qu'il retient
+local function shared(P, X, c1, evaluate, toTractor)
+    local cache = P.ctx.chopperCache
+    local key = string.format("%.3f|%.3f|%.3f|%.3f|%.4f|%.4f|%.2f", X.x, X.z, c1.x, c1.z, P.h0, P.h1, P.r)
+    local list = cache[key]
+    if list == nil then
+        list = search(P, X, c1, evaluate, toTractor)
+        cache[key] = list
+    end
+    local out = {}
+    for i, c in ipairs(list) do
+        local q = {}
+        for k, v in pairs(c) do
+            q[k] = v
+        end
+        out[i] = q
+    end
+    return out
+end
+
+function CC.candidates(P, X, c1, evaluate, toTractor)
+    if P.ctx.chopperCache == nil then
+        return search(P, X, c1, evaluate, toTractor)
+    end
+    return unit("ensileuse", shared, P, X, c1, evaluate, toTractor)
 end
 
 return CC

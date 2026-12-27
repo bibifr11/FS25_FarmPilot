@@ -20,6 +20,8 @@
 --     route, et retour en croisement dès qu'un véhicule moteur allumé (tracteur, camion, avec ce qu'il tire) ou une
 --     voiture de la circulation est dans le cône devant sur CONE_LENGTH m ; feux de route remis HOLD_MS après que la voie est libre. Pas en marche arrière.
 --  4. Journal [FP-Feux] (traces privées) à chaque changement.
+--  5. Marche arrière : warning sur la route et à la ferme, jamais au champ (FPLightsAuto.inField, lu par
+--     Specialization.lua avant d'allumer les feux de détresse).
 --
 -- Types de feux du jeu (lightTypes des véhicules) : 0 croisement, 1 travail arrière, 2 travail avant, 3 feux de route.
 --
@@ -41,6 +43,7 @@ FPLightsAuto.CONE_LENGTH = 150          -- m
 FPLightsAuto.SCAN_MS = 500              -- ms entre deux regards devant
 FPLightsAuto.HOLD_MS = 2000             -- ms de voie libre avant de remettre les feux de route
 FPLightsAuto.STOP_KMH = 2               -- km/h : « à l'arrêt » au point de chargement
+FPLightsAuto.FIELD_MS = 250             -- ms entre deux lectures « au champ » pendant une marche arrière
 -- états de la tâche du plan où l'on travaille (FieldWorkTask:getState)
 FPLightsAuto.PLAN_WORK = {
     rang = true, manoeuvre = true, recul = true, liaison = true, outil = true, obstacle = true,
@@ -123,6 +126,44 @@ function FPLightsAuto.isWorking(vehicle, legacy, inRange)
     end
 
     return legacy, "comme avant"
+end
+
+-- ------------------------------------------------------------------------------------------------------------
+-- Au champ ? (pas de warning en marche arrière)
+-- ------------------------------------------------------------------------------------------------------------
+-- vrai si le plan du champ est en plein travail (une manœuvre peut sortir un peu du champ), ou si le véhicule ou un
+-- élément attelé a le sol d'un champ sous lui. Rend aussi la raison, pour le journal.
+local function readInField(vehicle)
+    local stateModule = vehicle.ad.stateModule
+    local mode = stateModule ~= nil and stateModule.getCurrentMode ~= nil and stateModule:getCurrentMode() or nil
+    if mode ~= nil and mode.fieldWorkStage == "work" and mode.fieldWorkTask ~= nil then
+        local task = mode.fieldWorkTask
+        local state = task.getState ~= nil and task:getState() or task.state
+        local lowered = task.stats ~= nil and (task.stats.lowers or 0) > 0
+        if state ~= "fini" and state ~= "carburant" and (lowered or FPLightsAuto.PLAN_WORK[state] == true) then
+            return true, "plan " .. tostring(state)
+        end
+    end
+    if vehicle.getIsOnField ~= nil and vehicle:getIsOnField() then
+        return true, "sol du champ"
+    end
+    local root = vehicle.rootVehicle or vehicle
+    for _, child in pairs(root.childVehicles or {}) do
+        if child ~= vehicle and child.getIsOnField ~= nil and child:getIsOnField() then
+            return true, "attelage au champ"
+        end
+    end
+    return false, "hors du champ"
+end
+
+function FPLightsAuto.inField(vehicle)
+    local ad = vehicle.ad
+    local now = g_time or 0
+    if ad.fpInFieldAt == nil or now >= ad.fpInFieldAt or now < ad.fpInFieldAt - FPLightsAuto.FIELD_MS then
+        ad.fpInField, ad.fpInFieldWhy = readInField(vehicle)
+        ad.fpInFieldAt = now + FPLightsAuto.FIELD_MS
+    end
+    return ad.fpInField, ad.fpInFieldWhy
 end
 
 -- ------------------------------------------------------------------------------------------------------------

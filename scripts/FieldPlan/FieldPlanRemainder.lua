@@ -222,7 +222,7 @@ local function run(job, tick)
     local fx, fz = R().toXZ(prep.frame, mu, prep.positions[1])
     local warnings = {}
     local shared = {
-        islandPolys = {}, allRings = {}, cornerStyle = input.cornerStyle or "auto", outside = input.outside, warnings = warnings,
+        islandPolys = {}, allRings = {}, cornerStyle = input.cornerStyle or "auto", outside = input.vine ~= nil and input.outside or nil, warnings = warnings,
         entry = { x = ex, z = ez }, finish = { x = fx, z = fz }, boundary = input.boundary, innerRingPath = input.plan.headlands ~= nil and input.plan.headlands[#input.plan.headlands] or nil,
         radius = tonumber(input.radius) or 7, frame = prep.frame, headlandFirst = false, finishAtEntry = false,
         standingCrop = input.settings ~= nil and input.settings.standingCrop or nil,
@@ -310,7 +310,7 @@ local function runRings(job, tick)
         error({ reason = "fourrières impossibles à cette largeur" })
     end
     local shared = {
-        islandPolys = {}, allRings = {}, cornerStyle = input.cornerStyle or "auto", outside = input.outside, warnings = warnings,
+        islandPolys = {}, allRings = {}, cornerStyle = input.cornerStyle or "auto", outside = input.vine ~= nil and input.outside or nil, warnings = warnings,
         entry = input.entry or input.plan.entry, boundary = input.boundary, innerRingPath = rings[#rings].path,
         radius = tonumber(input.radius) or 7, frame = R().frame(input.plan.angle or 0), headlandFirst = false, finishAtEntry = false,
         standingCrop = input.settings ~= nil and input.settings.standingCrop or nil,

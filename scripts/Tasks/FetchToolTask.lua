@@ -44,6 +44,7 @@ ADFetchToolTask.STATE_ATTACHED = 6
 ADFetchToolTask.STATE_FORWARD = 7
 ADFetchToolTask.STATE_ROOM = 8
 ADFetchToolTask.STATE_SHUNT = 9 -- (27/11) créneau en face d'un outil avant posé sur un porteur (FetchFrontToolShunt.lua)
+ADFetchToolTask.STATE_MASS_SHUNT = 10 -- (28/12) petite manœuvre devant une masse de zone (FetchFrontMassShunt.lua)
 
 ADFetchToolTask.FRONT_MARGIN = 12         -- m entre l'avant de l'outil et l'arrière du tracteur placé devant
 ADFetchToolTask.FRONT_MIN_REAR = 4        -- m (15/11) : couloir gêné, l'arrière du tracteur placé devant au moins à ça de l'attelage de l'outil
@@ -227,6 +228,11 @@ function ADFetchToolTask:update(dt)
                 return
             end
         end
+        -- (28/12) masse d'une zone : petite manœuvre avant / arrière d'abord (Tasks/FetchFrontMassShunt.lua) ; rien
+        -- trouvé, ou réglage ADMassShunt.ON = false : la suite d'avant
+        if ADMassShunt ~= nil and ADMassShunt.start(self, hitch) then
+            return
+        end
         local front = self:getFrontPoint(hitch)
         local pf = self.vehicle.ad.pathFinderModule
         pf:reset()
@@ -238,6 +244,7 @@ function ADFetchToolTask:update(dt)
         -- Modes/AutonomousHeaderYard.lua (fetchRules)
         pf.fpArea = self.area
         pf.cropFree = self.cropFree
+        pf.fpCropOff = self.area ~= nil and self.cropFree ~= nil -- (27/12) barre posée dans le champ à récolter : Strict levé
         -- pas de boucle pour rejoindre un point tout proche (elle passait sous l'arbre du bord du chemin)
         pf.fpNoLoop = self.area ~= nil
         -- (27/11, masse « Fendt 3300 », charrue « Diamant 8 » garée derrière sa place) le calcul vise un point d'élan
@@ -321,6 +328,8 @@ function ADFetchToolTask:update(dt)
         self:updateRoom(dt)
     elseif self.state == ADFetchToolTask.STATE_SHUNT then
         self:shuntUpdate(dt)
+    elseif self.state == ADFetchToolTask.STATE_MASS_SHUNT then
+        ADMassShunt.update(self, dt)
     elseif self.state == ADFetchToolTask.STATE_ATTACHED then
         self:holdVehicle(dt)
         if not self.connected and self.timer >= ADFetchToolTask.CONNECT_TIME then
@@ -473,6 +482,9 @@ end
 function ADFetchToolTask:getI18nInfo()
     if self.state == ADFetchToolTask.STATE_PLANNING then
         return self:getPlanningI18n()
+    end
+    if self.state == ADFetchToolTask.STATE_MASS_SHUNT then
+        return ADMassShunt.getI18nInfo(self)
     end
     return "$l10n_AD_task_autonomous_fetch;"
 end

@@ -240,6 +240,14 @@ end
 function GM:stuckObstacle(reverse)
     if reverse then
         local ox, oz, ux, uz = self:toolPose()
+        -- [FP Capteur-recul-articulee] machine articulée : derrière sa partie arrière
+        local body = self:rearBody()
+        if body ~= nil then
+            local tx, tz, thx, thz = self:tractorPose()
+            if (ox - tx) * thx + (oz - tz) * thz > 0 then
+                return { x = body.ex - body.hx, z = body.ez - body.hz, r = GM.OBSTACLE_RADIUS, what = "bloqué en recul" }
+            end
+        end
         -- [FP Capteur-recul-vraie-largeur] machine à roues folles (Ventor, outil loin devant) : l'objet est derrière la
         -- machine, pas derrière la coupe (24/12 19:06:29 : supposé 4 m devant elle)
         if self:steerTwist() ~= nil then

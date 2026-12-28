@@ -5,7 +5,7 @@
 --
 -- Règle (16/11) :
 -- - Vaut quel que soit le conducteur de la machine : le joueur, Courseplay, l'ouvrier du jeu ou le mode Autonome.
--- - Machine qui récolte vraiment depuis WORK_TIME : moteur en marche, sur un champ, battage / hachage en marche et
+-- - Machine qui récolte vraiment depuis WORK_TIME (en tout, coupures courtes comprises : countWork) : moteur en marche, sur un champ, battage / hachage en marche et
 --   coupe (ou pick-up) qui ramasse (dernière surface récoltée il y a moins de HARVEST_RECENT, demi-tours compris).
 -- - Aucune benne pour elle : aucun tracteur actif en « Décharger moissonneuse » qui la sert ou qui a son champ en
 --   1re destination. Le rappel de son équipe (AutonomousHarvesterUnloaders.lua : pending, recallWatch) passe en
@@ -56,7 +56,9 @@ ADUnloaderAutoPick.POWER_PER_TONNE = 5          -- ch par tonne de la remorque p
 ADUnloaderAutoPick.COMBINE_COUNT = 1            -- bennes choisies pour une moissonneuse
 ADUnloaderAutoPick.CHOPPER_COUNT = 3            -- bennes choisies pour une ensileuse
 ADUnloaderAutoPick.SCAN_TIME = 5000             -- ms entre deux relevés
-ADUnloaderAutoPick.WORK_TIME = 20000            -- ms de récolte avant le choix
+ADUnloaderAutoPick.WORK_TIME = 20000            -- ms de récolte avant le choix, coupures courtes comprises (PAUSE_MAX)
+ADUnloaderAutoPick.PAUSE_MAX = 120000           -- ms sans récolte (angle, demi-tour, recul) : au-delà, le compte repart de zéro
+ADUnloaderAutoPick.PAUSE_LOG = 60000            -- ms entre deux lignes « récolte interrompue » de la même machine
 ADUnloaderAutoPick.HARVEST_RECENT = 30000       -- ms : dernière surface récoltée il y a moins de ça = récolte en cours
 ADUnloaderAutoPick.RETRY_TIME = 60000           -- ms entre deux choix pour la même machine
 ADUnloaderAutoPick.refusedStart = setmetatable({}, { __mode = "k" }) -- (28/11) tracteur dont le départ a été refusé : g_time
@@ -69,7 +71,7 @@ ADUnloaderAutoPick.MIN_LITERS = 1               -- l : moins = vide
 ADUnloaderAutoPick.DEFAULT_MASS_PER_LITER = 0.001 -- t/l si le produit n'a pas de masse connue
 ADUnloaderAutoPick.PLAYER_RANGE = 300          -- m : benne conduite par le joueur sur le champ, à moins de ça de la machine
 
--- [machine] = { since = début de la récolte vue, nextTry, field = champ du dernier message, told = { [clé] = true } }
+-- [machine] = { worked = ms de récolte vues, seen = dernier relevé, last = dernière récolte vue, nextTry, field = champ du dernier message, told = { [clé] = true } }
 ADUnloaderAutoPick.watch = {}
 -- [tracteur] = true : parti d'ici (LAUNCH_GUARD)
 ADUnloaderAutoPick.launched = {}

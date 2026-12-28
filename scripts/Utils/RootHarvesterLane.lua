@@ -112,6 +112,8 @@ ADRootLane.FIT_GAP = 0.05       -- m : fin du trajet à plus de ça de la voie :
 ADRootLane.FIT_MAX = 1.2        -- m : au-delà, ce n'est pas le même côté ou pas la même place : trajet laissé
 ADRootLane.FIT_MIN = 16         -- m de trajet restant au moins
 ADRootLane.FIT_FLAT = 9         -- m avant la place : trajet entièrement sur la voie
+ADRootLane.FIT_FLAT_FAR = 30    -- m : pareil quand la voie est plus près de la machine que le trajet (rien à écraser de ce côté)
+ADRootLane.FIT_LOOK = 2         -- m entre deux lectures de la culture sous la partie décalée
 ADRootLane.FIT_COS = 0.985      -- fin du trajet parallèle à la machine (10°)
 ADRootLane.FIT_HALF = 1.5       -- m : demi-largeur de l'ensemble gardée dans le champ du côté du décalage (strict)
 

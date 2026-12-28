@@ -106,4 +106,4 @@ Mods that list AutoDrive as a required mod (for example some placeable crossings
 
 ---
 
-Traductions / Translations : merci à huseyinsayar (Türkçe).
+Traductions / Translations : merci à huseyinsayar (Türkçe), Balu et Zimty (Deutsch), Gonimy_Vetrom et korsar (Русский).

@@ -91,6 +91,16 @@ end
 -- sous un autre numéro : pas connu, comme avant). Cherché une fois par travail.
 ADHeaderFlow.TARGET_FIELD_RANGE = 60
 
+-- (27/12) même champ : même numéro, ou champs du jeu réunis sur un même sol (Modules/OneGroundFields.lua). Champ 58
+-- réuni avec 11, 14, 15 et 57 : ces quatre-là comptaient comme des champs voisins interdits, la remorque
+-- porte-barre ne pouvait pas entrer dans le champ depuis le chemin
+local function sameField(a, b)
+    if a == nil or b == nil then
+        return false
+    end
+    return a == b or (ADOneGround ~= nil and ADOneGround.of(a) == ADOneGround.of(b))
+end
+
 function ADHeaderFlow.hasTargetField(job)
     local list = wanted(job)
     if list == nil or #list == 0 then
@@ -112,7 +122,7 @@ function ADHeaderFlow.hasTargetField(job)
         local f = ADAutonomousManager.fieldAt(x, z)
         local num = f ~= nil and tonumber(ADAutonomousManager.fieldNumber(f)) or nil
         for _, n in ipairs(list) do
-            if num == n then
+            if sameField(num, n) then
                 return true
             end
         end
@@ -149,16 +159,14 @@ function ADHeaderFlow.isTargetField(job, x, z)
         return false
     end
     local f = ADAutonomousManager.fieldAt(x, z)
-    if f == nil then
-        return false
-    end
-    local num = tonumber(ADAutonomousManager.fieldNumber(f))
+    local num = f ~= nil and tonumber(ADAutonomousManager.fieldNumber(f)) or nil
     for _, n in ipairs(list) do
-        if num == n then
+        if sameField(num, n) then
             return true
         end
     end
-    return false
+    -- (27/12) sol du même tenant, sans numéro ou sous un autre numéro (AutonomousHeaderFieldAxis.lua)
+    return ADHeaderFlow.onTargetGround ~= nil and not job.yardNumbersOnly and ADHeaderFlow.onTargetGround(list, x, z)
 end
 
 -- (26/11) (x, z) est sur la terre d'un AUTRE champ de la carte que celui à récolter (champ voisin). La terre de
@@ -199,11 +207,11 @@ function ADHeaderFlow.isOtherField(job, x, z)
     end
     local num = tonumber(ADAutonomousManager.fieldNumber(f))
     for _, n in ipairs(list) do
-        if num == n then
+        if sameField(num, n) then
             return false
         end
     end
-    return true
+    return not (ADHeaderFlow.onTargetGround ~= nil and not job.yardNumbersOnly and ADHeaderFlow.onTargetGround(list, x, z))
 end
 
 -- ------------------------------------------------------------------------------------------------------------

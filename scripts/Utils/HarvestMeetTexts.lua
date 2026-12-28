@@ -81,3 +81,25 @@ for _, cls in ipairs({ CatchCombinePipeTask, FollowCombineTask }) do
         return info
     end
 end
+
+-- benne trop près pour s'aligner sous le bras (Utils/RootHarvesterLaneArrive.lua, A.keepLoop) : elle garde la boucle de
+-- son trajet pour arriver droite ; la fenêtre le dit tant que la boucle dure
+M.TO_PIPE, M.LOOP = "$l10n_AD_task_drive_to_combine_pipe;", "$l10n_AD_task_loop_to_pipe;"
+
+function M.ofLoop(task, info)
+    if not task.fpArriveLoop or task.fpArriveHeld or task.state ~= EmptyHarvesterTask.STATE_DRIVING or type(info) ~= "string" then
+        return info
+    end
+    local from, to = string.find(info, M.TO_PIPE, 1, true)
+    if from == nil then
+        return info
+    end
+    return string.sub(info, 1, from - 1) .. M.LOOP .. string.sub(info, to + 1)
+end
+
+local baseEmpty = EmptyHarvesterTask.getI18nInfo
+function EmptyHarvesterTask:getI18nInfo()
+    local info = baseEmpty(self)
+    local ok, text = pcall(M.ofLoop, self, info)
+    return ok and text or info
+end

@@ -55,6 +55,7 @@ source(Utils.getFilename("scripts/Utils/RootHarvesterArmText.lua", g_currentModD
 source(Utils.getFilename("scripts/Tasks/FieldWorkTaskAskMove.lua", g_currentModDirectory)) -- [FP benne-pousse-toi] machine arrêtée derrière une benne qui attend : elle lui demande de se pousser côté récolté
 source(Utils.getFilename("scripts/Utils/MachineTexts.lua", g_currentModDirectory)) -- (25/12) textes : type réel de la machine (arracheuse, ensileuse...), après les tâches et les modes
 source(Utils.getFilename("scripts/Utils/HarvestMeetTexts.lua", g_currentModDirectory)) -- [FP benne-vide-bon-sens] arracheuse et benne : où elle vide, à quelle distance est l'autre ; après MachineTexts.lua
+source(Utils.getFilename("scripts/Utils/MotorDriveGuard.lua", g_currentModDirectory)) -- [FP moteur-eteint] jamais de conduite moteur éteint ; après StrictCropModule.lua (registerModes.lua)
 if fileExists(Utils.getFilename("scripts/TestLogs/Reload.lua", g_currentModDirectory)) then -- commande fpReload : version de test seulement
     source(Utils.getFilename("scripts/TestLogs/Reload.lua", g_currentModDirectory))
 end

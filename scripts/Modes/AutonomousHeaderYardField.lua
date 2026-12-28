@@ -90,8 +90,12 @@ local function findFieldSpots(t, job, cx, cz, fx, fz)
     -- le côté du cadre est jugé comme il le sera une fois la remorque dans le champ
     local before = job.inField
     job.inField = true
-    local ok, spots, refused = FarmPilotCall(ADHeaderFlow.findYardSpots, t, job, cx, cz, fx, fz, true)
+    local call = ADHeaderFlow.spreadRun ~= nil and pcall or FarmPilotCall -- (pause du calcul étalé : pas une erreur)
+    local ok, spots, refused = call(ADHeaderFlow.findYardSpots, t, job, cx, cz, fx, fz, true)
     job.inField = before
+    if not ok and ADHeaderFlow.isSpreadPause ~= nil and ADHeaderFlow.isSpreadPause(spots) then
+        error(spots, 0) -- (27/12) calcul étalé : la suite à l'image suivante (AutonomousHeaderSpotSpread.lua)
+    end
     if not ok then
         log("%s : ERREUR places dans le champ à récolter : %s", nameOf(t), tostring(spots))
         return {}, {}
@@ -232,13 +236,18 @@ function ADHeaderFlow.fieldOnRoute(mode, job, wayPoints, current)
     local n = #wayPoints
     local e = wayPoints[n]
     local rdx, rdz = unit(e.x - wayPoints[n - 1].x, e.z - wayPoints[n - 1].z)
+    job.fieldAxis = { x = e.x, z = e.z, dx = rdx, dz = rdz } -- (27/12) d'abord en face du chemin (AutonomousHeaderFieldAxis.lua)
     local spots, refused = findFieldSpots(t, job, e.x, e.z, rdx, rdz)
     if #spots == 0 then
         log("%s : pas de place dans le champ à récolter à moins de %.0f m du bout (%s)", nameOf(t), ADHeaderFlow.FIELD_RADIUS, refusedText(refused))
         return false
     end
     job.fieldSpot = job.fieldSpot or { x = e.x, z = e.z }
-    local fromEnd = cutRouteBefore(wayPoints, current, spots[1].x, spots[1].z)
+    local fromEnd = nil
+    if spots[1].axis and ADHeaderFlow.fieldAxisCut ~= nil then
+        fromEnd = ADHeaderFlow.fieldAxisCut(t, wayPoints, current, spots[1])
+    end
+    fromEnd = fromEnd or cutRouteBefore(wayPoints, current, spots[1].x, spots[1].z)
     job.fieldSpots = spots
     mode.headerStopBefore = fromEnd
     log("%s : rien de dégagé au bord du champ, remorque posée dans le champ à récolter : %s ; arrêt %.0f m avant le bout, puis y va",
@@ -260,6 +269,9 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
     if inField or job == nil then
         return baseFindYardSpots(t, job, cx, cz, refDx, refDz, inField)
     end
+    -- (27/12) hors du champ : champ reconnu à ses numéros seulement (onTargetGround), la moissonneuse ne se met pas
+    -- dans la culture dos au champ pour une barre posée sur l'herbe
+    job.yardNumbersOnly = true
     job.yardShort = ADHeaderFlow.YARD_SHORT or nil
     job.yardCropOk = nil
     local spots, refused = baseFindYardSpots(t, job, cx, cz, refDx, refDz, inField)
@@ -270,10 +282,12 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
         if #more > 0 then
             log("%s : aucune place hors de la route sans toucher la culture (%s) : la moissonneuse mordra le bord du champ à récolter pour prendre sa barre",
                 nameOf(t), refusedText(refused))
+            job.yardNumbersOnly = nil
             return more, moreRefused
         end
         job.yardCropOk = nil
     end
+    job.yardNumbersOnly = nil
     if #spots == 0 then
         job.yardShort = nil
     end

@@ -161,6 +161,7 @@ function GM:reversePose()
     if best == nil then
         return nil
     end
+    best = self:leadingRear(best)
     local x, _, z = getWorldTranslation(best.node)
     local dx, _, dz = localDirectionToWorld(best.node, 0, 0, 1)
     dx, dz = F.norm(dx, dz)
@@ -170,6 +171,32 @@ function GM:reversePose()
     return x, z, dx, dz, math.max(self:wheelBase(), bestD), bestD
 end
 -- [FP-FIN Recul-articule 1.4.3.1]
+
+-- [FP-DEBUT Recul-articule-arriere]
+-- (28/12, 1.8.7.0, Terra Dos 5-40, champ 27, point 445 : 0,7 m de part et d'autre de la ligne, braquage à fond d'un côté
+-- puis de l'autre) les deux parties ont la même origine dans le modèle, 2,37 m derrière le point de conduite : la plus en
+-- arrière trouvée était la partie avant elle-même. Elle pivote à chaque coup de braquage et fait braquer à l'envers.
+-- Récolteuse articulée : si la partie trouvée porte le point de conduite, prendre l'autre partie de l'articulation
+function GM:leadingRear(best)
+    local v = self.vehicle
+    if self:articulatedSpan() == nil or v.getParentComponent == nil or safe(v.getParentComponent, v, self.node) ~= best.node then
+        return best
+    end
+    local ids = v.spec_articulatedAxis.componentJoint.componentIndices
+    for i = 1, 2 do
+        local c = type(ids) == "table" and v.components[ids[i]] or nil
+        if c ~= nil and c.node ~= nil and c.node ~= best.node and entityExists(c.node) then
+            if self.fpRearTold ~= true then
+                self.fpRearTold = true
+                print(string.format("[FP-Plan] %s : recul articulé guidé par la partie arrière (partie %d), plus par la partie avant",
+                    tostring(v.getName ~= nil and safe(v.getName, v) or "?"), ids[i]))
+            end
+            return c
+        end
+    end
+    return best
+end
+-- [FP-FIN Recul-articule-arriere]
 
 local function rootNode(o)
     return o.rootNode or (o.components ~= nil and o.components[1] ~= nil and o.components[1].node) or nil

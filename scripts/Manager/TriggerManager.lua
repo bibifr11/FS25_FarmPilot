@@ -249,6 +249,8 @@ function ADTriggerManager.getRefuelDestinations(vehicle, ignoreFillLevel)
         end
     end
 
+    -- FarmPilot (28/12) : un seul point par pompe, jamais la place de parking d'un outil, voir RefuelPlaces.lua
+    if ADRefuelPlaces ~= nil then return ADRefuelPlaces.select(refuelDestinations) end
     return refuelDestinations
 end
 

@@ -198,7 +198,9 @@ end
 
 -- Lecture. Premier objet fixe derrière la machine, à moins de reach m à reculer : { run (m à reculer avant de toucher),
 -- part, side (1 gauche, -1 droite), e (m, bord du morceau), x, z (monde), what, stale } ; faux : rien ; nil : pas mesuré
-function V.backRun(vehicle, io, reach)
+-- body : partie arrière d'une machine articulée (GM:rearBody), dans son propre repère, à la place des morceaux mesurés
+-- depuis la partie avant (faux dès que la machine se plie)
+function V.backRun(vehicle, io, reach, body)
     local st = store(vehicle)
     local now = g_time or 0
     if st == nil or io == nil or io.tractorPose == nil then
@@ -208,19 +210,30 @@ function V.backRun(vehicle, io, reach)
     if c ~= nil and now - c.t < V.BACK_MS and c.reach == reach then
         return c.hit
     end
-    local prof, stale, rec = profOf(vehicle)
-    if prof == nil or overlapBox == nil or not alive(rec.node) then
+    if overlapBox == nil then
         return nil
     end
-    local faces = backFaces(prof)
-    if #faces == 0 then
-        return nil
+    local faces, stale, g, a0, b0
+    if body ~= nil then
+        faces, g, a0, b0 = {}, body, 0, 0
+        for side = -1, 1, 2 do
+            faces[#faces + 1] = { dir = -1, part = "arriere", side = side, l = 1, z = body.zB, i = 0, e = side * body.half, y0 = V.PART_FOOT, y1 = body.top }
+        end
+    else
+        local prof, old, rec = profOf(vehicle)
+        if prof == nil or not alive(rec.node) then
+            return nil
+        end
+        faces, stale = backFaces(prof), old
+        if #faces == 0 then
+            return nil
+        end
+        g = passPath(io)
+        local nx, _, nz = getWorldTranslation(rec.node)
+        a0, b0 = (nx - g.x) * g.hx + (nz - g.z) * g.hz, (nx - g.x) * g.hz - (nz - g.z) * g.hx
     end
     c = { t = now, reach = reach, hit = false, n = c ~= nil and c.n or 0, said = c ~= nil and c.said or nil }
     st.back = c
-    local g = passPath(io)
-    local nx, _, nz = getWorldTranslation(rec.node)
-    local a0, b0 = (nx - g.x) * g.hx + (nz - g.z) * g.hz, (nx - g.x) * g.hz - (nz - g.z) * g.hx
     local yaw = atan2(g.hx, g.hz)
     local r, own = V.near, headOf(vehicle)
     -- machine reculée de d m sur son chemin : objet fixe dans le morceau f, entre xa et xb (m de l'axe), sur ses len

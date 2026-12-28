@@ -162,13 +162,15 @@ function T:cornerClean(b0, b1)
         Lb = math.max(Lb, Ls + T.ANGLE_SHORT_LANE, T.ANGLE_LEN_K * vLen)
     end
 -- [FP-FIN arracheuse-angle-longueur]
+    local turnA = math.acos(F.clamp(ux * vx + uz * vz, -1, 1))
+    local tanA = R * math.tan(math.min(turnA, math.rad(170)) / 2) -- lignes droites : début du virage de la reprise
 -- [FP-DEBUT arracheuse-angle-trace]
     -- (20/12, Varitron champ 56, point 700 : recul de la passe 1 en ligne droite sur 40 m, tracteur sorti du champ
     -- sur le bord courbe, puis « Obstacle au demi-tour ») avant l'angle, les passes et les reculs suivent la ligne
     -- du plan (ses points, en arrière depuis l'angle) au lieu d'une droite ; après l'angle : droite comme avant
     local ref = { { x = b.x, z = b.z, d = 0 } }
     do
-        local need = math.max(Lb, LbS) + fm + 2
+        local need = math.max(Lb, LbS, tanA * 1.5) + fm + 2
         local acc = 0
         local k = b0 - 2
         while acc < need and k >= 1 do
@@ -220,6 +222,36 @@ function T:cornerClean(b0, b1)
         return { x = x + nx * side * l, z = z + nz * side * l }
     end
 -- [FP-FIN arracheuse-angle-trace]
+-- [FP-DEBUT arracheuse-angle-aigu]
+    -- (28/12, Terra Dos champ 27, point 221, angle de 127°, ligne courbe avant l'angle : machine en rond roues en butée)
+    -- virage de la reprise au rayon R tangent à la ligne du tour là où il commence (sa vraie direction, pas celle de
+    -- l'angle) et au côté suivant là où il finit : avant, le côté suivant commençait à plusieurs mètres de la fin du
+    -- virage. Et départ des passes toujours avant ce virage : avant, 13,3 m pour un virage commencé 19,9 m avant l'angle
+    local arc = { s = tanA, e = tanA, hx = ux, hz = uz }
+    do
+        local nvx, nvz = F.left(vx, vz)
+        nvx, nvz = nvx * side, nvz * side
+        local last = nil
+        local t = 0
+        while t <= ref[#ref].d do
+            local q0, q1 = P(-t - 1, 0), P(math.min(0, -t + 1), 0)
+            local hx, hz = F.norm(q1.x - q0.x, q1.z - q0.z)
+            local nx, nz = F.left(hx, hz)
+            local q = P(-t, 0)
+            local cx, cz = q.x + nx * side * R, q.z + nz * side * R
+            local f = (cx - b.x) * nvx + (cz - b.z) * nvz - R -- centre à R du côté suivant : virage tangent aux deux
+            if f >= 0 and last ~= nil then
+                arc = { s = t, e = (cx - b.x) * vx + (cz - b.z) * vz, hx = hx, hz = hz, cx = cx, cz = cz }
+                break
+            end
+            last = f
+            t = t + 0.1
+        end
+    end
+    local tanMin = arc.s + 1 -- le virage de la reprise commence devant la coupe
+    Lb = math.max(Lb, tanMin)
+    LbS = math.max(LbS, Lb)
+-- [FP-FIN arracheuse-angle-aigu]
     -- passe 1 : de la coupe actuelle au bord, sur la ligne du tour
     local s0 = (fx - b.x) * ux + (fz - b.z) * uz
     -- bord : celui du champ, au plus le bord de la bande du tour (coupe à une demi-largeur après l'angle)
@@ -240,8 +272,6 @@ function T:cornerClean(b0, b1)
     end
 -- [FP-DEBUT arracheuse-angle-recul-place]
     -- recul le plus court : passe 2 sur sa ligne ANGLE_SHORT_LANE m avant l'angle, reprise en entier avant l'angle
-    local turnA = math.acos(F.clamp(ux * vx + uz * vz, -1, 1))
-    local tanMin = R * math.tan(math.min(turnA, math.rad(170)) / 2) + 1 -- le virage de la reprise commence devant la coupe
     local LbMin = math.min(Lb, math.max(Ls + T.ANGLE_SHORT_LANE, R + 1, tanMin))
     -- passe 2 et reprise depuis un départ à Lb m avant l'angle ; lat : écart de la coupe à la ligne du tour au départ de
     -- la reprise (recul de la passe 2 raccourci)
@@ -281,25 +311,20 @@ function T:cornerClean(b0, b1)
             p2[#p2 + 1] = P(e2 + fin2, d)
         end
         -- reprise : droite jusqu'à R avant l'angle, virage au rayon R vers le côté suivant, droite, puis le plan
-        local turn = math.acos(F.clamp(ux * vx + uz * vz, -1, 1)) -- angle de l'angle (rad)
+        local turn = math.acos(F.clamp(arc.hx * vx + arc.hz * vz, -1, 1)) -- angle du virage (rad)
         local n = math.max(4, math.ceil(R * turn / T.ANGLE_STEP))
-        -- arc tangent aux deux côtés : centre à R de chaque côté
-        local tanL = R * math.tan(math.min(turn, math.rad(170)) / 2)
-        local sx, sz = b.x - ux * tanL, b.z - uz * tanL
--- [FP-DEBUT arracheuse-angle-trace]
-        do
-            local q = P(-tanL, 0)
-            sx, sz = q.x, q.z
-        end
--- [FP-FIN arracheuse-angle-trace]
-        local cx, cz = sx + ix * R, sz + iz * R
+        -- arc tangent aux deux côtés : centre à R de chaque côté [FP arracheuse-angle-aigu]
+        local tanL, tanE = arc.s, arc.e
+        local q = P(-tanL, 0)
+        local sx, sz = q.x, q.z
+        local cx, cz = arc.cx or (sx + ix * R), arc.cz or (sz + iz * R)
         local p3 = {}
         s = -Lb
         while s < -tanL do
             p3[#p3 + 1] = P(s, latAt(s))
             s = s + T.ANGLE_STEP
         end
-        local ex, ez = b.x + vx * tanL, b.z + vz * tanL
+        local ex, ez = b.x + vx * tanE, b.z + vz * tanE
         local a0 = math.atan2(sz - cz, sx - cx)
         local da = math.atan2(ez - cz, ex - cx) - a0
         da = (da + math.pi) % (2 * math.pi) - math.pi -- plus court, du début à la fin du virage
@@ -314,13 +339,13 @@ function T:cornerClean(b0, b1)
             if w.reverse or F.isManeuverPoint(w) then
                 break
             end
-            if (w.x - b.x) * vx + (w.z - b.z) * vz >= tanL + T.ANGLE_AFTER then
+            if (w.x - b.x) * vx + (w.z - b.z) * vz >= tanE + T.ANGLE_AFTER then
                 join = k
                 break
             end
         end
         if join == nil then
-            log("%s : nettoyage de l'angle : côté suivant trop court (moins de %.1f m), arrêt du plan comme avant", self:name(), tanL + T.ANGLE_AFTER)
+            log("%s : nettoyage de l'angle : côté suivant trop court (moins de %.1f m), arrêt du plan comme avant", self:name(), tanE + T.ANGLE_AFTER)
             return nil
         end
         local jw = self.wps[join]
@@ -402,7 +427,7 @@ function T:cornerClean(b0, b1)
         -- (20/12, Varitron champ 56 : arrêt entre la manœuvre d'angle et la reprise du plan) tronçon de reprise sans arrêt
         -- au bout (cusp) : la machine enchaîne sur le plan en roulant ; la vitesse du plan reprend au tronçon suivant
         legs[#legs].cusp = false
-        legs[#legs].innerTurn = q.innerS -- [FP arracheuse-angle-rentrant-direct] garde-fou de FieldWorkTask.lua
+        legs[#legs].innerTurn = true -- [FP arracheuse-angle-aigu] garde-fou de FieldWorkTaskDrive.lua, pour toute reprise d'angle
 -- [FP-FIN arracheuse-angle-sans-coupure]
     end
     -- passe 2, son recul et la reprise, départ Lp m avant l'angle
@@ -532,6 +557,10 @@ function T:angleRearOut(px, pz, hx, hz)
             front = math.max(front, size.length / 2 + size.lengthOffset + (rx - px) * hx + (rz - pz) * hz)
         end
         rear = math.max(rear, size.length - front)
+        -- [FP arracheuse-arriere-vrai] coupe attelée devant : pas comptée dans la longueur de la fiche
+        if FieldWorkTaskManeuver ~= nil and FieldWorkTaskManeuver.rootRear ~= nil then
+            rear = math.max(rear, FieldWorkTaskManeuver.rootRear(self) or 0)
+        end
     end
     return not self.io:onField(px - hx * rear, pz - hz * rear)
 end

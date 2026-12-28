@@ -31,7 +31,7 @@ Recording routes, start/stop and editing are done from the HUD.
 
 PC only (scripts are not allowed on consoles). Multiplayer supported.
 
-Based on AutoDrive 3.0.1.4 (MIT licence, Copyright (c) 2024 Stephan Schlosser). FarmPilot licence: GNU GPL v3. Credits: Stephan-S, Axel32019, TyKonKet, OlfDE (GUI textures), FinalsFarming and the AutoDrive contributors. Turkish translation: HSayar / huseyinsayar.
+Based on AutoDrive 3.0.1.4 (MIT licence, Copyright (c) 2024 Stephan Schlosser). FarmPilot licence: GNU GPL v3. Credits: Stephan-S, Axel32019, TyKonKet, OlfDE (GUI textures), FinalsFarming and the AutoDrive contributors. Turkish translation: HSayar / huseyinsayar. German translation: Balu, Zimty. Russian translation: Gonimy_Vetrom, korsar.
 Source code: https://github.com/bibifr11/FS25_FarmPilot]]>
 		</en>
 		<fr>
@@ -60,7 +60,7 @@ L'enregistrement des routes, le départ/arrêt et l'édition se font depuis le H
 
 PC uniquement (scripts interdits sur consoles). Multijoueur pris en charge.
 
-Basé sur AutoDrive 3.0.1.4 (licence MIT, Copyright (c) 2024 Stephan Schlosser). Licence de FarmPilot : GNU GPL v3. Crédits : Stephan-S, Axel32019, TyKonKet, OlfDE (textures GUI), FinalsFarming et les contributeurs d'AutoDrive. Traduction turque : HSayar / huseyinsayar.
+Basé sur AutoDrive 3.0.1.4 (licence MIT, Copyright (c) 2024 Stephan Schlosser). Licence de FarmPilot : GNU GPL v3. Crédits : Stephan-S, Axel32019, TyKonKet, OlfDE (textures GUI), FinalsFarming et les contributeurs d'AutoDrive. Traduction turque : HSayar / huseyinsayar. Traduction allemande : Balu, Zimty. Traduction russe : Gonimy_Vetrom, korsar.
 Code source : https://github.com/bibifr11/FS25_FarmPilot]]>
 		</fr>
 		<de>
@@ -89,11 +89,11 @@ Routen aufnehmen, Start/Stopp und Bearbeiten erfolgen über das HUD.
 
 Nur PC (Skripte sind auf Konsolen nicht erlaubt). Multiplayer wird unterstützt.
 
-Basiert auf AutoDrive 3.0.1.4 (MIT-Lizenz, Copyright (c) 2024 Stephan Schlosser). FarmPilot-Lizenz: GNU GPL v3. Credits: Stephan-S, Axel32019, TyKonKet, OlfDE (GUI-Texturen), FinalsFarming und die AutoDrive-Mitwirkenden. Türkische Übersetzung: HSayar / huseyinsayar.
+Basiert auf AutoDrive 3.0.1.4 (MIT-Lizenz, Copyright (c) 2024 Stephan Schlosser). FarmPilot-Lizenz: GNU GPL v3. Credits: Stephan-S, Axel32019, TyKonKet, OlfDE (GUI-Texturen), FinalsFarming und die AutoDrive-Mitwirkenden. Türkische Übersetzung: HSayar / huseyinsayar. Deutsche Übersetzung: Balu, Zimty. Russische Übersetzung: Gonimy_Vetrom, korsar.
 Quellcode: https://github.com/bibifr11/FS25_FarmPilot]]>
 		</de>
 	</description>
-	<version>1.8.5.7</version>
+	<version>1.8.7.2</version>
 	<multiplayer supported="true" />
 	<iconFilename>icon_FarmPilot.dds</iconFilename>
 	<extraSourceFiles>

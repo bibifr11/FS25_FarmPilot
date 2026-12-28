@@ -554,6 +554,8 @@ end
 T.RESUME_WHY = { ["reprise"] = true, ["reprise après pause"] = true, ["reprise sans plein"] = true }
 T.HERE_SIDE = 3.0             -- m de côté au plus
 T.HERE_ANGLE = math.rad(45)   -- biais au plus
+T.HERE_SIDE_ALL = 1.6         -- [FP arracheuse-reprise-sur-place] les mêmes pour les autres arracheuses (au-delà, au 1er tour,
+T.HERE_ANGLE_ALL = math.rad(15) -- la coupe sort du champ avant d'être revenue sur la ligne : chemin comme avant)
 T.HERE_REACH = 60             -- m de rang regardés avant et après le point visé
 T.HERE_BEFORE = 10            -- m avant le début du rang (comme ROOT_GO_BEFORE)
 T.HERE_AFTER = 10             -- m après la fin du rang : rang fini, suite du plan
@@ -577,6 +579,7 @@ function T:rowUnderCut(j)
     local rowStart = first <= 2 or not down[first - 2] or wps[first - 1].reverse or wps[first - 1].liveTurn
     local rowEnd = last >= #wps or not down[last] or wps[last + 1].reverse or wps[last].liveTurn
     local ox, oz, ux, uz = self.io:toolPose()
+    ux, uz = self:cutHeading(ux, uz) -- [FP outil-baisse-gardee] FieldWorkTaskJoin.lua
     local _, _, hx, hz = self.io:tractorPose()
     local best, bestCost, bestSide, bestAngle, bestPast
     for k = first, last do
@@ -604,12 +607,15 @@ function T:rowUnderCut(j)
 end
 
 function T:resumeHere(j, why)
-    if T.RESUME_WHY[why] ~= true or j == nil or j < 2 or self.wps[j] == nil or not self:longFront()
+    -- [FP arracheuse-reprise-sur-place] (28/12 10h39, Terra Dos champ 27, point 228 : coupe 7 m devant le point pris sous la
+    -- cabine, à plus de 0,5 m de la ligne : 18 m de recul pour y ramener la coupe, droit dans un arbre) toute arracheuse
+    -- dont la coupe dirige, plus seulement celles à coupe loin devant
+    if T.RESUME_WHY[why] ~= true or j == nil or j < 2 or self.wps[j] == nil or self.geo == nil or self.geo.cutLeads ~= true
         or not self.an.down[j - 1] or self.wps[j].reverse then
         return false
     end
     local k, side, angle, past = self:rowUnderCut(j)
-    if k == nil then
+    if k == nil or (not self:longFront() and (side > T.HERE_SIDE_ALL or angle > T.HERE_ANGLE_ALL)) then
         return false
     end
     self.obs, self.joinFails = nil, nil
@@ -709,7 +715,9 @@ function T:noPathFallback(p)
             log("%s : %d essais sans chemin vers le point %d : repli au plus près, ligne droite de %.0f m jusqu'au début de la ligne d'approche",
                 self:name(), self.noPathCount, p.j - 1, len)
             self.obs = nil
+            local low = self.forceLower -- [FP outil-baisse-gardee] baisse au point visé gardée, voir FieldWorkTaskManeuver
             self:resetDriving()
+            self.forceLower = low
             self.joinIdx = p.j
             self.idx = p.j
             self.joinTarget = pose

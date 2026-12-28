@@ -246,6 +246,7 @@ local function onWorkLine(task)
     end
     -- machine dans l'axe de son morceau (pas en train d'entrer dans la ligne)
     local _, _, ux, uz = task.io:toolPose()
+    ux, uz = task:cutHeading(ux, uz) -- [FP coupe-attelee-cap] coupe attelée devant : cap remis dans le sens de la marche
     local dx, dz = F().norm(w.x - p.x, w.z - p.z)
     return abs(F().angle(dx, dz, ux, uz)) <= math.rad(8)
 end

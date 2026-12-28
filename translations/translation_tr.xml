@@ -668,6 +668,7 @@
 		<text name="AD_task_empties_next_row" text="Sonraki sırada boşaltma" />
 		<text name="AD_task_waits_row_end" text="sıra sonunda bekliyor" />
 		<text name="AD_task_waits_row_end_for" text="sıra sonunda %s bekleniyor" />
+		<text name="AD_task_loop_to_pipe" text="Kolun altına düz gelmek için bir tur atıyor" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
 		<text name="AD_ty_backToPass" text="Backing up to pass beside" />
 		<text name="AD_ty_passBeside" text="Passing beside" />
@@ -906,6 +907,9 @@
 		<text name="AD_autonomous_skipNoNext" text="sonraki tarla ayarlanmamış, «%s» yönüne sürmeye devam ediliyor" />
 		<text name="AD_task_autonomous_detach" text="Ekipmanı çıkar" />
 		<text name="AD_task_autonomous_fetch" text="Ekipmanı bağla" />
+		<text name="AD_task_massShunt_forward" text="Ağırlığın önüne geçmek için ilerliyor" />
+		<text name="AD_task_massShunt_back" text="Ağırlığın önüne geçmek için geri gidiyor" />
+		<text name="AD_task_massShunt_wait" text="Ağırlığa giden yolun açılmasını bekliyor" />
 		<text name="AD_autonomous_dropGo" text="tarla bitti, ekipman « %s » konumuna gidiyor" />
 		<text name="AD_autonomous_dropDone" text="ekipman çıkarıldı, traktör « %s » konumuna gidiyor" />
 		<text name="AD_autonomous_dropFailed" text="ekipman çıkarılamadı, burada durduruluyor" />
@@ -1353,6 +1357,9 @@
 		<text name="gui_fpPlan_legendStart" text="Başlangıç + yön" />
 		<text name="AD_task_autonomous_windrowEmpty" text="Yola çıkmadan önce balya bırakılıyor" />
 		<text name="AD_task_fpMotorStart" text="Çalıştırılıyor" />
+		<text name="AD_fpMotorBroken" text="arızalandı, atölyeye gitmesi gerekiyor. FarmPilot duruyor." />
+		<text name="AD_fpMotorNoStart" text="motor çalışmıyor. FarmPilot duruyor." />
+		<text name="AD_task_fpHeaderSpotSearch" text="Waiting: looking for a place for the header" />
 		<text name="AD_task_autonomous_baleUnload" text="Balyalar boşaltılıyor." />
 		<text name="AD_autonomous_sprayerOtherProduct" text="tankta hâlâ %s (%.0f L) var ve seçilen ürün %s: tankı boşaltın, başlatma reddedildi" />
 		<text name="AD_autonomous_cpRestartFailed" text="Courseplay son ara noktada yeniden başlatılamadı, bekleniyor" />

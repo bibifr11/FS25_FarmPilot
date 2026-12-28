@@ -93,7 +93,7 @@ function FieldWorkTask:driveLeg(dt)
     -- virage d'un angle rentrant (en avant, sur l'outil) : loin de son chemin, arrêt et suite du plan, jamais de tours sur place
     if leg.innerTurn and s < sEnd and abs(e) > FieldWorkTask.INNER_LOST then
         io:hold(dt)
-        self:onLeaveGuard(string.format("%.1f m d'écart au virage de l'angle rentrant", abs(e)))
+        self:onLeaveGuard(string.format("%.1f m d'écart au virage de l'angle", abs(e)))
         return
     end
 -- [FP-FIN arracheuse-angle-rentrant-direct]

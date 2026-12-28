@@ -174,6 +174,7 @@ end
 function PS.sides(task, force)
     local io = task.io
     local ox, oz, ux, uz = io:toolPose()
+    ux, uz = task:cutHeading(ux, uz) -- [FP coupe-attelee-cap] coupe attelée devant : cap remis dans le sens de la marche (sinon gauche et droite échangées)
     local c = task.pocketSides
     if not force and c ~= nil and (ox - c.x) ^ 2 + (oz - c.z) ^ 2 < PS.SIDE_MOVE ^ 2 then
         return c

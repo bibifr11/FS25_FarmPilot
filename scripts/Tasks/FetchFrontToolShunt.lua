@@ -131,7 +131,8 @@ end
 -- (emprise par rapport au point suivi), cellBlocked(x, z) -> bool. Crée l'objet de recherche.
 -- (27/11) En plus, facultatif : ctx.parts = { { a0, a1, halfWidth, high } ... } (emprise en plusieurs morceaux, le long
 -- de l'axe de a0 à a1 m ; high = morceau en hauteur, la barre relevée : lu par ctx.cellBlockedHigh), ctx.boxMax,
--- ctx.boxMargin, ctx.goalDist, ctx.goalAngle (°), ctx.maxNodes.
+-- ctx.boxMargin, ctx.goalDist, ctx.goalAngle (°), ctx.maxNodes, ctx.minSegment, ctx.finalForward (m),
+-- ctx.goalOk(x, z, h) -> bool et ctx.remaining(x, z, h) -> m (but qui n'est pas un point : FetchFrontMassShunt.lua).
 function ADFrontShunt.newSearch(ctx)
     local s = { ctx = ctx, open = {}, closed = {}, cells = {}, cellsHigh = {}, nodes = 0, done = false, path = nil }
     local cell = ADFrontShunt.CELL
@@ -189,6 +190,9 @@ function ADFrontShunt.newSearch(ctx)
 end
 
 function ADFrontShunt.heuristic(s, n)
+    if s.ctx.remaining ~= nil then
+        return s.ctx.remaining(n.x, n.z, n.h)
+    end
     local g = s.ctx.goal
     local d = MathUtil and MathUtil.vector2Length and MathUtil.vector2Length(n.x - g.x, n.z - g.z) or math.sqrt((n.x - g.x) ^ 2 + (n.z - g.z) ^ 2)
     return d + 0.5 * s.radius * angleDiff(n.h, g.h)
@@ -233,13 +237,21 @@ local function nodeKey(s, n)
     local hb = math.floor(n.h / (TWO_PI / ADFrontShunt.HEADINGS) + 0.5) % ADFrontShunt.HEADINGS
     local ix = math.floor((n.x - s.box.minX) / cell + 0.5)
     local iz = math.floor((n.z - s.box.minZ) / cell + 0.5)
-    return ((ix * 4096 + iz) * 128 + hb) * 4 + n.dir + 1
+    local key = ((ix * 4096 + iz) * 128 + hb) * 4 + n.dir + 1
+    if s.ctx.minSegment ~= nil then
+        -- même place, mais pas encore le droit de changer de sens : une autre position
+        key = key * 16 + math.min(15, math.floor(math.min(n.run, s.ctx.minSegment) + 0.5))
+    end
+    return key
 end
 
 local function isGoal(s, n)
     local g = s.ctx.goal
-    if n.dir ~= 1 or n.run < ADFrontShunt.FINAL_FORWARD - 0.01 then
+    if n.dir ~= 1 or n.run < (s.ctx.finalForward or ADFrontShunt.FINAL_FORWARD) - 0.01 then
         return false
+    end
+    if s.ctx.goalOk ~= nil then
+        return s.ctx.goalOk(n.x, n.z, n.h)
     end
     local dx, dz = n.x - g.x, n.z - g.z
     local gd = s.ctx.goalDist or ADFrontShunt.GOAL_DIST
@@ -278,7 +290,7 @@ function ADFrontShunt.step(s, budget)
             end
             for _, dir in ipairs({ 1, -1 }) do
                 -- pas de bout de trajet plus court que MIN_SEGMENT m entre deux changements de sens
-                local switchOk = n.dir == 0 or n.dir == dir or n.run >= ADFrontShunt.MIN_SEGMENT - 0.01
+                local switchOk = n.dir == 0 or n.dir == dir or n.run >= (s.ctx.minSegment or ADFrontShunt.MIN_SEGMENT) - 0.01
                 -- (04/12) ctx.reverseStraight : recul tout droit seulement (outil traîné, FieldWorkTaskManeuver.lua)
                 local curves = (dir < 0 and s.ctx.reverseStraight) and { 0 } or { 0, k, -k }
                 for _, curv in ipairs(switchOk and curves or {}) do

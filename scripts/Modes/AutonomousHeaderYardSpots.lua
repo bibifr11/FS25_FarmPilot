@@ -2,6 +2,14 @@
 local fpp = FarmPilotParts.AutonomousHeaderYard -- [morceau]
 local toWorld, groundY, onField, laneSegments, laneDistance, nearestWayPointId = fpp.toWorld, fpp.groundY, fpp.onField, fpp.laneSegments, fpp.laneDistance, fpp.nearestWayPointId -- [morceau]
 
+-- (27/12) unité gardée du calcul étalé de la recherche de place (AutonomousHeaderSpotSpread.lua) ; sans lui, appel direct
+local function spreadCall(tag, fn, ...)
+    if ADHeaderFlow.spreadCall ~= nil then
+        return ADHeaderFlow.spreadCall(tag, fn, ...)
+    end
+    return fn(...)
+end
+
 -- le cadre (pose) regarde l'intérieur du champ à récolter : m entre lui et le bord du champ derrière lui ; nil, raison
 local function fieldFacing(job, pose, minEdge)
     for _, a in ipairs(ADHeaderFlow.FIELD_AHEAD) do
@@ -313,7 +321,7 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
     -- (26/11 soir) dans le champ : seulement les places où le cadre regarde l'intérieur du champ
     local facing = inField and ADHeaderFlow.FIELD_FACING and ADHeaderFlow.isTargetField ~= nil
     local radius = inField and (facing and ADHeaderFlow.FIELD_FACING_RADIUS or ADHeaderFlow.FIELD_RADIUS) or ADHeaderFlow.YARD_RADIUS
-    local segs = laneSegments(cx, cz, radius + model.length + 20)
+    local segs = spreadCall("routes", laneSegments, cx, cz, radius + model.length + 20)
     local minEdge = facing and fieldMinEdge(job) or 0
     local function refuse(why)
         why = tostring(why)
@@ -359,42 +367,51 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
     local openAt = nil
     if not inField and ADHeaderFlow.YARD_OPEN_GAIN > 0 then
         local n = math.floor((radius + ADHeaderFlow.YARD_OPEN_MAX) / step)
-        local dist = {}
         local big = ADHeaderFlow.YARD_OPEN_MAX
-        for i = -n, n do
+        -- (27/12) calcul étalé sur plusieurs images (ADHeaderFlow.spreadCall, AutonomousHeaderSpotSpread.lua) : la
+        -- grille entière est une unité gardée, chaque rangée aussi
+        local function openRow(i)
             local row = {}
-            dist[i] = row
             for j = -n, n do
                 local ox, oz = cx + i * step, cz + j * step
                 -- (27/11) les obstacles comptent aussi (serre vue par son toit), plus seulement la culture
                 row[j] = (startOk(ox, oz) and not tallHit(t, job, ox, oz, 0, step / 2, step / 2)) and big or 0
             end
+            return row
         end
-        local diag = step * 1.4142
-        local function relax(i, j, di, dj, cost)
-            local row = dist[i + di]
-            local v = row ~= nil and row[j + dj] or nil
-            if v ~= nil and v + cost < dist[i][j] then
-                dist[i][j] = v + cost
+        local function openGrid()
+            local dist = {}
+            for i = -n, n do
+                dist[i] = spreadCall("rangee", openRow, i)
             end
-        end
-        for i = -n, n do
-            for j = -n, n do
-                relax(i, j, -1, 0, step); relax(i, j, 0, -1, step); relax(i, j, -1, -1, diag); relax(i, j, -1, 1, diag)
+            local diag = step * 1.4142
+            local function relax(i, j, di, dj, cost)
+                local row = dist[i + di]
+                local v = row ~= nil and row[j + dj] or nil
+                if v ~= nil and v + cost < dist[i][j] then
+                    dist[i][j] = v + cost
+                end
             end
-        end
-        for i = n, -n, -1 do
-            for j = n, -n, -1 do
-                relax(i, j, 1, 0, step); relax(i, j, 0, 1, step); relax(i, j, 1, 1, diag); relax(i, j, 1, -1, diag)
+            for i = -n, n do
+                for j = -n, n do
+                    relax(i, j, -1, 0, step); relax(i, j, 0, -1, step); relax(i, j, -1, -1, diag); relax(i, j, -1, 1, diag)
+                end
             end
+            for i = n, -n, -1 do
+                for j = n, -n, -1 do
+                    relax(i, j, 1, 0, step); relax(i, j, 0, 1, step); relax(i, j, 1, 1, diag); relax(i, j, 1, -1, diag)
+                end
+            end
+            return dist
         end
+        local dist = spreadCall("ouvert", openGrid)
         openAt = function(ox, oz)
             local row = dist[math.floor(ox / step + 0.5)]
             return row ~= nil and row[math.floor(oz / step + 0.5)] or 0
         end
     end
-    local rx = -radius
-    while rx <= radius do
+    local function column(rx)
+        local list, colRefused = {}, {}
         local rz = -radius
         while rz <= radius do
             local d = MathUtil.vector2Length(rx, rz)
@@ -414,26 +431,154 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
                         score = score - openAt(rx, rz) * ADHeaderFlow.YARD_OPEN_GAIN
                     end
                     local keep = true
+                    local axis = nil
                     if facing then
                         -- au plus près du bord du champ (le moins de culture écrasée), puis au plus près du bout de la route
-                        local edge, whyNot = fieldFacing(job, ADHeaderFlow.predictPose(model, px, pz, dx, dz), minEdge)
+                        -- (27/12) barre dans l'axe du chemin : la moissonneuse arrive tout droit, pas de quart de tour
+                        local pose = ADHeaderFlow.predictPose(model, px, pz, dx, dz)
+                        axis = ADHeaderFlow.fieldAxisScore ~= nil and ADHeaderFlow.fieldAxisScore(job, pose) or nil
+                        local edge, whyNot = fieldFacing(job, pose, axis == nil and minEdge or 0)
                         if edge == nil then
                             keep = false
-                            refuse(whyNot)
+                            whyNot = tostring(whyNot)
+                            colRefused[whyNot] = (colRefused[whyNot] or 0) + 1
                         else
-                            score = edge + (whyNot or 0) * ADHeaderFlow.FIELD_SKEW_COST + d * ADHeaderFlow.FIELD_NEAR_COST + turn * 0.01
+                            score = axis or (edge + (whyNot or 0) * ADHeaderFlow.FIELD_SKEW_COST + d * ADHeaderFlow.FIELD_NEAR_COST + turn * 0.01)
                         end
                     end
                     if keep then
-                        table.insert(candidates, { x = cx + rx, z = cz + rz, dx = dx, dz = dz, d = d, score = score })
+                        table.insert(list, { x = cx + rx, z = cz + rz, dx = dx, dz = dz, d = d, score = score, axis = axis ~= nil or nil })
                     end
                 end
             end
             rz = rz + step
         end
-        rx = rx + step
+        return list, colRefused
     end
-    table.sort(candidates, function(a, b) return a.score < b.score end)
+    local function allCandidates()
+        local all, allRefused = {}, {}
+        local rx = -radius
+        while rx <= radius do
+            local list, colRefused = spreadCall("colonne", column, rx)
+            for _, c in ipairs(list) do
+                all[#all + 1] = c
+            end
+            for why, k in pairs(colRefused) do
+                allRefused[why] = (allRefused[why] or 0) + k
+            end
+            rx = rx + step
+        end
+        table.sort(all, function(a, b) return a.score < b.score end)
+        return all, allRefused
+    end
+    local allRefused
+    candidates, allRefused = spreadCall("places", allCandidates)
+    for why, k in pairs(allRefused) do
+        refused[why] = (refused[why] or 0) + k
+    end
+    -- (27/12) le côté de la barre d'une place : une unité gardée du calcul étalé ; la place, ou nil et la raison
+    local function sideCheck(c)
+        local pose = ADHeaderFlow.predictPose(model, c.x, c.z, c.dx, c.dz)
+        local ok, why = ADHeaderFlow.isSideFree(t, job.combine, job.header, pose, ADHeaderFlow.PREDICT_MARGIN)
+        if ok and not inField then
+            ok, why = yardLeaveOk(t, job, model, c)
+        end
+        if ok and not inField then
+            ok, why = ADHeaderFlow.yardAxisOk(t, job, pose)
+        end
+        if ok and approachOnOtherField(job, pose) then
+            ok, why = false, "autre champ"
+        end
+        if ok and ADHeaderFlow.afterPickupOk ~= nil then
+            ok, why = ADHeaderFlow.afterPickupOk(t, job, pose, nil, nil, nil, ADHeaderFlow.PREDICT_MARGIN, nearId(pose.x, pose.z))
+        end
+        if ok then
+            local sx, sz = c.x, c.z
+            if facing then
+                -- la grille est large (FIELD_STEP m) : la même place glissée vers le bord du champ, au plus
+                -- près d'abord, tant que la moissonneuse garde la place de tourner
+                local k = ADHeaderFlow.FIELD_STEP - 1
+                while k >= 1 do
+                    local nx, nz = c.x - pose.dirX * k, c.z - pose.dirZ * k
+                    local near = ADHeaderFlow.predictPose(model, nx, nz, c.dx, c.dz)
+                    if startOk(nx, nz) and fieldFacing(job, near, c.axis and 0 or minEdge) ~= nil
+                        and (not c.axis or ADHeaderFlow.fieldAxisScore(job, near) ~= nil)
+                        and trainFree(t, job, model, segs, nx, nz, c.dx, c.dz, inField)
+                        and ADHeaderFlow.isSideFree(t, job.combine, job.header, near, ADHeaderFlow.PREDICT_MARGIN)
+                        and not approachOnOtherField(job, near) then
+                        sx, sz = nx, nz
+                        break
+                    end
+                    k = k - 1
+                end
+            end
+            local bdx, bdz, room, fit = c.dx, c.dz, nil, nil
+            if not inField and #ADHeaderFlow.YARD_ROOM > 0 then
+                -- (26/11 soir) même endroit, tous les caps : celui qui laisse le plus de place à la
+                -- moissonneuse devant le cadre (largeur et profondeur), pas le premier qui passe
+                local function roomOf(p)
+                    local r = 0
+                    for _, extra in ipairs(ADHeaderFlow.YARD_ROOM) do
+                        if not ADHeaderFlow.isSideFree(t, job.combine, job.header, p, ADHeaderFlow.PREDICT_MARGIN + extra) then
+                            break
+                        end
+                        r = extra
+                    end
+                    return r
+                end
+                -- la moissonneuse arrive par le réseau : le couloir devant le cadre doit déboucher sur une
+                -- route, dans son sens, pour qu'elle se présente droit sans manœuvre
+                local reach = ADHeaderFlow.fieldSideDepth(job.combine)
+                local function alignOf(p)
+                    local best = 0
+                    for _, far in ipairs({ reach, reach + 8, reach + 16 }) do
+                        local qx, qz = p.x - p.dirX * far, p.z - p.dirZ * far
+                        local dist, ldx, ldz = laneDistance(segs, qx, qz)
+                        if ldx ~= nil and dist < ADHeaderFlow.YARD_ALIGN_REACH then
+                            local v = math.abs(ldx * p.dirX + ldz * p.dirZ) * (1 - dist / ADHeaderFlow.YARD_ALIGN_REACH)
+                            best = math.max(best, v)
+                        end
+                    end
+                    return best
+                end
+                room = roomOf(pose)
+                fit = room + alignOf(pose) * ADHeaderFlow.YARD_ALIGN_GAIN
+                -- (27/12) un cap = une unité gardée du calcul étalé : sa marge et son score, ou nil s'il ne passe pas
+                local function headingFit(dx, dz)
+                    local c2 = { x = c.x, z = c.z, dx = dx, dz = dz, d = c.d }
+                    if trainFree(t, job, model, segs, c.x, c.z, dx, dz, inField) then
+                        local p2 = ADHeaderFlow.predictPose(model, c.x, c.z, dx, dz)
+                        if ADHeaderFlow.isSideFree(t, job.combine, job.header, p2, ADHeaderFlow.PREDICT_MARGIN)
+                            and yardLeaveOk(t, job, model, c2) and not approachOnOtherField(job, p2)
+                            and ADHeaderFlow.yardAxisOk(t, job, p2)
+                            and (ADHeaderFlow.afterPickupOk == nil
+                                or ADHeaderFlow.afterPickupOk(t, job, p2, nil, nil, nil, ADHeaderFlow.PREDICT_MARGIN, nearId(p2.x, p2.z))) then
+                            local r = roomOf(p2)
+                            return r, r + alignOf(p2) * ADHeaderFlow.YARD_ALIGN_GAIN
+                        end
+                    end
+                    return nil, nil
+                end
+                for k = 0, headings - 1 do
+                    local a = 2 * math.pi * k / headings
+                    local dx, dz = math.sin(a), math.cos(a)
+                    if (math.abs(dx - c.dx) > 0.01 or math.abs(dz - c.dz) > 0.01) then
+                        local r, f = spreadCall("cap", headingFit, dx, dz)
+                        if f ~= nil and f > fit + 0.01 then
+                            bdx, bdz, room, fit = dx, dz, r, f
+                        end
+                    end
+                end
+            end
+            local straight = (not inField) and yardStraight(t, job, model, sx, sz, bdx, bdz) or nil
+            if room ~= nil and room <= 0 then
+                -- (27/11) « 0 m de marge » : la moissonneuse n'a pas la place de manœuvrer, place refusée
+                return nil, "côté de la barre : 0 m de marge pour la moissonneuse"
+            end
+            return { x = sx, z = sz, dirX = bdx, dirZ = bdz, d = c.d, room = room, fit = fit, straight = straight, axis = c.axis }
+        end
+        return nil, "côté de la barre : " .. tostring(why)
+    end
     local checks = 0
     local tries = 0
     for _, c in ipairs(candidates) do
@@ -449,7 +594,7 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
             if inField and tries > ADHeaderFlow.FIELD_TRIES then
                 break -- (26/11) calcul borné : une seule image du jeu
             end
-            local ok, why = trainFree(t, job, model, segs, c.x, c.z, c.dx, c.dz, inField)
+            local ok, why = spreadCall("attelage", trainFree, t, job, model, segs, c.x, c.z, c.dx, c.dz, inField)
             if not ok then
                 refuse(why)
             else
@@ -457,104 +602,15 @@ function ADHeaderFlow.findYardSpots(t, job, cx, cz, refDx, refDz, inField)
                 if checks > maxChecks then
                     break
                 end
-                local pose = ADHeaderFlow.predictPose(model, c.x, c.z, c.dx, c.dz)
-                ok, why = ADHeaderFlow.isSideFree(t, job.combine, job.header, pose, ADHeaderFlow.PREDICT_MARGIN)
-                if ok and not inField then
-                    ok, why = yardLeaveOk(t, job, model, c)
-                end
-                if ok and not inField then
-                    ok, why = ADHeaderFlow.yardAxisOk(t, job, pose)
-                end
-                if ok and approachOnOtherField(job, pose) then
-                    ok, why = false, "autre champ"
-                end
-                if ok and ADHeaderFlow.afterPickupOk ~= nil then
-                    ok, why = ADHeaderFlow.afterPickupOk(t, job, pose, nil, nil, nil, ADHeaderFlow.PREDICT_MARGIN, nearId(pose.x, pose.z))
-                end
-                if ok then
-                    local sx, sz = c.x, c.z
-                    if facing then
-                        -- la grille est large (FIELD_STEP m) : la même place glissée vers le bord du champ, au plus
-                        -- près d'abord, tant que la moissonneuse garde la place de tourner
-                        local k = ADHeaderFlow.FIELD_STEP - 1
-                        while k >= 1 do
-                            local nx, nz = c.x - pose.dirX * k, c.z - pose.dirZ * k
-                            local near = ADHeaderFlow.predictPose(model, nx, nz, c.dx, c.dz)
-                            if startOk(nx, nz) and fieldFacing(job, near, minEdge) ~= nil
-                                and trainFree(t, job, model, segs, nx, nz, c.dx, c.dz, inField)
-                                and ADHeaderFlow.isSideFree(t, job.combine, job.header, near, ADHeaderFlow.PREDICT_MARGIN)
-                                and not approachOnOtherField(job, near) then
-                                sx, sz = nx, nz
-                                break
-                            end
-                            k = k - 1
-                        end
-                    end
-                    local bdx, bdz, room, fit = c.dx, c.dz, nil, nil
-                    if not inField and #ADHeaderFlow.YARD_ROOM > 0 then
-                        -- (26/11 soir) même endroit, tous les caps : celui qui laisse le plus de place à la
-                        -- moissonneuse devant le cadre (largeur et profondeur), pas le premier qui passe
-                        local function roomOf(p)
-                            local r = 0
-                            for _, extra in ipairs(ADHeaderFlow.YARD_ROOM) do
-                                if not ADHeaderFlow.isSideFree(t, job.combine, job.header, p, ADHeaderFlow.PREDICT_MARGIN + extra) then
-                                    break
-                                end
-                                r = extra
-                            end
-                            return r
-                        end
-                        -- la moissonneuse arrive par le réseau : le couloir devant le cadre doit déboucher sur une
-                        -- route, dans son sens, pour qu'elle se présente droit sans manœuvre
-                        local reach = ADHeaderFlow.fieldSideDepth(job.combine)
-                        local function alignOf(p)
-                            local best = 0
-                            for _, far in ipairs({ reach, reach + 8, reach + 16 }) do
-                                local qx, qz = p.x - p.dirX * far, p.z - p.dirZ * far
-                                local dist, ldx, ldz = laneDistance(segs, qx, qz)
-                                if ldx ~= nil and dist < ADHeaderFlow.YARD_ALIGN_REACH then
-                                    local v = math.abs(ldx * p.dirX + ldz * p.dirZ) * (1 - dist / ADHeaderFlow.YARD_ALIGN_REACH)
-                                    best = math.max(best, v)
-                                end
-                            end
-                            return best
-                        end
-                        room = roomOf(pose)
-                        fit = room + alignOf(pose) * ADHeaderFlow.YARD_ALIGN_GAIN
-                        for k = 0, headings - 1 do
-                            local a = 2 * math.pi * k / headings
-                            local dx, dz = math.sin(a), math.cos(a)
-                            if (math.abs(dx - c.dx) > 0.01 or math.abs(dz - c.dz) > 0.01) then
-                                local c2 = { x = c.x, z = c.z, dx = dx, dz = dz, d = c.d }
-                                if trainFree(t, job, model, segs, c.x, c.z, dx, dz, inField) then
-                                    local p2 = ADHeaderFlow.predictPose(model, c.x, c.z, dx, dz)
-                                    if ADHeaderFlow.isSideFree(t, job.combine, job.header, p2, ADHeaderFlow.PREDICT_MARGIN)
-                                        and yardLeaveOk(t, job, model, c2) and not approachOnOtherField(job, p2)
-                                        and ADHeaderFlow.yardAxisOk(t, job, p2)
-                                        and (ADHeaderFlow.afterPickupOk == nil
-                                            or ADHeaderFlow.afterPickupOk(t, job, p2, nil, nil, nil, ADHeaderFlow.PREDICT_MARGIN, nearId(p2.x, p2.z))) then
-                                        local r = roomOf(p2)
-                                        local f = r + alignOf(p2) * ADHeaderFlow.YARD_ALIGN_GAIN
-                                        if f > fit + 0.01 then
-                                            bdx, bdz, room, fit = dx, dz, r, f
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    local straight = (not inField) and yardStraight(t, job, model, sx, sz, bdx, bdz) or nil
-                    if room ~= nil and room <= 0 then
-                        -- (27/11) « 0 m de marge » : la moissonneuse n'a pas la place de manœuvrer, place refusée
-                        refuse("côté de la barre : 0 m de marge pour la moissonneuse")
-                    else
-                    table.insert(spots, { x = sx, z = sz, dirX = bdx, dirZ = bdz, d = c.d, room = room, fit = fit, order = #spots, straight = straight })
-                    if #spots >= ADHeaderFlow.YARD_SPOTS * (room ~= nil and 2 or 1) then
+                local spot, whyNot = spreadCall("cote", sideCheck, c)
+                if spot == nil then
+                    refuse(whyNot)
+                else
+                    spot.order = #spots
+                    table.insert(spots, spot)
+                    if #spots >= ADHeaderFlow.YARD_SPOTS * (spot.room ~= nil and 2 or 1) then
                         break
                     end
-                    end
-                else
-                    refuse("côté de la barre : " .. tostring(why))
                 end
             end
         end

@@ -52,12 +52,14 @@ source(Utils.getFilename("scripts/Modes/AutonomousHeaderEntry.lua", g_currentMod
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderNextField.lua", g_currentModDirectory)) -- (16/11) champ suivant : la remorque porte-barre change de champ avec la moissonneuse
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderLeave.lua", g_currentModDirectory)) -- (17/11) une moissonneuse ne quitte jamais un champ avec la coupe montée
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderRoadBack.lua", g_currentModDirectory)) -- remorque porte-barre reculée tout droit jusqu'à la route, barre prise au croisement
+source(Utils.getFilename("scripts/Modes/AutonomousHeaderFieldAxis.lua", g_currentModDirectory)) -- (27/12) remorque porte-barre dans le champ : sol du même tenant, place en face du chemin
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderYard.lua", g_currentModDirectory)) -- remorque porte-barre posée hors de la route près du bout quand rien ne va le long de la route
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderPlanStart.lua", g_currentModDirectory)) -- remorque porte-barre : trajet de la moissonneuse jusqu'au départ du plan contrôlé avant la pose
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderAccess.lua", g_currentModDirectory)) -- barre prise : trajet calculé avant la pose, roulé jusqu'au départ du plan
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderReturn.lua", g_currentModDirectory)) -- fin de champ : moissonneuse et remorque porte-barre gardent leur écart sur la route du retour
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderGate.lua", g_currentModDirectory)) -- la moissonneuse attend en face de l'entrée du champ, la barre est arrêtée devant elle
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderStuck.lua", g_currentModDirectory)) -- (16/11) tracteur de la remorque porte-barre bloqué par un objet fixe : endroit suivant, jamais d'attente sans fin
+source(Utils.getFilename("scripts/Modes/AutonomousHeaderSpotSpread.lua", g_currentModDirectory)) -- (27/12) recherche de la place de la remorque porte-barre étalée sur plusieurs images, le tracteur attend sur place
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderFieldLead.lua", g_currentModDirectory)) -- (17/11) barre posée dans le champ, amenée au champ suivant : la plus près de la sortie part la première
 source(Utils.getFilename("scripts/Modes/AutonomousHeaderHookup.lua", g_currentModDirectory)) -- gestes du chauffeur : brancher la barre, la verrouiller sur sa remorque
 source(Utils.getFilename("scripts/Modes/AutonomousHarvesterUnloaders.lua", g_currentModDirectory)) -- bennes qui suivent le champ de la moissonneuse

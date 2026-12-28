@@ -4,6 +4,8 @@ Licence: GNU GPL v3 (see LICENSE). Changes from AutoDrive: CHANGES.md. Third-par
 
 Translations (FarmPilot):
 Turkish: huseyinsayar
+German: Balu, Zimty
+Russian: Gonimy_Vetrom, korsar
 
 Original mod: AutoDrive (https://github.com/Stephan-S/FS25_AutoDrive), MIT licence, Copyright (c) 2024 Stephan Schlosser
 

@@ -76,6 +76,20 @@ function FieldWorkTask:noteSkippedWork(from, j, why)
     end
 end
 
+-- [FP outil-baisse-gardee] (28/12, Terra Dos champ 27, point 238 : coupe attelée devant, son cap est pris vers la machine,
+-- « attelage 179,9° » au journal : coupe sur la ligne et dans l'axe, jugée à 180° de biais, reprise sur place refusée et recul
+-- de 10 m) arracheuse à coupe attelée devant : cap de la coupe remis dans le sens de la marche
+function FieldWorkTask:cutHeading(ux, uz)
+    local g = self.geo
+    if g ~= nil and g.cutLeads == true and not g.trailed and (tonumber(g.behind) or 0) < 0 then
+        local _, _, hx, hz = self.io:tractorPose()
+        if ux * hx + uz * hz < 0 then
+            return -ux, -uz
+        end
+    end
+    return ux, uz
+end
+
 -- rejoindre le morceau j ; zones = obstacles à éviter ; why = journal ; back = longueur imposée de la ligne d'approche
 function FieldWorkTask:startJoin(j, zones, why, back)
     if self.entryBackFrom == nil then -- passe d'entrée rejointe plus loin puis refaite depuis le bord : rien de laissé
@@ -123,6 +137,7 @@ function FieldWorkTask:startJoin(j, zones, why, back)
     -- plus loin, coupe relevée) : morceaux voisins du même rang cherchés aussi (RESUME_BACK avant, RESUME_AHEAD après)
     do
         local ox, oz, ux, uz = self.io:toolPose()
+        ux, uz = self:cutHeading(ux, uz) -- [FP outil-baisse-gardee]
         local found, fSide, fAlong
         -- (26/11, Lexion champ 80, machine posée à l'entrée face au champ, un peu de côté ou de biais : elle rejoignait
         -- la passe plus loin puis reculait jusqu'au bord) passe d'entrée, outil porté : à l'entrée, à peu près dans

@@ -369,12 +369,13 @@ do
         local segs = laneSegments(cx, cz, radius + 20)
         local yield = t.ad ~= nil and t.ad.trafficYieldModule or nil
         local hasTarget = ADHeaderFlow.hasTargetField ~= nil and ADHeaderFlow.hasTargetField(job)
-        local ignored = yield ~= nil and yield.overlapIgnoreVehicle or nil
-        if yield ~= nil then
-            yield.overlapIgnoreVehicle = job.header
-        end
-        local z = cz - radius
-        while z <= cz + radius + 0.001 do
+        -- (27/12) une ligne de la carte : une unité gardée du calcul étalé (AutonomousHeaderSpotSpread.lua)
+        local function mapRow(z)
+            local rowObjects = {}
+            local ignored = yield ~= nil and yield.overlapIgnoreVehicle or nil
+            if yield ~= nil then
+                yield.overlapIgnoreVehicle = job.header
+            end
             local cells = {}
             local x = cx - radius
             while x <= cx + radius + 0.001 do
@@ -387,7 +388,7 @@ do
                 elseif yield ~= nil and yield.overlapHit ~= nil and yield:overlapHit(x, h + 0.3 + (ADHeaderFlow.YARD_TALL - 0.3) / 2, z, 0, step / 2, (ADHeaderFlow.YARD_TALL - 0.3) / 2, step / 2) then
                     c = "X"
                     local name = tostring(yield.overlapHitName or "?")
-                    objects[name] = (objects[name] or 0) + 1
+                    rowObjects[name] = (rowObjects[name] or 0) + 1
                 elseif crop then
                     c = target and "M" or "m"
                 elseif target then
@@ -400,11 +401,24 @@ do
                 cells[#cells + 1] = c
                 x = x + step
             end
-            rows[#rows + 1] = { z = z, text = table.concat(cells) }
-            z = z + step
+            if yield ~= nil then
+                yield.overlapIgnoreVehicle = ignored
+            end
+            return table.concat(cells), rowObjects
         end
-        if yield ~= nil then
-            yield.overlapIgnoreVehicle = ignored
+        local z = cz - radius
+        while z <= cz + radius + 0.001 do
+            local text, rowObjects
+            if ADHeaderFlow.spreadCall ~= nil then
+                text, rowObjects = ADHeaderFlow.spreadCall("diagLigne", mapRow, z)
+            else
+                text, rowObjects = mapRow(z)
+            end
+            rows[#rows + 1] = { z = z, text = text }
+            for name, n in pairs(rowObjects) do
+                objects[name] = (objects[name] or 0) + n
+            end
+            z = z + step
         end
         local names = {}
         for name, n in pairs(objects) do
@@ -460,9 +474,20 @@ do
     local baseSide = ADHeaderFlow.isSideFree
     function ADHeaderFlow.isSideFree(tractor, combine, header, pose, extra)
         local ok, why, object = baseSide(tractor, combine, header, pose, extra)
-        if sides ~= nil and #sides < ADHeaderFlow.DIAG_SIDES and pose ~= nil and pose.dirX ~= nil then
-            sides[#sides + 1] = { x = pose.x, z = pose.z, cap = math.deg(math.atan2(pose.dirX, pose.dirZ)), extra = extra or 0,
+        if sides ~= nil and pose ~= nil and pose.dirX ~= nil then
+            local side = { x = pose.x, z = pose.z, cap = math.deg(math.atan2(pose.dirX, pose.dirZ)), extra = extra or 0,
                 why = ok and "libre" or tostring(why), object = object ~= nil and tostring(object) or nil }
+            local function note()
+                if sides ~= nil and #sides < ADHeaderFlow.DIAG_SIDES then
+                    sides[#sides + 1] = side
+                end
+            end
+            -- (27/12) calcul étalé : relevé refait quand le morceau est relu (AutonomousHeaderSpotSpread.lua)
+            if ADHeaderFlow.spreadNote ~= nil then
+                ADHeaderFlow.spreadNote(note)
+            else
+                note()
+            end
         end
         return ok, why, object
     end
@@ -476,7 +501,22 @@ do
         local spots, refused = baseFind(t, job, cx, cz, refDx, refDz, inField)
         local found = sides
         sides = nil
-        local ok, err = pcall(function()
+        -- (27/12) calcul étalé (AutonomousHeaderSpotSpread.lua) : la carte n'est écrite qu'une fois par recherche
+        local diagCall = pcall
+        if ADHeaderFlow.spreadCall ~= nil then
+            -- (27/12) la carte est faite ligne par ligne (une pause n'est pas une erreur du diagnostic)
+            local function protected(fn)
+                local ok, err = pcall(fn)
+                if not ok and ADHeaderFlow.isSpreadPause ~= nil and ADHeaderFlow.isSpreadPause(err) then
+                    error(err, 0)
+                end
+                return ok, err
+            end
+            diagCall = function(fn)
+                return ADHeaderFlow.spreadCall("diag", protected, fn)
+            end
+        end
+        local ok, err = diagCall(function()
             local radius = inField and (ADHeaderFlow.FIELD_FACING and ADHeaderFlow.FIELD_FACING_RADIUS or ADHeaderFlow.FIELD_RADIUS) or ADHeaderFlow.YARD_RADIUS
             radius = radius + 10
             local model = ADHeaderFlow.trainModel(t, job.trailer, job.header)
@@ -513,12 +553,23 @@ do
                 end)(),
                 places = #spots > 0 and spotsText(spots) or "aucune",
             } }
-            local list = ADHeaderFlow.diagSearches
-            list[#list + 1] = entry
-            while #list > ADHeaderFlow.DIAG_KEEP do
-                table.remove(list, 1)
+            local function keep()
+                local list = ADHeaderFlow.diagSearches
+                list[#list + 1] = entry
+                while #list > ADHeaderFlow.DIAG_KEEP do
+                    table.remove(list, 1)
+                end
             end
-            writeDiag()
+            if ADHeaderFlow.spreadCall ~= nil then
+                ADHeaderFlow.spreadCall("diagListe", keep) -- (27/12) gardée une seule fois même si l'écriture attend l'image suivante
+            else
+                keep()
+            end
+            if ADHeaderFlow.spreadCall ~= nil then
+                ADHeaderFlow.spreadCall("diagFichier", writeDiag) -- (27/12) écrit dans sa propre image
+            else
+                writeDiag()
+            end
         end)
         if not ok and ADTraces.log ~= nil then
             ADTraces.log("[AD-Diag] diag_barre : %s", tostring(err))

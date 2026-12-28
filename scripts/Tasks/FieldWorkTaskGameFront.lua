@@ -213,6 +213,11 @@ function GM:steerTwist()
     if self.node == nil or not self:hasFreeWheels() then
         return nil
     end
+    return self:wheelTwist(self.node)
+end
+
+-- même calcul dans le repère de node ; zMax : seulement les roues derrière cette place (m, repère de node)
+function GM:wheelTwist(node, zMax)
     local maxLoad = 0
     for _, w in ipairs(self.vehicle.spec_wheels.wheels) do
         local ph = w.physics
@@ -229,12 +234,14 @@ function GM:steerTwist()
         if not support and w.node ~= nil and ph.positionZ ~= nil then
             local ok, wx, wy, wz = pcall(localToWorld, w.node, ph.positionX or 0, ph.positionY or 0, ph.positionZ)
             if ok and wx ~= nil then
-                local x, _, z = worldToLocal(self.node, wx, wy, wz)
+                local x, _, z = worldToLocal(node, wx, wy, wz)
                 local a = type(ph.steeringAngle) == "number" and ph.steeringAngle or 0
-                local c, s = math.cos(a), math.sin(a)
-                local e = z * c + x * s
-                a11, a12, a22 = a11 + c * c, a12 + c * e, a22 + e * e
-                b1, b2, n = b1 + c * s, b2 + e * s, n + 1
+                if zMax == nil or z < zMax then
+                    local c, s = math.cos(a), math.sin(a)
+                    local e = z * c + x * s
+                    a11, a12, a22 = a11 + c * c, a12 + c * e, a22 + e * e
+                    b1, b2, n = b1 + c * s, b2 + e * s, n + 1
+                end
             end
         end
     end
@@ -252,12 +259,18 @@ end
 
 -- chemin d'un point de la machine (monde), sens = 1 en avant, -1 en recul : direction de marche (dx, dz) et courbure (1/m,
 -- + vers la gauche du sens de marche) à cet endroit ; nil sans roue folle (calcul habituel)
-function GM:steerPath(px, pz, sens)
-    local k, u = self:steerTwist()
-    if k == nil then
-        return nil
+-- body : partie arrière d'une machine articulée (GM:rearBody), son propre chemin
+function GM:steerPath(px, pz, sens, body)
+    local k, u, x, z, hx, hz
+    if body ~= nil then
+        k, u, x, z, hx, hz = body.k, body.u, body.x, body.z, body.hx, body.hz
+    else
+        k, u = self:steerTwist()
+        if k == nil then
+            return nil
+        end
+        x, z, hx, hz = self:tractorPose()
     end
-    local x, z, hx, hz = self:tractorPose()
     local lz, lx = (px - x) * hx + (pz - z) * hz, (px - x) * hz - (pz - z) * hx
     local vx, vz = u + k * lz, 1 - k * lx
     local v = math.sqrt(vx * vx + vz * vz)
@@ -271,6 +284,57 @@ function GM:steerPath(px, pz, sens)
     return dx * ct + dz * st, dz * ct - dx * st, kp
 end
 -- [FP-FIN Capteur-roues-folles]
+
+-- [FP-DEBUT Capteur-recul-articulee]
+-- (28/12, 1.8.6.5, Terra Dos 5-40, champ 27, point 228 : elle pousse un tronc en recul, capteur AR à 0,58 m puis plus
+-- rien) les rayons partaient dans l'axe de la partie avant ; pliée à l'articulation, son arrière est à côté.
+-- Récolteuse articulée : partie arrière là où elle est à cet instant (son propre nœud), bout arrière et demi-largeur de la
+-- fiche du jeu, chemin donné par ses propres roues. { x, z, hx, hz (pose), k, u (GM:steerTwist), zB (bout arrière, m),
+-- half, top, ex, ez (bout arrière, monde) } ; nil pour toutes les autres machines et en vigne
+function GM:rearBody()
+    if self.opts ~= nil and self.opts.vineRows ~= nil or self:articulatedSpan() == nil then
+        return nil
+    end
+    local v = self.vehicle
+    local root = rootNode(v)
+    local joint = v.spec_articulatedAxis.componentJoint
+    local ids = type(joint) == "table" and joint.componentIndices or nil
+    local sz = v.size
+    if root == nil or type(ids) ~= "table" or not entityExists(root) or joint.jointNode == nil or not entityExists(joint.jointNode)
+        or type(sz) ~= "table" or type(sz.length) ~= "number" then
+        return nil
+    end
+    local node
+    for i = 1, 2 do
+        local c = v.components[ids[i]]
+        if c ~= nil and c.node ~= nil and c.node ~= root and entityExists(c.node) then
+            node = c.node
+        end
+    end
+    if node == nil then
+        return nil
+    end
+    local _, _, zJ = worldToLocal(node, getWorldTranslation(joint.jointNode))
+    local zB = (sz.lengthOffset or 0) - sz.length / 2
+    if zJ - zB < 1 then
+        return nil -- partie devant l'articulation : le nœud racine est déjà à l'arrière
+    end
+    local x, _, z = getWorldTranslation(node)
+    local dx, _, dz = localDirectionToWorld(node, 0, 0, 1)
+    local n = math.sqrt(dx * dx + dz * dz)
+    if n < 0.1 then
+        return nil
+    end
+    dx, dz = dx / n, dz / n
+    local k, u = self:wheelTwist(node, zJ)
+    if k == nil then
+        k, u = self:steerCurvature(), 0
+    end
+    local top = tonumber(sz.height) or 0
+    return { x = x, z = z, hx = dx, hz = dz, k = k, u = u, zB = zB, half = self:tractorHalf(), top = top > 1 and top or 3.5,
+        ex = x + dx * zB, ez = z + dz * zB }
+end
+-- [FP-FIN Capteur-recul-articulee]
 
 -- courbure du trajet (1/m, + vers la gauche du véhicule) d'après le dernier braquage donné au jeu (GM:drive)
 function GM:steerCurvature()
@@ -329,7 +393,8 @@ end
 -- dessinés en jeu (vert loin -> rouge près, niveau touché en blanc) et distance au journal chaque seconde
 GM.PROG_RAY_MS = 100         -- ms : rayons relus au plus toutes les PROG_RAY_MS par capteur (petits PC)
 -- own : machine à roues folles en recul, vraie largeur mesurée ajoutée (FPVehicleSense.backRun)
-function GM:levelRay(fx, fz, dx, dz, half, label, curv, own)
+-- body : partie arrière d'une machine articulée (GM:rearBody), pour ce même calcul
+function GM:levelRay(fx, fz, dx, dz, half, label, curv, own, body)
     if raycastAll == nil or getTerrainHeightAtWorldPos == nil or g_currentMission == nil or g_currentMission.terrainRootNode == nil then
         return nil
     end
@@ -417,7 +482,7 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv, own)
     -- [FP-DEBUT Capteur-recul-vraie-largeur]
     local halfP, halfN = half, half -- largeur dessinée : à gauche et à droite du sens de marche
     if own and FPVehicleSense ~= nil and FPVehicleSense.backRun ~= nil then
-        local okB, b = pcall(FPVehicleSense.backRun, self.vehicle, self, GM.PROG[label].bounds[GM.PROG_LEVELS])
+        local okB, b = pcall(FPVehicleSense.backRun, self.vehicle, self, GM.PROG[label].bounds[GM.PROG_LEVELS], body)
         if okB and type(b) == "table" and (best == nil or b.run < best) then
             best, bx, bz = b.run, b.x, b.z
             hitK = GM.progLevelOf(best, label)
@@ -427,7 +492,7 @@ function GM:levelRay(fx, fz, dx, dz, half, label, curv, own)
             print(string.format("[FP-Plan] %s : capteur de recul : vraie largeur illisible (%s), rayons seuls",
                 tostring(self.vehicle.getName ~= nil and safe(self.vehicle.getName, self.vehicle) or "?"), tostring(b)))
         end
-        if GM.sensorDebug() then
+        if body == nil and GM.sensorDebug() then
             local okE, eL, eR = pcall(FPVehicleSense.rearEdges, self.vehicle)
             if okE and eL ~= nil then
                 halfP, halfN = math.max(half, eR), math.max(half, eL) -- en recul la gauche du sens de marche est la droite de la machine
@@ -608,6 +673,14 @@ function GM:rearRay()
     local back = ((self.geo ~= nil and self.geo.toolLen) or 2) / 2
     local rx, rz, dx, dz = ox - ux * back, oz - uz * back, -ux, -uz
     if (ox - x) * hx + (oz - z) * hz > 0 then
+        -- [FP Capteur-recul-articulee] rayons et corps depuis la partie arrière, là où elle est, sur son chemin
+        local body = self:rearBody()
+        if body ~= nil then
+            local ax, az, ak = self:steerPath(body.ex, body.ez, -1, body)
+            if ax ~= nil then
+                return self:levelRay(body.ex, body.ez, ax, az, body.half, "AR", ak, true, body)
+            end
+        end
         local bx, bz = self:bodyEnd(-1)
         if bx ~= nil then
             rx, rz, dx, dz = bx, bz, -hx, -hz

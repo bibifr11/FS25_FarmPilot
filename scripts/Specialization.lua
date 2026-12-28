@@ -208,6 +208,7 @@ function AutoDrive:onUpdateTick(dt, isActiveForInput, isActiveForInputIgnoreSele
 end
 
 function AutoDrive:onUpdate(dt)
+    if ADMotorStartWait ~= nil then ADMotorStartWait.stopIfFailed(self) end -- moteur qui ne démarre pas : FarmPilot s'arrête et prévient, voir MotorStartWait.lua
     if self.isServer and self.ad.stateModule:isActive() then
         self.ad.recordingModule:update(dt)
         local shouldUStopVehicle = false

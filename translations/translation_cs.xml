@@ -668,6 +668,7 @@
 		<text name="AD_task_empties_next_row" text="在下一行卸粮" />
 		<text name="AD_task_waits_row_end" text="在行末等待" />
 		<text name="AD_task_waits_row_end_for" text="在行末等待 %s" />
+		<text name="AD_task_loop_to_pipe" text="绕一圈以便笔直停到卸料臂下" />
 		<text name="AD_ty_blockedBy" text="Blocked by" />
 		<text name="AD_ty_backToPass" text="Backing up to pass beside" />
 		<text name="AD_ty_passBeside" text="Passing beside" />
@@ -906,6 +907,9 @@
 		<text name="AD_autonomous_skipNoNext" text="no next field set, keeps driving to « %s »" />
 		<text name="AD_task_autonomous_detach" text="Detach the implement" />
 		<text name="AD_task_autonomous_fetch" text="Attach the implement" />
+		<text name="AD_task_massShunt_forward" text="Driving forward to line up with the weight" />
+		<text name="AD_task_massShunt_back" text="Reversing to line up with the weight" />
+		<text name="AD_task_massShunt_wait" text="Waiting for the way to the weight to clear" />
 		<text name="AD_autonomous_dropGo" text="field finished, the implement goes to its place « %s »" />
 		<text name="AD_autonomous_dropDone" text="implement detached, the tractor goes to its place « %s »" />
 		<text name="AD_autonomous_dropFailed" text="the implement could not be detached, stopping here" />
@@ -1335,6 +1339,9 @@
 		<text name="gui_fpPlan_legendStart" text="Start + direction" />
 		<text name="AD_task_autonomous_windrowEmpty" text="Dropping the bale before the road" />
 		<text name="AD_task_fpMotorStart" text="Starting" />
+		<text name="AD_fpMotorBroken" text="发生故障，需要送去维修车间。FarmPilot 已停止。" />
+		<text name="AD_fpMotorNoStart" text="发动机无法启动。FarmPilot 已停止。" />
+		<text name="AD_task_fpHeaderSpotSearch" text="Waiting: looking for a place for the header" />
 		<text name="AD_task_autonomous_baleUnload" text="Dropping off bales" />
 		<text name="AD_autonomous_sprayerOtherProduct" text="the tank still holds %s (%.0f L) and the chosen product is %s: empty the tank, start refused" />
 		<text name="AD_autonomous_cpRestartFailed" text="Courseplay could not restart at the last waypoint, waiting" />

@@ -666,6 +666,7 @@
 		<text name="AD_task_empties_next_row" text="Vidage au prochain rang" />
 		<text name="AD_task_waits_row_end" text="attend en bout de ligne" />
 		<text name="AD_task_waits_row_end_for" text="attend %s en bout de ligne" />
+		<text name="AD_task_loop_to_pipe" text="Fait un tour pour arriver droit sous le bras" />
 		<text name="AD_ty_blockedBy" text="Bloqué par" />
 		<text name="AD_ty_backToPass" text="Recule pour passer à côté de" />
 		<text name="AD_ty_passBeside" text="Passe à côté de" />
@@ -904,6 +905,9 @@
 		<text name="AD_autonomous_skipNoNext" text="pas de champ suivant réglé, la route vers « %s » continue" />
 		<text name="AD_task_autonomous_detach" text="Dételer l'outil" />
 		<text name="AD_task_autonomous_fetch" text="Atteler l'outil" />
+		<text name="AD_task_massShunt_forward" text="Avance pour se placer devant la masse" />
+		<text name="AD_task_massShunt_back" text="Recule pour se placer devant la masse" />
+		<text name="AD_task_massShunt_wait" text="Attend que le passage vers la masse se libère" />
 		<text name="AD_autonomous_dropGo" text="champ fini, l'outil va à sa place « %s »" />
 		<text name="AD_autonomous_dropDone" text="outil dételé, le tracteur va à sa place « %s »" />
 		<text name="AD_autonomous_dropFailed" text="l'outil n'a pas pu être dételé, arrêt ici" />
@@ -1351,6 +1355,9 @@
 		<text name="gui_fpPlan_legendStart" text="Départ + sens" />
 		<text name="AD_task_autonomous_windrowEmpty" text="Pose la balle avant la route" />
 		<text name="AD_task_fpMotorStart" text="Démarre" />
+		<text name="AD_fpMotorBroken" text="est en panne et doit passer à l'atelier. FarmPilot s'arrête." />
+		<text name="AD_fpMotorNoStart" text="le moteur ne démarre pas. FarmPilot s'arrête." />
+		<text name="AD_task_fpHeaderSpotSearch" text="Attend : cherche la place de la barre" />
 		<text name="AD_task_autonomous_baleUnload" text="Dépose les balles" />
 		<text name="AD_autonomous_sprayerOtherProduct" text="la cuve contient encore %s (%.0f L) et le produit choisi est %s : videz la cuve, départ refusé" />
 		<text name="AD_autonomous_cpRestartFailed" text="Courseplay n'a pas pu repartir au dernier point, en attente" />

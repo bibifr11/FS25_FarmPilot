@@ -9,6 +9,7 @@ source(Utils.getFilename("scripts/Tasks/DetachToolTask.lua", g_currentModDirecto
 source(Utils.getFilename("scripts/Tasks/FetchToolTask.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Tasks/FetchFrontToolTask.lua", g_currentModDirectory)) -- mode Autonome : attelage avant
 source(Utils.getFilename("scripts/Tasks/FetchFrontToolShunt.lua", g_currentModDirectory)) -- mode Autonome : créneau en face de la barre de coupe
+source(Utils.getFilename("scripts/Tasks/FetchFrontMassShunt.lua", g_currentModDirectory)) -- mode Autonome : petite manœuvre en face d'une masse de zone
 source(Utils.getFilename("scripts/Tasks/FrontPlaceTask.lua", g_currentModDirectory)) -- mode Autonome : outil avant posé à côté
 source(Utils.getFilename("scripts/Tasks/HeaderDropTask.lua", g_currentModDirectory)) -- mode Autonome : barre de coupe reposée sur sa remorque
 source(Utils.getFilename("scripts/Tasks/HeaderBackInTask.lua", g_currentModDirectory)) -- mode Autonome : remorque porte-barre reculée dans l'entrée du champ

@@ -106,7 +106,24 @@ function M.footprint(task)
             toolWidth = bw
         end
     end
+    -- [FP arracheuse-arriere-vrai] (28/12, Terra Dos champ 27, point 228 : fiche mesurée depuis le nœud racine, 3 m derrière
+    -- le point de conduite ; arrière compté à 5,3 m au lieu de 8,3 m : manœuvre trouvée jusque dans un arbre)
+    if g.cutLeads and M.rootRear ~= nil then
+        rear = max(rear, M.rootRear(task) or 0)
+    end
     return front, max(rear, back), max(width, toolWidth) / 2
+end
+
+-- [FP arracheuse-arriere-vrai] m entre le point de conduite et l'arrière de la caisse, d'après la fiche ; nil si illisible
+function M.rootRear(task)
+    local v = task.vehicle
+    local size = v ~= nil and v.size or nil
+    if size == nil or tonumber(size.length) == nil or tonumber(size.lengthOffset) == nil or v.rootNode == nil or getWorldTranslation == nil then
+        return nil
+    end
+    local px, pz, hx, hz = task.io:tractorPose()
+    local rx, _, rz = getWorldTranslation(v.rootNode)
+    return size.length / 2 - size.lengthOffset - ((rx - px) * hx + (rz - pz) * hz)
 end
 
 -- [FP-DEBUT arracheuse-recul-entree-ligne] recherche de la manœuvre avant/arrière (aussi pour la comparaison avec le
@@ -231,7 +248,11 @@ function T:queueManeuver(p, path)
         toolBack = max(0, (px - ox) * hx + (pz - oz) * hz)
     end
     self.obs = nil
+    -- [FP outil-baisse-gardee] (28/12, Terra Dos champ 27, point 238 : reprise en plein rang par une marche arrière, la baisse
+    -- demandée par startJoin était effacée ici : 145 m roulés coupe levée et arrêtée) baisse au point visé gardée
+    local low = self.forceLower
     self:resetDriving()
+    self.forceLower = low
     self.joinIdx = p.j
     self.idx = p.j
     self.queue = {}

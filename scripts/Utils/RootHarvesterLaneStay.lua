@@ -343,6 +343,33 @@ function ADRootLane.replace(vehicle, task)
         vehicleName(vehicle), (t - task.fpFlowT) / 1000, vehicleName(combine), task.fpFlowFill, info.inside * 100, ray * 100, ad.fpLaneOutN, ADRootLane.PLACE_RETRY)
 end
 
+-- limité au champ : le bord de l'ensemble, décalé, passerait sur de la culture debout que le trajet d'avant évitait.
+-- was -> now : un point du trajet avant et après ; ux, uz : vers où il est décalé
+function ADRootLane.cropBeside(wasX, wasZ, nowX, nowZ, ux, uz)
+    local half = ADRootLane.FIT_HALF
+    return ADFieldPark ~= nil and ADFieldPark.hasGrowingCrop ~= nil and ADFieldPark.hasGrowingCrop(nowX + ux * half, nowZ + uz * half)
+        and not ADFieldPark.hasGrowingCrop(wasX + ux * half, wasZ + uz * half)
+end
+
+-- le même contrôle le long du trajet décalé ; shifted : points décalés, par numéro
+function ADRootLane.cropOnShift(points, shifted, first, ux, uz)
+    for i = first + 1, #points do
+        local a, b = points[i - 1], points[i]
+        local c, d = shifted[i - 1] or a, shifted[i]
+        if d ~= nil then
+            local n = math.max(1, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2) / ADRootLane.FIT_LOOK))
+            for k = 1, n do
+                local f = k / n
+                local x, z = c.x + (d.x - c.x) * f, c.z + (d.z - c.z) * f
+                if ADRootLane.cropBeside(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f, x, z, ux, uz) then
+                    return x, z
+                end
+            end
+        end
+    end
+    return nil
+end
+
 -- fin du trajet calculé remise sur la voie : décalage en travers de la machine, complet FIT_FLAT m avant la place, nul là
 -- où est la benne. Sert quand le bras et l'attelage ont été mesurés après le calcul du trajet
 function ADRootLane.fitPath(vehicle, task)
@@ -354,6 +381,9 @@ function ADRootLane.fitPath(vehicle, task)
     local arm = combine.ad ~= nil and combine.ad.fpArm or nil
     if arm == nil or arm.hAll == nil or arm.root ~= rootOf(vehicle) or arm.phase == "restore" then
         return -- bras pas encore réglé pour cette benne
+    end
+    if task.fpArriveHeld then
+        return -- [FP benne-alignement-roule] fin du trajet déjà tenue sur la ligne (RootHarvesterLaneArrive.lua)
     end
     local t = now()
     if task.fpFitT ~= nil and t >= task.fpFitT and t - task.fpFitT < ADRootLane.POSE_REFRESH then
@@ -403,13 +433,18 @@ function ADRootLane.fitPath(vehicle, task)
         return
     end
     local dx, _, dz = AutoDrive.localDirectionToWorld(combine, lane.side * gap, 0, 0, base)
-    local fade = math.min(25, total - ADRootLane.FIT_FLAT)
+    -- [FP benne-alignement-roule] vers la machine : sur la voie bien plus tôt, la remorque a le temps de suivre
+    local flat = ADRootLane.FIT_FLAT
+    if gap < 0 and not task.fpFitNear then
+        flat = math.max(flat, math.min(ADRootLane.FIT_FLAT_FAR, total * 0.55))
+    end
+    local fade = math.min(25, total - flat)
     -- « limité au champ » strict : le point décalé reste dans le champ, avec FIT_HALF m de plus du côté du décalage
     local strict = AutoDrive.getSetting("restrictToField", vehicle) == "strict"
     local sx, sz = dx / math.abs(gap) * ADRootLane.FIT_HALF, dz / math.abs(gap) * ADRootLane.FIT_HALF
     local shifted = {}
     for i = index, #points do
-        local share = math.max(0, math.min(1, (ADRootLane.FIT_FLAT + fade - toEnd[i]) / fade))
+        local share = math.max(0, math.min(1, (flat + fade - toEnd[i]) / fade))
         if share > 0 then
             local moved = {} -- copie : le point d'origine peut servir ailleurs
             for key, value in pairs(points[i]) do
@@ -426,6 +461,15 @@ function ADRootLane.fitPath(vehicle, task)
                 return
             end
             shifted[i] = moved
+        end
+    end
+    if strict and flat > ADRootLane.FIT_FLAT then
+        local cx, cz = ADRootLane.cropOnShift(points, shifted, index, dx / math.abs(gap), dz / math.abs(gap))
+        if cx ~= nil then
+            log("%s : le long de %s, trajet décalé %.0f m avant d'arriver : il passerait sur la culture en (%.0f, %.0f) : décalé seulement %.0f m avant",
+                vehicleName(vehicle), vehicleName(combine), flat, cx, cz, ADRootLane.FIT_FLAT)
+            task.fpFitNear, task.fpFitT = true, nil -- refait à l'image suivante, plus court
+            return
         end
     end
     for i, moved in pairs(shifted) do

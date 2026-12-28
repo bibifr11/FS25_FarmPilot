@@ -461,14 +461,39 @@ local function setField(w, key)
     end
 end
 
+-- récolte cumulée : une coupure courte (angle, recul, demi-tour, passage hors du champ) ne remet pas le compte à zéro.
+-- Vu le 28/12 (1.8.6.5, Terra Dos, champ 27) : jamais 20 s de suite, aucune benne choisie pendant 13 min
+function ADUnloaderAutoPick.countWork(h, w)
+    local working, why = ADUnloaderAutoPick.isHarvesting(h)
+    local t, step = g_time, w.seen ~= nil and g_time - w.seen or 0
+    w.seen = t
+    if working then
+        if step > 0 and step <= 2 * ADUnloaderAutoPick.SCAN_TIME and w.working then
+            w.worked = (w.worked or 0) + step
+        end
+        w.last, w.working = t, true
+        return true
+    end
+    w.working = false
+    if w.last ~= nil and t - w.last > ADUnloaderAutoPick.PAUSE_MAX then
+        w.last, w.worked = nil, 0
+    end
+    if w.last ~= nil and not w.served and (w.worked or 0) < ADUnloaderAutoPick.WORK_TIME
+        and (w.pauseLog == nil or t - w.pauseLog >= ADUnloaderAutoPick.PAUSE_LOG) then
+        w.pauseLog = t
+        trace("%s: recolte interrompue (%s), %.0f s vues sur %.0f avant de choisir une benne", nameOf(h), tostring(why),
+            (w.worked or 0) / 1000, ADUnloaderAutoPick.WORK_TIME / 1000)
+    end
+    return false
+end
+
 function ADUnloaderAutoPick.check(h)
     local w = ADUnloaderAutoPick.watch[h]
     if w == nil then
-        w = { since = nil, nextTry = 0, field = nil, told = {} }
+        w = { worked = 0, nextTry = 0, field = nil, told = {} }
         ADUnloaderAutoPick.watch[h] = w
     end
-    if not ADUnloaderAutoPick.isHarvesting(h) then
-        w.since = nil
+    if not ADUnloaderAutoPick.countWork(h, w) then
         return
     end
     if not ADUnloaderAutoPick.isEnabled(h) then
@@ -477,29 +502,25 @@ function ADUnloaderAutoPick.check(h)
             w.offTold = true
             trace("%s: appel auto des bennes sur Non : pas de benne choisie automatiquement", nameOf(h))
         end
-        w.since = nil
+        w.worked = 0
         return
     end
     w.offTold = nil
     -- [FP-DEBUT bennes-apres-entree] passes d'entrée pas finies : aucune benne choisie ni envoyée avant leur fin
     if ADFpHarvestSignals ~= nil and ((ADFpHarvestSignals.entryPending ~= nil and ADFpHarvestSignals.entryPending(h))
         or (ADFpHarvestSignals.rootTurn ~= nil and ADFpHarvestSignals.rootTurn(h))) then -- [FP benne-attend-arracheuse-alignee]
-        w.since = nil
-        return
+        return -- la récolte vue compte quand même : la benne part dès la fin
     end
     -- [FP-FIN bennes-apres-entree]
-    if w.since == nil then
-        w.since = g_time
-        return
-    end
-    if g_time - w.since < ADUnloaderAutoPick.WORK_TIME or g_time < w.nextTry then
+    if (w.worked or 0) < ADUnloaderAutoPick.WORK_TIME or g_time < w.nextTry then
         return
     end
     if recallRunning(h) then
         return -- le rappel de son équipe passe en premier
     end
     -- servie par une benne (appelée, ou même 1re destination) : rien, sans chercher le champ (relevé léger)
-    if ADUnloaderAutoPick.hasUnloader(h, nil) then
+    w.served = ADUnloaderAutoPick.hasUnloader(h, nil)
+    if w.served then
         return
     end
     local name = nameOf(h)

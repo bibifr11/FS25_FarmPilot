@@ -195,6 +195,7 @@ function ADHeaderPlaceTask:update(dt)
         -- (26/11) place dans le champ à récolter : jamais sur un autre champ (zone posée par
         -- Modes/AutonomousHeaderYard.lua, fieldSpotTry)
         pf.fpArea = self.area
+        pf.fpCropOff = self.area ~= nil -- (27/12) dans le champ à récolter : Strict levé (PathFinderModuleArea.lua)
         -- (27/11) place hors de la route (Modes/AutonomousHeaderYard.lua, yardStraight) : le chemin vise un point
         -- spot.straight m avant la place, la fin de la pose est ajoutée en ligne droite : la remorque arrive alignée
         local straight = spot.straight or 0
@@ -224,6 +225,7 @@ function ADHeaderPlaceTask:update(dt)
                     pf.noFallback = true
                     pf.cropCombine = self.combine
                     pf.fpArea = self.area
+                    pf.fpCropOff = self.area ~= nil
                     pf:startPathPlanningTo({ x = sp.x, y = 0, z = sp.z }, { x = sp.dirX, z = sp.dirZ })
                     self:hold(dt)
                     self.timer = 0

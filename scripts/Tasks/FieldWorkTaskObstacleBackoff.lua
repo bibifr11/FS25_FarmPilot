@@ -18,6 +18,7 @@ function T:backoff()
     local g = self.geo
     local px, pz, hx, hz = self.io:tractorPose()
     local ox, oz, ux, uz = self.io:toolPose()
+    ux, uz = self:cutHeading(ux, uz) -- [FP coupe-attelee-cap] coupe attelée devant : cap remis dans le sens de la marche
     local rear = (g.toolLen or 2) / 2
     local len = 0
     while len + T.BACKOFF_STEP <= T.BACKOFF do

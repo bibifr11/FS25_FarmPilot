@@ -194,6 +194,7 @@ source(Utils.getFilename("scripts/Manager/GateRegistry.lua", g_currentModDirecto
 source(Utils.getFilename("scripts/Manager/GateManager.lua", g_currentModDirectory)) -- portail fermé sur la route : ouvert puis refermé, voir GateManager.lua
 source(Utils.getFilename("scripts/Manager/RoadTypesVehicles.lua", g_currentModDirectory)) -- routes secondaires / tertiaires par type de véhicule, voir RoadTypesVehicles.lua
 source(Utils.getFilename("scripts/Manager/TriggerManager.lua", g_currentModDirectory))
+source(Utils.getFilename("scripts/Manager/RefuelPlaces.lua", g_currentModDirectory)) -- point de chaque pompe, voir RefuelPlaces.lua
 source(Utils.getFilename("scripts/Manager/HarvestManager.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Manager/HarvestManagerChopperJob.lua", g_currentModDirectory))
 source(Utils.getFilename("scripts/Manager/HarvestManagerCombineJob.lua", g_currentModDirectory))
